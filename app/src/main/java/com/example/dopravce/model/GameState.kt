@@ -1,0 +1,65 @@
+package com.example.dopravce.model
+
+data class RoundSummary(
+    val roundNumber: Int,
+    val ticketRevenue: Long,
+    val subsidyRevenue: Long,
+    val fuelCost: Long,
+    val szTrackCost: Long,
+    val maintenanceCost: Long,
+    val loanRepayments: Long,
+    val penalties: Long,
+    val qualityBonuses: Long,
+    val netProfit: Long,
+    val passengersCarried: Int,
+    val punctualityPercent: Int,
+    val summaryNarrative: String
+)
+
+data class GameState(
+    val currentRound: Int = 0,
+    val companyName: String = "Česká železniční spol.",
+    val money: Long = 1_000_000L,
+    val dieselLiters: Double = 1_500.0,
+    val electricityMWh: Double = 0.0,
+    val coffeeBags: Int = 5,
+    val reputation: Int = 60, // 0..100
+    val passengerSatisfaction: Int = 75, // 0..100
+    val hasSafetyCertificate: Boolean = false,
+    val hasTransportLicense: Boolean = false,
+    val ownedTrains: List<OwnedTrainUnit> = listOf(
+        OwnedTrainUnit(
+            id = "unit_810_1",
+            specId = TrainCatalog.SPEC_810.id,
+            customName = "810 141-8 (Rakovník)",
+            conditionPercent = 85
+        ),
+        OwnedTrainUnit(
+            id = "unit_810_2",
+            specId = TrainCatalog.SPEC_810.id,
+            customName = "810 280-4 (Kralovice)",
+            conditionPercent = 90
+        )
+    ),
+    val activeContracts: List<ActiveContract> = emptyList(),
+    val activeServices: List<ActiveService> = emptyList(),
+    val activeLoans: List<BankLoan> = emptyList(),
+    val currentDialogNodeId: String = "entry",
+    val currentActiveEvent: GameEvent? = null,
+    val lastEventOutcome: String? = null,
+    val lastRoundSummary: RoundSummary? = null,
+    val fuelPrices: FuelPrices = FuelPrices(),
+    val isGameOver: Boolean = false,
+    val gameOverTitle: String? = null,
+    val gameOverMessage: String? = null,
+    val maxRounds: Int = 10
+) {
+    val totalFleetValue: Long
+        get() = ownedTrains.sumOf { unit ->
+            val spec = TrainCatalog.getById(unit.specId)
+            (spec.purchaseCost * (unit.conditionPercent / 100.0)).toLong()
+        }
+
+    val totalCompanyWealth: Long
+        get() = money + totalFleetValue
+}

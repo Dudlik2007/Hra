@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Train Roof & Pantograph -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M48,22h12v4h-12z M52,20h4v2h-4z" />
+
+    <!-- Train Body -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M34,30 c0,-4 4,-6 8,-6 h24 c4,0 8,2 8,6 v38 c0,4 -3,6 -6,6 h-28 c-3,0 -6,-2 -6,-6 z" />
+
+    <!-- Windshield -->
+    <path
+        android:fillColor="#0B1B2B"
+        android:pathData="M38,34 h15 v14 h-15 z M55,34 h15 v14 h-15 z" />
+
+    <!-- Center Headlight (High Beam) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,54 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+
+    <!-- Lower Marker Lights -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41,63 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67,63 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+
+    <!-- Red Accent Stripe -->
+    <path
+        android:fillColor="#E11D48"
+        android:pathData="M34,68 h40 v3 h-40 z" />
+
+    <!-- Bumper & Coupler -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M32,74 h44 v5 h-44 z M51,79 h6 v5 h-6 z" />
+
+    <!-- Rails & Track Sleepers -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M26,86 h56 v3 h-56 z M30,89 l-4,6 h5 l4,-6 z M73,89 l4,6 h5 l-4,-6 z" />
+</vector>
