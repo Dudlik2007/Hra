@@ -33,68 +33,75 @@ fun RoutesScreen(
     var selectedTab by remember { mutableStateOf(0) }
     var routeToManage by remember { mutableStateOf<RailwayRoute?>(null) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
-            .testTag("routes_screen")
+            .testTag("routes_screen"),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .padding(16.dp)
         ) {
-            Column {
-                Text(
-                    text = "ŽELEZNIČNÍ SÍŤ",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = SignalAmber,
-                        letterSpacing = 1.1.sp
-                    )
-                )
-                Text(
-                    text = "Linky a výběrová řízení",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                )
-            }
-
-            Surface(
-                color = Color(0xFF047857),
-                shape = RoundedCornerShape(10.dp)
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${state.activeContracts.size} provozovaných",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                Column {
+                    Text(
+                        text = "ŽELEZNIČNÍ SÍŤ",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = SignalAmber,
+                            letterSpacing = 1.1.sp
+                        )
+                    )
+                    Text(
+                        text = "Linky a výběrová řízení",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                Surface(
+                    color = Color(0xFF047857),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "${state.activeContracts.size} provozovaných",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Tabs
+            PrimaryTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = SignalAmber
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("Moje linky (${state.activeContracts.size})") },
+                    modifier = Modifier.testTag("tab_my_routes")
+                )
+                val availableCount = RouteCatalog.allRoutes.count { r -> state.activeContracts.none { it.routeId == r.id } }
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Soutěže ($availableCount)") },
+                    modifier = Modifier.testTag("tab_available_routes")
                 )
             }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Tabs
-        PrimaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = SignalAmber
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("Moje linky (${state.activeContracts.size})") },
-                modifier = Modifier.testTag("tab_my_routes")
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("Krajská řízení (${RouteCatalog.allRoutes.filter { r -> state.activeContracts.none { it.routeId == r.id } }.size})") },
-                modifier = Modifier.testTag("tab_available_routes")
-            )
-        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -203,16 +210,16 @@ fun RoutesScreen(
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // Contract parameters
+                                // Contract parameters (Responsive 2x2 grid)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text("Délka & spoje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("${route.distanceKm} km • ${route.dailyTrips}x denně", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text("Kapacita spojů", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(
                                             text = "$totalSeats / min. ${route.requiredCapacity}",
@@ -221,11 +228,19 @@ fun RoutesScreen(
                                             color = if (totalSeats >= route.requiredCapacity) SignalGreen else SignalAmber
                                         )
                                     }
-                                    Column {
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text("Dotace kraje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("${contract.contractedSubsidyPerVlKm.toInt()} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
                                     }
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text("Smlouva zbývá", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("${contract.contractRoundsLeft} kol", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
@@ -388,24 +403,32 @@ fun RoutesScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Requirements Row
+                            // Requirements (Responsive 2x2 grid)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Délka / spoje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("${route.distanceKm} km (${route.dailyTrips}x/den)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Min. kapacita", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("${route.requiredCapacity} míst", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
-                                Column {
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Nízkopodlažnost", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(if (route.requiresLowFloor) "Povinná ✓" else "Volitelná", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Nabídka dotace", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("${route.subsidyPerVlKm.toInt()} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
                                 }
@@ -558,4 +581,5 @@ fun RoutesScreen(
             }
         )
     }
+}
 }

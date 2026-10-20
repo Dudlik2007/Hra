@@ -35,101 +35,123 @@ fun DashboardScreen(
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-            .testTag("dashboard_screen")
+            .testTag("dashboard_screen"),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Welcome and Status Card
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
         ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "HLAVNÍ DISPEČINK",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = SignalAmber,
-                                letterSpacing = 1.2.sp
+            // Welcome and Status Card
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "HLAVNÍ DISPEČINK",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = SignalAmber,
+                                    letterSpacing = 1.2.sp
+                                )
                             )
-                        )
-                        Text(
-                            text = state.companyName,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold
+                            Text(
+                                text = state.companyName,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold
+                                )
                             )
-                        )
+                        }
+
+                        // Reputation / Rating
+                        Surface(
+                            color = SignalGreen.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = SignalAmber,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "${state.reputation} %",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = SignalGreen
+                                )
+                            }
+                        }
                     }
 
-                    // Reputation / Rating
-                    Surface(
-                        color = SignalGreen.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(12.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Key metrics - Responsive 2x2 Grid
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = null,
-                                tint = SignalAmber,
-                                modifier = Modifier.size(16.dp)
+                        Box(modifier = Modifier.weight(1f)) {
+                            MetricItem(
+                                label = "Celkové jmění",
+                                value = "${numberFormat.format(state.totalCompanyWealth)} Kč",
+                                icon = Icons.Default.AccountBalance
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${state.reputation} %",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = SignalGreen
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            MetricItem(
+                                label = "Spokojenost",
+                                value = "${state.passengerSatisfaction} %",
+                                icon = Icons.Default.SentimentSatisfiedAlt
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            MetricItem(
+                                label = "Aktivní linky",
+                                value = "${state.activeContracts.size}",
+                                icon = Icons.Default.AltRoute
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            MetricItem(
+                                label = "Vozový park",
+                                value = "${state.ownedTrains.size} souprav",
+                                icon = Icons.Default.DirectionsTransit
                             )
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Key metrics row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    MetricItem(
-                        label = "Celkové jmění",
-                        value = "${numberFormat.format(state.totalCompanyWealth)} Kč",
-                        icon = Icons.Default.AccountBalance
-                    )
-                    MetricItem(
-                        label = "Aktivní linky",
-                        value = "${state.activeContracts.size}",
-                        icon = Icons.Default.AltRoute
-                    )
-                    MetricItem(
-                        label = "Vozový park",
-                        value = "${state.ownedTrains.size} souprav",
-                        icon = Icons.Default.DirectionsTransit
-                    )
-                    MetricItem(
-                        label = "Spokojenost",
-                        value = "${state.passengerSatisfaction} %",
-                        icon = Icons.Default.SentimentSatisfiedAlt
-                    )
-                }
             }
-        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -369,6 +391,7 @@ fun DashboardScreen(
             }
         }
     }
+}
 }
 
 @Composable

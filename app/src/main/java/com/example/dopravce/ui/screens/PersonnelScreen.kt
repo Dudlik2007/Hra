@@ -37,68 +37,74 @@ fun PersonnelScreen(
     var conductorNameInput by remember { mutableStateOf("") }
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
-            .testTag("personnel_screen")
+            .testTag("personnel_screen"),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .padding(16.dp)
         ) {
-            Column {
-                Text(
-                    text = "PERSONÁL & POSÁDKY",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = SignalAmber,
-                        letterSpacing = 1.1.sp
-                    )
-                )
-                Text(
-                    text = "Lokomotivní a vlakové čety",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                )
-            }
-
-            Surface(
-                color = RailwayBlue40,
-                shape = RoundedCornerShape(10.dp)
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${state.drivers.size} strojvedoucích • ${state.conductors.size} četa",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                Column {
+                    Text(
+                        text = "PERSONÁL & POSÁDKY",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = SignalAmber,
+                            letterSpacing = 1.1.sp
+                        )
+                    )
+                    Text(
+                        text = "Lokomotivní a vlakové čety",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                Surface(
+                    color = RailwayBlue40,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "${state.drivers.size} strojvedoucích • ${state.conductors.size} četa",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Tabs
+            PrimaryTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = SignalAmber
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("Strojvedoucí (${state.drivers.size})") },
+                    modifier = Modifier.testTag("tab_drivers")
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Vlakové čety (${state.conductors.size})") },
+                    modifier = Modifier.testTag("tab_conductors")
                 )
             }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Tabs
-        PrimaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = SignalAmber
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("Lokomotivní čety (${state.drivers.size})") },
-                modifier = Modifier.testTag("tab_drivers")
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("Vlakové čety (${state.conductors.size})") },
-                modifier = Modifier.testTag("tab_conductors")
-            )
-        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -385,4 +391,5 @@ fun PersonnelScreen(
             }
         )
     }
+}
 }

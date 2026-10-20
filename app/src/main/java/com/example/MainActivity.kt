@@ -156,34 +156,49 @@ fun MainAppContent(viewModel: GameViewModel) {
         },
         bottomBar = {
             if (currentScreen != AppScreen.GAME_OVER) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 6.dp,
-                    windowInsets = WindowInsets.navigationBars,
-                    modifier = Modifier.testTag("main_bottom_nav")
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    val navItems = listOf(
-                        Triple(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink"),
-                        Triple(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo"),
-                        Triple(AppScreen.PERSONNEL, Icons.Default.Group, "Personál"),
-                        Triple(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky"),
-                        Triple(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance"),
-                        Triple(AppScreen.STORY_OFFICE, Icons.Default.AccountBalance, "Drážní úřad")
-                    )
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets.navigationBars,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 640.dp)
+                                .testTag("main_bottom_nav")
+                        ) {
+                            val navItems = listOf(
+                                Triple(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink"),
+                                Triple(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo"),
+                                Triple(AppScreen.PERSONNEL, Icons.Default.Group, "Čety"),
+                                Triple(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky"),
+                                Triple(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance"),
+                                Triple(AppScreen.STORY_OFFICE, Icons.Default.AccountBalance, "Úřad")
+                            )
 
-                    navItems.forEach { (screen, icon, label) ->
-                        NavigationBarItem(
-                            selected = currentScreen == screen,
-                            onClick = { viewModel.navigateTo(screen) },
-                            icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label, fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = SignalAmber,
-                                selectedTextColor = SignalAmber,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                            ),
-                            modifier = Modifier.testTag("nav_item_${screen.name}")
-                        )
+                            navItems.forEach { (screen, icon, label) ->
+                                NavigationBarItem(
+                                    selected = currentScreen == screen,
+                                    onClick = { viewModel.navigateTo(screen) },
+                                    icon = { Icon(icon, contentDescription = label) },
+                                    label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+                                    alwaysShowLabel = false,
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = SignalAmber,
+                                        selectedTextColor = SignalAmber,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                    ),
+                                    modifier = Modifier.testTag("nav_item_${screen.name}")
+                                )
+                            }
+                        }
                     }
                 }
             }

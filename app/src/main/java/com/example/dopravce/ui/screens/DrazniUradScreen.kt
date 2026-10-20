@@ -66,13 +66,19 @@ fun DrazniUradScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-            .testTag("drazni_urad_screen")
+            .testTag("drazni_urad_screen"),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+        ) {
         // Stage Header Banner
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -634,4 +640,5 @@ fun DrazniUradScreen(
             }
         )
     }
+}
 }

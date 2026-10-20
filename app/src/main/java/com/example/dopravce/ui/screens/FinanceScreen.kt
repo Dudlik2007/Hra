@@ -33,30 +33,36 @@ fun FinanceScreen(
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-            .testTag("finance_screen")
+            .testTag("finance_screen"),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Header
-        Column {
-            Text(
-                text = "FINANCE & ZDROJE",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = SignalAmber,
-                    letterSpacing = 1.1.sp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+        ) {
+            // Header
+            Column {
+                Text(
+                    text = "FINANCE & ZDROJE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = SignalAmber,
+                        letterSpacing = 1.1.sp
+                    )
                 )
-            )
-            Text(
-                text = "Palivo, služby a bankovní úvěry",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-            )
-        }
+                Text(
+                    text = "Palivo, služby a bankovní úvěry",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            }
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
         // Section 1: Fuel & Energy Purchases
         Text(
@@ -166,26 +172,28 @@ fun FinanceScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Coffee & Supplies
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(Icons.Default.Coffee, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(24.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Výběrová káva pro stevardy", fontWeight = FontWeight.Bold)
                             Text("Zásoba: ${state.coffeeBags} balení • 2 000 Kč/balení", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Button(
                         onClick = { onBuyCoffee(5) },
                         shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF78350F))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF78350F)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Koupit 5 ks (10 tis. Kč)", fontSize = 11.sp)
+                        Text("Koupit 5 ks (10 000 Kč)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -344,6 +352,7 @@ fun FinanceScreen(
             )
         }
     }
+}
 }
 
 @Composable

@@ -1,9 +1,11 @@
 package com.example.dopravce.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -39,68 +41,74 @@ fun DepotScreen(
     var trainToSell by remember { mutableStateOf<OwnedTrainUnit?>(null) }
     var leadUnitToAttachCar by remember { mutableStateOf<OwnedTrainUnit?>(null) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
-            .testTag("depot_screen")
+            .testTag("depot_screen"),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Top Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .padding(16.dp)
         ) {
-            Column {
-                Text(
-                    text = "VOZOVÉ DEPO A SESTAVOVÁNÍ",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = SignalAmber,
-                        letterSpacing = 1.1.sp
-                    )
-                )
-                Text(
-                    text = "Vozový park a soupravy",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                )
-            }
-
-            Surface(
-                color = RailwayBlue40,
-                shape = RoundedCornerShape(10.dp)
+            // Top Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${state.ownedTrains.size} vozidel v depu",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                Column {
+                    Text(
+                        text = "VOZOVÉ DEPO A SESTAVOVÁNÍ",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = SignalAmber,
+                            letterSpacing = 1.1.sp
+                        )
+                    )
+                    Text(
+                        text = "Vozový park a soupravy",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                Surface(
+                    color = RailwayBlue40,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "${state.ownedTrains.size} vozidel v depu",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Tabs
+            PrimaryTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = SignalAmber
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("Moje soupravy (${state.ownedTrains.size})") },
+                    modifier = Modifier.testTag("tab_my_trains")
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Nákup vozidel (${TrainCatalog.allSpecs.size})") },
+                    modifier = Modifier.testTag("tab_catalog_trains")
                 )
             }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Tabs
-        PrimaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = SignalAmber
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("Moje vozidla & soupravy (${state.ownedTrains.size})") },
-                modifier = Modifier.testTag("tab_my_trains")
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("Katalog vozidel (${TrainCatalog.allSpecs.size})") },
-                modifier = Modifier.testTag("tab_catalog_trains")
-            )
-        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -198,13 +206,13 @@ fun DepotScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Parameters Grid
+                            // Parameters Grid (2 clean rows)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Kapacita soupravy: $totalSeats míst",
+                                    text = "Kapacita: $totalSeats míst",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -214,10 +222,21 @@ fun DepotScreen(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Text(
                                     text = if (spec.isLowFloor) "Nízkopodlažní ✓" else "Vysokopodlažní",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     color = if (spec.isLowFloor) SignalGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Trakce: ${spec.traction.displayName}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
@@ -454,9 +473,11 @@ fun DepotScreen(
         } else {
             // Catalog List
             Column(modifier = Modifier.fillMaxSize()) {
-                // Filter chips
+                // Filter chips (horizontally scrollable on narrow screens)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FilterChip(
@@ -546,18 +567,34 @@ fun DepotScreen(
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // Specs Grid
+                                // Specs Grid (Responsive 2x2)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    MetricBadge("Kapacita", "${spec.seats} míst")
-                                    MetricBadge("Spolehlivost", "${spec.baseReliability} %")
-                                    MetricBadge(
-                                        "Spotřeba/100km",
-                                        if (spec.traction == TractionType.DIESEL) "${spec.fuelPer100Km.toInt()} l nafty" else "${spec.fuelPer100Km.toInt()} kWh"
-                                    )
-                                    MetricBadge("Nízkopodlažnost", if (spec.isLowFloor) "Ano" else "Ne")
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        MetricBadge("Kapacita", "${spec.seats} míst")
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        MetricBadge("Spolehlivost", "${spec.baseReliability} %")
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        MetricBadge(
+                                            "Spotřeba",
+                                            if (spec.traction == TractionType.DIESEL) "${spec.fuelPer100Km.toInt()} l / 100km" else "${spec.fuelPer100Km.toInt()} kWh / 100km"
+                                        )
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        MetricBadge("Nízkopodlažnost", if (spec.isLowFloor) "Ano ✓" else "Ne")
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -704,6 +741,7 @@ fun DepotScreen(
             }
         )
     }
+}
 }
 
 @Composable
