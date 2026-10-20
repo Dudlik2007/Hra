@@ -7,15 +7,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.dopravce.ui.components.EventDialog
 import com.example.dopravce.ui.components.FinancialTopBar
@@ -48,6 +51,78 @@ fun MainAppContent(viewModel: GameViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    var initialNameInput by remember { mutableStateOf(state.companyName) }
+
+    // Initial company name selection dialog
+    if (!state.hasChosenInitialName && state.currentRound == 0) {
+        AlertDialog(
+            onDismissRequest = { /* Force confirmation */ },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DirectionsTransit, contentDescription = null, tint = SignalAmber)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Založení nového dopravce", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Vítejte u Drážního úřadu! Zadejte název své nové železniční společnosti:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = initialNameInput,
+                        onValueChange = { initialNameInput = it },
+                        label = { Text("Obchodní firma dopravce") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("initial_company_name_input")
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Nebo vyberte z inspirací:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    val suggestions = listOf("RegioBohemia", "Česká drážní s.r.o.", "Moravská železnice", "Posázavská dráha")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        suggestions.take(2).forEach { name ->
+                            AssistChip(
+                                onClick = { initialNameInput = name },
+                                label = { Text(name, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        suggestions.drop(2).forEach { name ->
+                            AssistChip(
+                                onClick = { initialNameInput = name },
+                                label = { Text(name, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val finalName = initialNameInput.ifBlank { "RegioBohemia s.r.o." }
+                        viewModel.setCompanyName(finalName)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SignalAmber)
+                ) {
+                    Text("Založit a vstoupit na úřad", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     // Handle back button to return to Dashboard if inside a subscreen
     if (currentScreen != AppScreen.DASHBOARD && currentScreen != AppScreen.GAME_OVER) {
         BackHandler {
@@ -74,7 +149,8 @@ fun MainAppContent(viewModel: GameViewModel) {
             if (currentScreen != AppScreen.GAME_OVER) {
                 FinancialTopBar(
                     state = state,
-                    onTitleClick = { viewModel.navigateTo(AppScreen.DASHBOARD) }
+                    onTitleClick = { viewModel.navigateTo(AppScreen.DASHBOARD) },
+                    onManualSave = { viewModel.saveGameManual() }
                 )
             }
         },
@@ -89,6 +165,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                     val navItems = listOf(
                         Triple(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink"),
                         Triple(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo"),
+                        Triple(AppScreen.PERSONNEL, Icons.Default.Group, "Personál"),
                         Triple(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky"),
                         Triple(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance"),
                         Triple(AppScreen.STORY_OFFICE, Icons.Default.AccountBalance, "Drážní úřad")
@@ -99,7 +176,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                             selected = currentScreen == screen,
                             onClick = { viewModel.navigateTo(screen) },
                             icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label) },
+                            label = { Text(label, fontSize = 11.sp) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = SignalAmber,
                                 selectedTextColor = SignalAmber,
@@ -145,14 +222,26 @@ fun MainAppContent(viewModel: GameViewModel) {
                         state = state,
                         onBuyTrain = { viewModel.buyTrain(it) },
                         onSellTrain = { viewModel.sellTrain(it) },
-                        onRepairTrain = { viewModel.repairTrain(it) }
+                        onRepairTrain = { viewModel.repairTrain(it) },
+                        onAttachCar = { leadId, carId -> viewModel.attachCarToTrain(leadId, carId) },
+                        onDetachCar = { leadId, carId -> viewModel.detachCarFromTrain(leadId, carId) }
+                    )
+                }
+
+                AppScreen.PERSONNEL -> {
+                    PersonnelScreen(
+                        state = state,
+                        onHireDriver = { viewModel.hireDriver(it) },
+                        onFireDriver = { viewModel.fireDriver(it) },
+                        onHireConductor = { name, role -> viewModel.hireConductor(name, role) },
+                        onFireConductor = { viewModel.fireConductor(it) }
                     )
                 }
 
                 AppScreen.ROUTES -> {
                     RoutesScreen(
                         state = state,
-                        onAssignTrain = { routeId, trainId -> viewModel.assignTrainToRoute(routeId, trainId) },
+                        onToggleTrainAssignment = { routeId, trainId -> viewModel.toggleTrainAssignment(routeId, trainId) },
                         onBidForRoute = { viewModel.tenderForRoute(it) }
                     )
                 }

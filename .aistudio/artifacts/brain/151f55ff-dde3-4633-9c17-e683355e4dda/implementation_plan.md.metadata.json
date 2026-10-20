@@ -1,6 +1,6 @@
 {
-  "summary": "Plán implementace příběhové hry Dopravce v osobní dopravě pro Android. Popisuje herní cyklus od Kola 0 (založení firmy, jednání na Drážním úřadě, luštění Jednotného osvědčení o bezpečnosti a získání licence) přes soutěže o linky, nákup vozového parku (motoráky 810, jednotky, lokomotivy), správu paliva a služeb až po vyhodnocení kol s mimořádnými událostmi.",
-  "updatedAt": "2026-10-20T08:56:58.050240703Z",
-  "requestFeedback": true,
-  "userFacing": true
+  "summary":  "Kompletní aktualizace plánu implementace:\n1. Rozšíření zkoušky z D1 pro licence strojvedoucího o sadu 10+ autentických drážních otázek.\n2. Interaktivní vyplňování úředních dokumentů pro JOB a Licenci na Drážním úřadě v Kole 0.\n3. Mechanika kávy u Ing. Votruby: okamžité vyřízení s kávou vs. animovaný 20sekundový byrokratický odpočet s úředními hláškami bez kávy.\n4. Samostatný nákup lokomotiv (749, 754, 163, 383), osobních a přípojných vozů (Btax, Bdmtee, Bmz), volné skládání souprav a možnost nasadit až 3 soupravy na linku.\n5. Vyvážená přístupná ekonomika pro plynulý růst firmy.\n6. Kompletní revize rozvržení displeje a responzivních textů proti přetékání na mobilních zařízeních.",
+  "updatedAt":  "2026-10-20T18:28:00.976087913Z",
+  "requestFeedback":  true,
+  "userFacing":  true
 }

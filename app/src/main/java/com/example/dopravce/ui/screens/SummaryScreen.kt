@@ -174,6 +174,9 @@ fun SummaryScreen(
                 AccountingRow("Spotřeba pohonných hmot (nafta/elektřina)", summary.fuelCost, isIncome = false)
                 AccountingRow("Poplatek Správě železnic za dopravní cestu", summary.szTrackCost, isIncome = false)
                 AccountingRow("Běžná údržba a servis vozidel", summary.maintenanceCost, isIncome = false)
+                if (summary.personnelCost > 0) {
+                    AccountingRow("Mzdy personálu (strojvedoucí a vlakové čety)", summary.personnelCost, isIncome = false)
+                }
                 if (summary.penalties > 0) {
                     AccountingRow("Pokuty za zpoždění a výpadky", summary.penalties, isIncome = false)
                 }

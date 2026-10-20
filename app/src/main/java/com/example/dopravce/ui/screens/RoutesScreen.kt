@@ -26,12 +26,12 @@ import java.util.Locale
 @Composable
 fun RoutesScreen(
     state: GameState,
-    onAssignTrain: (routeId: String, trainId: String?) -> Unit,
+    onToggleTrainAssignment: (routeId: String, trainId: String) -> Unit,
     onBidForRoute: (RailwayRoute) -> Unit
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     var selectedTab by remember { mutableStateOf(0) }
-    var routeToAssign by remember { mutableStateOf<RailwayRoute?>(null) }
+    var routeToManage by remember { mutableStateOf<RailwayRoute?>(null) }
 
     Column(
         modifier = Modifier
@@ -68,13 +68,13 @@ fun RoutesScreen(
                     text = "${state.activeContracts.size} provozovaných",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Tabs
         PrimaryTabRow(
@@ -96,7 +96,7 @@ fun RoutesScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (selectedTab == 0) {
             // My Active Contracts
@@ -109,11 +109,11 @@ fun RoutesScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(32.dp),
+                            .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.Default.AltRoute, contentDescription = null, tint = SteelGray60, modifier = Modifier.size(48.dp))
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Icon(Icons.Default.AltRoute, contentDescription = null, tint = SteelGray60, modifier = Modifier.size(44.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text("Nemáte žádnou aktivní linku", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -125,11 +125,21 @@ fun RoutesScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(state.activeContracts, key = { it.routeId }) { contract ->
                         val route = RouteCatalog.getById(contract.routeId)
-                        val assignedTrain = state.ownedTrains.find { it.id == contract.assignedTrainUnitId }
+                        val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+                        val totalSeats = assignedTrains.sumOf { it.getCompositionSeats(state.ownedTrains) }
+                        val totalCars = assignedTrains.sumOf { it.getTotalVehicleCount() }
+                        val leadUnitsCount = assignedTrains.count { TrainCatalog.getById(it.specId).canLeadTrain }
+
+                        val crewStatus = CrewRules.evaluateCrew(
+                            carCount = totalCars,
+                            driversCount = state.drivers.size,
+                            vlakvedouciCount = state.conductors.count { it.role == ConductorRole.VLAKVEDOUCI },
+                            pruvodciCount = state.conductors.count { it.role == ConductorRole.PRUVODCI }
+                        )
 
                         Card(
                             shape = RoundedCornerShape(16.dp),
@@ -137,7 +147,7 @@ fun RoutesScreen(
                             elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
+                            Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -157,12 +167,22 @@ fun RoutesScreen(
                                     }
 
                                     Surface(
-                                        color = if (assignedTrain != null) SignalGreen.copy(alpha = 0.15f) else SignalRed.copy(alpha = 0.15f),
+                                        color = if (assignedTrains.isNotEmpty() && crewStatus.isCrewComplete) SignalGreen.copy(alpha = 0.15f)
+                                        else if (assignedTrains.isEmpty()) SignalRed.copy(alpha = 0.15f)
+                                        else SignalAmber.copy(alpha = 0.15f),
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
-                                            text = if (assignedTrain != null) "Souprava nasazena" else "POZOR: Nevypraveno!",
-                                            color = if (assignedTrain != null) SignalGreen else SignalRed,
+                                            text = when {
+                                                assignedTrains.isEmpty() -> "Nevypraveno!"
+                                                !crewStatus.isCrewComplete -> "Chybí četa!"
+                                                else -> "Soupravy OK (${assignedTrains.size} souprav, $totalCars voz.)"
+                                            },
+                                            color = when {
+                                                assignedTrains.isEmpty() -> SignalRed
+                                                !crewStatus.isCrewComplete -> SignalAmber
+                                                else -> SignalGreen
+                                            },
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -175,7 +195,7 @@ fun RoutesScreen(
                                     text = route.name,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "${route.fromStation}  ⇄  ${route.toStation}",
                                     style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.primary)
@@ -190,79 +210,115 @@ fun RoutesScreen(
                                 ) {
                                     Column {
                                         Text("Délka & spoje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("${route.distanceKm} km • ${route.dailyTrips}x denně", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("${route.distanceKm} km • ${route.dailyTrips}x denně", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Column {
-                                        Text("Objem vlkm", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("${route.roundVlKm} vlkm/kolo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("Kapacita spojů", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            text = "$totalSeats / min. ${route.requiredCapacity}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (totalSeats >= route.requiredCapacity) SignalGreen else SignalAmber
+                                        )
                                     }
                                     Column {
                                         Text("Dotace kraje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("${contract.contractedSubsidyPerVlKm.toInt()} Kč/vlkm", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
+                                        Text("${contract.contractedSubsidyPerVlKm.toInt()} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
                                     }
                                     Column {
                                         Text("Smlouva zbývá", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("${contract.contractRoundsLeft} kol", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("${contract.contractRoundsLeft} kol", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(12.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // Assigned Train Status / Changer
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (assignedTrain != null) {
-                                        val spec = TrainCatalog.getById(assignedTrain.specId)
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.DirectionsTransit,
-                                                contentDescription = null,
-                                                tint = SignalAmber,
-                                                modifier = Modifier.size(20.dp)
+                                // Assigned Vehicles List
+                                if (assignedTrains.isNotEmpty()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(
+                                                text = "Nasazené soupravy (${assignedTrains.size} souprav na lince):",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Column {
-                                                Text(
-                                                    text = assignedTrain.customName,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                                                )
-                                                Text(
-                                                    text = "${spec.seats} míst • stav ${assignedTrain.conditionPercent} %",
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            assignedTrains.forEachIndexed { sIdx, unit ->
+                                                val spec = TrainCatalog.getById(unit.specId)
+                                                val compSeats = unit.getCompositionSeats(state.ownedTrains)
+                                                val attachedCars = unit.attachedCarIds.mapNotNull { carId ->
+                                                    state.ownedTrains.find { it.id == carId }
+                                                }
+
+                                                Column(modifier = Modifier.padding(vertical = 3.dp)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(Icons.Default.DirectionsTransit, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(15.dp))
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            text = "Souprava ${sIdx + 1}: ${unit.customName} ($compSeats míst)",
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    }
+                                                    if (attachedCars.isNotEmpty()) {
+                                                        attachedCars.forEach { car ->
+                                                            val carSpec = TrainCatalog.getById(car.specId)
+                                                            Text(
+                                                                text = "   └─ připojen ${car.customName} (+${carSpec.seats} míst)",
+                                                                fontSize = 10.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
-
-                                        OutlinedButton(
-                                            onClick = { routeToAssign = route },
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) {
-                                            Text("Změnit soupravu", fontSize = 12.sp)
-                                        }
-                                    } else {
-                                        Text(
-                                            text = "Na linku není přiřazeno žádné vozidlo!",
-                                            style = MaterialTheme.typography.bodySmall.copy(color = SignalRed, fontWeight = FontWeight.Bold),
-                                            modifier = Modifier.weight(1f)
-                                        )
-
-                                        Button(
-                                            onClick = { routeToAssign = route },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = SignalAmber)
-                                        ) {
-                                            Text("Přiřadit vlak", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                        }
                                     }
+                                } else {
+                                    Surface(
+                                        color = SignalRed.copy(alpha = 0.1f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Na linku není přiřazena žádná souprava!",
+                                            color = SignalRed,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(8.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+                                // Crew info
+                                Text(
+                                    text = crewStatus.statusMessage,
+                                    fontSize = 11.sp,
+                                    color = if (crewStatus.isCrewComplete) MaterialTheme.colorScheme.onSurfaceVariant else SignalAmber,
+                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Manage Vehicles Button
+                                Button(
+                                    onClick = { routeToManage = route },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40)
+                                ) {
+                                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (assignedTrains.isEmpty()) "Přiřadit soupravy na linku" else "Spravovat soupravy (${assignedTrains.size} nasazeno)",
+                                        fontSize = 12.sp
+                                    )
                                 }
                             }
                         }
@@ -277,7 +333,7 @@ fun RoutesScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 items(uncontracted, key = { it.id }) { route ->
                     val isRoundLocked = state.currentRound < route.availableFromRound
@@ -288,7 +344,7 @@ fun RoutesScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -394,73 +450,110 @@ fun RoutesScreen(
         }
     }
 
-    // Train Assignment Dialog
-    routeToAssign?.let { route ->
+    // Multiple Compositions Management Dialog (až 10 souprav na linku)
+    routeToManage?.let { route ->
+        val contract = state.activeContracts.find { it.routeId == route.id }
+        val assignedIds = contract?.assignedTrainUnitIds ?: emptyList()
+
+        // Only leading units / locomotives can be assigned to contracts
+        val attachedCarIds = state.ownedTrains.flatMap { it.attachedCarIds }.toSet()
+        val eligibleLeadUnits = state.ownedTrains.filter { unit ->
+            val spec = TrainCatalog.getById(unit.specId)
+            spec.canLeadTrain && !attachedCarIds.contains(unit.id)
+        }
+
         AlertDialog(
-            onDismissRequest = { routeToAssign = null },
-            title = { Text("Přiřazení soupravy na linku") },
+            onDismissRequest = { routeToManage = null },
+            title = {
+                Column {
+                    Text("Přiřazení souprav na linku", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "${route.name} (Nasazeno ${assignedIds.size} / až 10 souprav)",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
             text = {
                 Column {
                     Text(
-                        text = "Vyberte vozidlo pro linku ${route.name} (min. ${route.requiredCapacity} míst, ${route.traction.displayName}):",
-                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        text = "Vyberte soupravy, které budou obsluhovat tuto trať. Pro vysokou poptávku můžete nasadit 2, 3 nebo až 10 souprav současně:",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    // Option to unassign
-                    OutlinedButton(
-                        onClick = {
-                            onAssignTrain(route.id, null)
-                            routeToAssign = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("Odebrat soupravu (zůstane bez vlaku)")
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    state.ownedTrains.forEach { unit ->
-                        val spec = TrainCatalog.getById(unit.specId)
-                        val isCompatibleTraction = !(route.traction == TractionType.DIESEL && spec.traction == TractionType.ELECTRIC)
-                        val hasSufficientCapacity = spec.seats >= route.requiredCapacity
-
-                        Button(
-                            onClick = {
-                                onAssignTrain(route.id, unit.id)
-                                routeToAssign = null
-                            },
-                            enabled = isCompatibleTraction,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (unit.assignedRouteId == route.id) SignalGreen else RailwayBlue40
-                            )
+                    if (eligibleLeadUnits.isEmpty()) {
+                        Text(
+                            text = "V depu nemáte žádnou volnou provozní soupravu k nasazení.",
+                            fontSize = 12.sp,
+                            color = SignalAmber
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = "${unit.customName} (${spec.seats} míst, ${unit.conditionPercent} %)",
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (unit.assignedRouteId != null && unit.assignedRouteId != route.id) {
-                                    Text(
-                                        text = "V současnosti nasazeno jinde (bude přesunuto)",
-                                        fontSize = 10.sp,
-                                        color = SignalAmberLight
-                                    )
+                            items(eligibleLeadUnits, key = { it.id }) { unit ->
+                                val spec = TrainCatalog.getById(unit.specId)
+                                val isAssignedHere = assignedIds.contains(unit.id)
+                                val isAssignedElsewhere = unit.assignedRouteId != null && unit.assignedRouteId != route.id
+                                val compSeats = unit.getCompositionSeats(state.ownedTrains)
+                                val totalCars = unit.getTotalVehicleCount()
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isAssignedHere) SignalGreen.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (isAssignedHere) SignalGreen else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(unit.customName, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Text(
+                                                text = "Sedadla: $compSeats míst ($totalCars voz.) • stav ${unit.conditionPercent} %",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (isAssignedElsewhere) {
+                                                Text("Přesunout z jiné linky", fontSize = 10.sp, color = SignalAmber)
+                                            }
+                                        }
+
+                                        Button(
+                                            onClick = { onToggleTrainAssignment(route.id, unit.id) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (isAssignedHere) SignalRed else SignalAmber
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isAssignedHere) "Odebrat" else "+ Přidat",
+                                                fontSize = 11.sp,
+                                                color = if (isAssignedHere) Color.White else Color.Black,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { routeToAssign = null }) {
-                    Text("Zavřít")
+            confirmButton = {
+                Button(onClick = { routeToManage = null }) {
+                    Text("Hotovo")
                 }
             }
         )

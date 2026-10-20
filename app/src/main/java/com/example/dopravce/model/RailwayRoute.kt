@@ -18,18 +18,23 @@ data class RailwayRoute(
     val isStarterRoute: Boolean = false,
     val availableFromRound: Int = 1
 ) {
-    // Total train-kilometers per round = distance * trips
-    val roundVlKm: Int get() = distanceKm * dailyTrips
+    // 1 game round represents an operating block (8 full operating days of regular timetable)
+    val roundPeriodMultiplier: Int get() = 8
+    val totalRoundTrips: Int get() = dailyTrips * roundPeriodMultiplier
+    val roundVlKm: Int get() = distanceKm * totalRoundTrips
 }
 
 data class ActiveContract(
     val routeId: String,
-    val assignedTrainUnitId: String? = null,
+    val assignedTrainUnitIds: List<String> = emptyList(),
     val contractRoundsLeft: Int = 5,
     val contractedSubsidyPerVlKm: Double,
     val qualityBonusPercent: Int = 0, // e.g. from complementary services
-    val penaltyDeduction: Long = 0
-)
+    val penaltyDeduction: Long = 0,
+    val assignedConductorIds: List<String> = emptyList()
+) {
+    val assignedTrainUnitId: String? get() = assignedTrainUnitIds.firstOrNull()
+}
 
 object RouteCatalog {
     val ROUTE_STARTER = RailwayRoute(

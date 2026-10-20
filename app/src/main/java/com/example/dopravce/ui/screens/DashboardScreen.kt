@@ -198,6 +198,15 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             QuickNavCard(
+                title = "Personál & čety",
+                subtitle = "${state.drivers.size} strojvedoucích, ${state.conductors.size} čet",
+                icon = Icons.Default.Group,
+                color = Color(0xFF6B21A8),
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(AppScreen.PERSONNEL) }
+            )
+
+            QuickNavCard(
                 title = "Finance a palivo",
                 subtitle = "Pohonné hmoty a úvěry",
                 icon = Icons.Default.LocalGasStation,
@@ -205,13 +214,19 @@ fun DashboardScreen(
                 modifier = Modifier.weight(1f),
                 onClick = { onNavigate(AppScreen.FINANCE) }
             )
+        }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth()
+        ) {
             QuickNavCard(
                 title = "Drážní úřad",
-                subtitle = "Licence a certifikace",
+                subtitle = "Jednotné osvědčení o bezpečnosti (JOB) a licence",
                 icon = Icons.Default.AccountBalance,
                 color = Color(0xFF334155),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onNavigate(AppScreen.STORY_OFFICE) }
             )
         }
@@ -259,7 +274,8 @@ fun DashboardScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 state.activeContracts.forEach { contract ->
                     val route = RouteCatalog.getById(contract.routeId)
-                    val assignedTrain = state.ownedTrains.find { it.id == contract.assignedTrainUnitId }
+                    val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+                    val totalSeats = assignedTrains.sumOf { it.getCompositionSeats(state.ownedTrains) }
 
                     Card(
                         shape = RoundedCornerShape(14.dp),
@@ -282,12 +298,12 @@ fun DashboardScreen(
                                 )
 
                                 Surface(
-                                    color = if (assignedTrain != null) SignalGreen.copy(alpha = 0.15f) else SignalRed.copy(alpha = 0.15f),
+                                    color = if (assignedTrains.isNotEmpty()) SignalGreen.copy(alpha = 0.15f) else SignalRed.copy(alpha = 0.15f),
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = if (assignedTrain != null) "Vypraveno" else "Nepřiřazeno!",
-                                        color = if (assignedTrain != null) SignalGreen else SignalRed,
+                                        text = if (assignedTrains.isNotEmpty()) "Vypraveno (${assignedTrains.size} souprav)" else "Nepřiřazeno!",
+                                        color = if (assignedTrains.isNotEmpty()) SignalGreen else SignalRed,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -311,35 +327,40 @@ fun DashboardScreen(
                                     style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                                 Text(
-                                    text = "Dotace: ${contract.contractedSubsidyPerVlKm.toInt()} Kč/vlkm",
+                                    text = "Kapacita: $totalSeats míst",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontWeight = FontWeight.SemiBold,
-                                        color = SignalGreen
+                                        color = SignalAmber
                                     )
                                 )
                             }
 
-                            if (assignedTrain != null) {
+                            if (assignedTrains.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.DirectionsTransit,
-                                        contentDescription = null,
-                                        tint = SignalAmber,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Nasazeno: ${assignedTrain.customName}",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    assignedTrains.forEach { train ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DirectionsTransit,
+                                                contentDescription = null,
+                                                tint = SignalAmber,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "${train.customName} (${train.getCompositionSeats(state.ownedTrains)} míst)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

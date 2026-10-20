@@ -2,13 +2,7 @@ package com.example.dopravce.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.example.dopravce.model.GameState
-import com.example.dopravce.model.OwnedTrainUnit
-import com.example.dopravce.model.ActiveContract
-import com.example.dopravce.model.ActiveService
-import com.example.dopravce.model.BankLoan
-import com.example.dopravce.model.ComplementaryServiceType
-import com.example.dopravce.model.RoundSummary
+import com.example.dopravce.model.*
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,6 +14,7 @@ class GameRepository(context: Context) {
         val json = JSONObject()
         json.put("currentRound", state.currentRound)
         json.put("companyName", state.companyName)
+        json.put("hasChosenInitialName", state.hasChosenInitialName)
         json.put("money", state.money)
         json.put("dieselLiters", state.dieselLiters)
         json.put("electricityMWh", state.electricityMWh)
@@ -32,6 +27,7 @@ class GameRepository(context: Context) {
         json.put("isGameOver", state.isGameOver)
         json.put("gameOverTitle", state.gameOverTitle ?: "")
         json.put("gameOverMessage", state.gameOverMessage ?: "")
+        json.put("lastSavedTimestamp", System.currentTimeMillis())
 
         // Owned trains
         val trainsArray = JSONArray()
@@ -47,12 +43,17 @@ class GameRepository(context: Context) {
         }
         json.put("ownedTrains", trainsArray)
 
-        // Active contracts
+        // Active contracts (with multiple vehicle support)
         val contractsArray = JSONArray()
         state.activeContracts.forEach { c ->
             val o = JSONObject()
             o.put("routeId", c.routeId)
-            o.put("assignedTrainUnitId", c.assignedTrainUnitId ?: "")
+            val unitsArr = JSONArray()
+            c.assignedTrainUnitIds.forEach { unitsArr.put(it) }
+            o.put("assignedTrainUnitIds", unitsArr)
+            val condArr = JSONArray()
+            c.assignedConductorIds.forEach { condArr.put(it) }
+            o.put("assignedConductorIds", condArr)
             o.put("contractRoundsLeft", c.contractRoundsLeft)
             o.put("contractedSubsidyPerVlKm", c.contractedSubsidyPerVlKm)
             o.put("qualityBonusPercent", c.qualityBonusPercent)
@@ -60,6 +61,33 @@ class GameRepository(context: Context) {
             contractsArray.put(o)
         }
         json.put("activeContracts", contractsArray)
+
+        // Drivers (Lokomotivní čety)
+        val driversArray = JSONArray()
+        state.drivers.forEach { d ->
+            val o = JSONObject()
+            o.put("id", d.id)
+            o.put("name", d.name)
+            o.put("licenseNumber", d.licenseNumber)
+            o.put("salaryPerRound", d.salaryPerRound)
+            o.put("assignedTrainUnitId", d.assignedTrainUnitId ?: "")
+            o.put("experienceRounds", d.experienceRounds)
+            driversArray.put(o)
+        }
+        json.put("drivers", driversArray)
+
+        // Conductors (Vlakové čety)
+        val conductorsArray = JSONArray()
+        state.conductors.forEach { c ->
+            val o = JSONObject()
+            o.put("id", c.id)
+            o.put("name", c.name)
+            o.put("role", c.role.name)
+            o.put("salaryPerRound", c.salaryPerRound)
+            o.put("assignedRouteId", c.assignedRouteId ?: "")
+            conductorsArray.put(o)
+        }
+        json.put("conductors", conductorsArray)
 
         // Active services
         val servicesArray = JSONArray()
@@ -94,6 +122,7 @@ class GameRepository(context: Context) {
             sum.put("fuelCost", s.fuelCost)
             sum.put("szTrackCost", s.szTrackCost)
             sum.put("maintenanceCost", s.maintenanceCost)
+            sum.put("personnelCost", s.personnelCost)
             sum.put("loanRepayments", s.loanRepayments)
             sum.put("penalties", s.penalties)
             sum.put("qualityBonuses", s.qualityBonuses)
@@ -135,14 +164,70 @@ class GameRepository(context: Context) {
             if (cArr != null) {
                 for (i in 0 until cArr.length()) {
                     val o = cArr.getJSONObject(i)
+                    val unitIds = mutableListOf<String>()
+                    val uArr = o.optJSONArray("assignedTrainUnitIds")
+                    if (uArr != null) {
+                        for (j in 0 until uArr.length()) {
+                            unitIds.add(uArr.getString(j))
+                        }
+                    } else {
+                        val single = o.optString("assignedTrainUnitId")
+                        if (single.isNotEmpty()) unitIds.add(single)
+                    }
+
+                    val condIds = mutableListOf<String>()
+                    val cdArr = o.optJSONArray("assignedConductorIds")
+                    if (cdArr != null) {
+                        for (j in 0 until cdArr.length()) {
+                            condIds.add(cdArr.getString(j))
+                        }
+                    }
+
                     contracts.add(
                         ActiveContract(
                             routeId = o.getString("routeId"),
-                            assignedTrainUnitId = o.optString("assignedTrainUnitId").takeIf { it.isNotEmpty() },
+                            assignedTrainUnitIds = unitIds,
                             contractRoundsLeft = o.optInt("contractRoundsLeft", 5),
                             contractedSubsidyPerVlKm = o.optDouble("contractedSubsidyPerVlKm", 85.0),
                             qualityBonusPercent = o.optInt("qualityBonusPercent", 0),
-                            penaltyDeduction = o.optLong("penaltyDeduction", 0L)
+                            penaltyDeduction = o.optLong("penaltyDeduction", 0L),
+                            assignedConductorIds = condIds
+                        )
+                    )
+                }
+            }
+
+            val drivers = mutableListOf<TrainDriver>()
+            val drvArr = json.optJSONArray("drivers")
+            if (drvArr != null) {
+                for (i in 0 until drvArr.length()) {
+                    val o = drvArr.getJSONObject(i)
+                    drivers.add(
+                        TrainDriver(
+                            id = o.getString("id"),
+                            name = o.getString("name"),
+                            licenseNumber = o.getString("licenseNumber"),
+                            salaryPerRound = o.optLong("salaryPerRound", 38_000L),
+                            assignedTrainUnitId = o.optString("assignedTrainUnitId").takeIf { it.isNotEmpty() },
+                            experienceRounds = o.optInt("experienceRounds", 1)
+                        )
+                    )
+                }
+            }
+
+            val conductors = mutableListOf<TrainConductor>()
+            val condArr = json.optJSONArray("conductors")
+            if (condArr != null) {
+                for (i in 0 until condArr.length()) {
+                    val o = condArr.getJSONObject(i)
+                    val role = try { ConductorRole.valueOf(o.getString("role")) } catch (e: Exception) { ConductorRole.PRUVODCI }
+                    conductors.add(
+                        TrainConductor(
+                            id = o.getString("id"),
+                            name = o.getString("name"),
+                            role = role,
+                            salaryPerRound = o.optLong("salaryPerRound", 28_000L),
+                            assignedRouteId = o.optString("assignedRouteId").takeIf { it.isNotEmpty() }
                         )
                     )
                 }
@@ -198,6 +283,7 @@ class GameRepository(context: Context) {
                     fuelCost = sumObj.getLong("fuelCost"),
                     szTrackCost = sumObj.getLong("szTrackCost"),
                     maintenanceCost = sumObj.getLong("maintenanceCost"),
+                    personnelCost = sumObj.optLong("personnelCost", 0L),
                     loanRepayments = sumObj.getLong("loanRepayments"),
                     penalties = sumObj.getLong("penalties"),
                     qualityBonuses = sumObj.getLong("qualityBonuses"),
@@ -210,7 +296,8 @@ class GameRepository(context: Context) {
 
             GameState(
                 currentRound = json.optInt("currentRound", 0),
-                companyName = json.optString("companyName", "Česká železniční spol."),
+                companyName = json.optString("companyName", "RegioBohemia s.r.o."),
+                hasChosenInitialName = json.optBoolean("hasChosenInitialName", false),
                 money = json.optLong("money", 1_000_000L),
                 dieselLiters = json.optDouble("dieselLiters", 1500.0),
                 electricityMWh = json.optDouble("electricityMWh", 0.0),
@@ -221,13 +308,16 @@ class GameRepository(context: Context) {
                 hasTransportLicense = json.optBoolean("hasTransportLicense", false),
                 ownedTrains = if (trains.isNotEmpty()) trains else GameState().ownedTrains,
                 activeContracts = contracts,
+                drivers = if (drivers.isNotEmpty()) drivers else GameState().drivers,
+                conductors = conductors,
                 activeServices = services,
                 activeLoans = loans,
                 currentDialogNodeId = json.optString("currentDialogNodeId", "entry"),
                 lastRoundSummary = summary,
                 isGameOver = json.optBoolean("isGameOver", false),
                 gameOverTitle = json.optString("gameOverTitle").takeIf { it.isNotEmpty() },
-                gameOverMessage = json.optString("gameOverMessage").takeIf { it.isNotEmpty() }
+                gameOverMessage = json.optString("gameOverMessage").takeIf { it.isNotEmpty() },
+                lastSavedTimestamp = json.optLong("lastSavedTimestamp", System.currentTimeMillis())
             )
         } catch (e: Exception) {
             null

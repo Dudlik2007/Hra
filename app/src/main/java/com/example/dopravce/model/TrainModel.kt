@@ -5,18 +5,17 @@ enum class TractionType(val displayName: String) {
     ELECTRIC("Elektrická (Trakce)")
 }
 
-enum class TrainCategory(val displayName: String) {
-    MOTOR_CAR("Motorový vůz"),
-    MOTOR_UNIT("Motorová jednotka"),
-    ELECTRIC_UNIT("Elektrická jednotka"),
-    LOCO_TRAIN("Vlak s lokomotivou")
+enum class VehicleKind(val displayName: String) {
+    UNIT("Jednotka / Motorový vůz"),
+    LOCOMOTIVE("Samostatná lokomotiva"),
+    PASSENGER_CAR("Osobní / Přípojný vůz")
 }
 
 data class TrainSpecification(
     val id: String,
     val modelName: String,
     val nickname: String,
-    val category: TrainCategory,
+    val kind: VehicleKind,
     val traction: TractionType,
     val seats: Int,
     val baseReliability: Int, // in % (e.g. 70 for 810)
@@ -26,7 +25,11 @@ data class TrainSpecification(
     val fuelPer100Km: Double, // liters diesel or kWh
     val maintenancePerKm: Double, // CZK per km
     val description: String
-)
+) {
+    val category: VehicleKind get() = kind
+    val canLeadTrain: Boolean get() = kind == VehicleKind.UNIT || kind == VehicleKind.LOCOMOTIVE
+    val isPassengerCar: Boolean get() = kind == VehicleKind.PASSENGER_CAR
+}
 
 data class OwnedTrainUnit(
     val id: String,
@@ -34,130 +37,233 @@ data class OwnedTrainUnit(
     val customName: String,
     val conditionPercent: Int = 100,
     val assignedRouteId: String? = null,
-    val totalKilometers: Long = 0
-)
+    val totalKilometers: Long = 0,
+    val attachedCarIds: List<String> = emptyList() // For locomotives or motor cars with attached cars
+) {
+    fun getCompositionSeats(allUnits: List<OwnedTrainUnit>): Int {
+        val leadSpec = TrainCatalog.getById(specId)
+        val carSeats = attachedCarIds.sumOf { carId ->
+            val car = allUnits.find { it.id == carId }
+            if (car != null) TrainCatalog.getById(car.specId).seats else 0
+        }
+        return leadSpec.seats + carSeats
+    }
+
+    fun getTotalVehicleCount(): Int = 1 + attachedCarIds.size
+}
 
 object TrainCatalog {
+    // --- UNITS & MOTOR CARS ---
     val SPEC_810 = TrainSpecification(
         id = "spec_810",
         modelName = "Řada 810",
         nickname = "Orchestrion / Šukafon",
-        category = TrainCategory.MOTOR_CAR,
+        kind = VehicleKind.UNIT,
         traction = TractionType.DIESEL,
         seats = 48,
         baseReliability = 70,
         isLowFloor = false,
-        purchaseCost = 450_000L,
-        minResaleValue = 200_000L,
-        fuelPer100Km = 42.0,
-        maintenancePerKm = 18.0,
-        description = "Legendární dvounápravový motorový vůz českých lokálek. Nenáročný, ale starší s nižší spolehlivostí a bez nízkopodlažnosti."
+        purchaseCost = 350_000L,
+        minResaleValue = 180_000L,
+        fuelPer100Km = 36.0,
+        maintenancePerKm = 14.0,
+        description = "Legendární dvounápravový motorový vůz. Spolehlivý dříč českých lokálek, k němuž lze připojit přípojné vozy Btax."
     )
 
     val SPEC_814 = TrainSpecification(
         id = "spec_814",
         modelName = "Řada 814/914",
         nickname = "Regionova",
-        category = TrainCategory.MOTOR_UNIT,
+        kind = VehicleKind.UNIT,
         traction = TractionType.DIESEL,
         seats = 84,
         baseReliability = 78,
         isLowFloor = true,
-        purchaseCost = 980_000L,
-        minResaleValue = 450_000L,
-        fuelPer100Km = 58.0,
-        maintenancePerKm = 24.0,
-        description = "Modernizovaná částečně nízkopodlažní jednotka. Vhodná pro krajské tratě s požadavkem na bezbariérovost."
+        purchaseCost = 850_000L,
+        minResaleValue = 420_000L,
+        fuelPer100Km = 48.0,
+        maintenancePerKm = 20.0,
+        description = "Dvouvozová částečně nízkopodlažní motorová jednotka s bezbariérovým oddílem a vakuovým WC."
     )
 
     val SPEC_844 = TrainSpecification(
         id = "spec_844",
         modelName = "Řada 844",
         nickname = "RegioShark",
-        category = TrainCategory.MOTOR_UNIT,
+        kind = VehicleKind.UNIT,
         traction = TractionType.DIESEL,
         seats = 120,
         baseReliability = 90,
         isLowFloor = true,
-        purchaseCost = 2_800_000L,
-        minResaleValue = 1_500_000L,
-        fuelPer100Km = 78.0,
-        maintenancePerKm = 32.0,
-        description = "Moderní a pohodlná motorová jednotka s vysokým zrychlením, klimatizací a spolehlivým provozem."
+        purchaseCost = 2_200_000L,
+        minResaleValue = 1_200_000L,
+        fuelPer100Km = 68.0,
+        maintenancePerKm = 26.0,
+        description = "Moderní a tichá motorová jednotka s vysokým zrychlením a klimatizací pro krajské páteřní tratě."
     )
 
     val SPEC_650 = TrainSpecification(
         id = "spec_650",
         modelName = "Řada 650",
         nickname = "RegioPanter",
-        category = TrainCategory.ELECTRIC_UNIT,
+        kind = VehicleKind.UNIT,
         traction = TractionType.ELECTRIC,
         seats = 140,
         baseReliability = 93,
         isLowFloor = true,
-        purchaseCost = 3_400_000L,
-        minResaleValue = 1_900_000L,
-        fuelPer100Km = 260.0, // kWh
-        maintenancePerKm = 28.0,
-        description = "Tichá a úsporná elektrická jednotka pro elektrizované tratě. Velmi oblíbená u cestujících."
+        purchaseCost = 2_800_000L,
+        minResaleValue = 1_500_000L,
+        fuelPer100Km = 210.0, // kWh
+        maintenancePerKm = 22.0,
+        description = "Dvousystémová nízkopodlažní elektrická jednotka. Špičkový standard pro elektrizované regionální tratě."
     )
 
     val SPEC_471 = TrainSpecification(
         id = "spec_471",
         modelName = "Řada 471",
         nickname = "CityElefant",
-        category = TrainCategory.ELECTRIC_UNIT,
+        kind = VehicleKind.UNIT,
         traction = TractionType.ELECTRIC,
         seats = 310,
         baseReliability = 88,
         isLowFloor = true,
-        purchaseCost = 5_200_000L,
-        minResaleValue = 2_800_000L,
-        fuelPer100Km = 480.0, // kWh
-        maintenancePerKm = 45.0,
-        description = "Patrová elektrická souprava s obří kapacitou pro vytížené příměstské linky velkých aglomerací."
+        purchaseCost = 4_200_000L,
+        minResaleValue = 2_300_000L,
+        fuelPer100Km = 380.0, // kWh
+        maintenancePerKm = 36.0,
+        description = "Dvoupodlažní elektrická jednotka s obrovskou přepravní kapacitou pro husté příměstské linky."
     )
 
+    // --- STANDALONE LOCOMOTIVES ---
     val SPEC_749 = TrainSpecification(
         id = "spec_749",
-        modelName = "Řada 749 + Bdmtee",
-        nickname = "Bardotka s vozy",
-        category = TrainCategory.LOCO_TRAIN,
+        modelName = "Lokomotiva 749",
+        nickname = "Bardotka",
+        kind = VehicleKind.LOCOMOTIVE,
         traction = TractionType.DIESEL,
-        seats = 160,
+        seats = 0, // Lokomotiva sama o sobě nemá sedadla pro cestující
         baseReliability = 76,
         isLowFloor = false,
-        purchaseCost = 1_850_000L,
-        minResaleValue = 900_000L,
-        fuelPer100Km = 125.0,
-        maintenancePerKm = 38.0,
-        description = "Klasická motorová lokomotiva s nezaměnitelným zvukem a dvěma osobními vozy. Vhodná na víkendové špičky."
+        purchaseCost = 900_000L,
+        minResaleValue = 450_000L,
+        fuelPer100Km = 95.0,
+        maintenancePerKm = 24.0,
+        description = "Klasická motorová lokomotiva ČKD s bublavým šestiválcem. Zvládne utáhnout až 6 osobních vozů."
+    )
+
+    val SPEC_754 = TrainSpecification(
+        id = "spec_754",
+        modelName = "Lokomotiva 754",
+        nickname = "Brejlovec",
+        kind = VehicleKind.LOCOMOTIVE,
+        traction = TractionType.DIESEL,
+        seats = 0,
+        baseReliability = 84,
+        isLowFloor = false,
+        purchaseCost = 1_350_000L,
+        minResaleValue = 700_000L,
+        fuelPer100Km = 105.0,
+        maintenancePerKm = 28.0,
+        description = "Osvědčená motorová lokomotiva s elektrickým vytápěním vlaku. Ideální pro těžší rychlíky v nezatrolejovaných stopách."
+    )
+
+    val SPEC_163 = TrainSpecification(
+        id = "spec_163",
+        modelName = "Lokomotiva 163",
+        nickname = "Peršing",
+        kind = VehicleKind.LOCOMOTIVE,
+        traction = TractionType.ELECTRIC,
+        seats = 0,
+        baseReliability = 91,
+        isLowFloor = false,
+        purchaseCost = 1_800_000L,
+        minResaleValue = 950_000L,
+        fuelPer100Km = 240.0, // kWh
+        maintenancePerKm = 24.0,
+        description = "Klasická stejnosměrná elektrická lokomotiva Škoda. Spolehlivá, rychlá a nenáročná na údržbu."
     )
 
     val SPEC_383 = TrainSpecification(
         id = "spec_383",
-        modelName = "Vectron + 3x Bmz",
-        nickname = "InterCity Express",
-        category = TrainCategory.LOCO_TRAIN,
+        modelName = "Lokomotiva 383",
+        nickname = "Vectron",
+        kind = VehicleKind.LOCOMOTIVE,
         traction = TractionType.ELECTRIC,
-        seats = 210,
-        baseReliability = 96,
+        seats = 0,
+        baseReliability = 97,
         isLowFloor = false,
-        purchaseCost = 6_800_000L,
-        minResaleValue = 4_000_000L,
-        fuelPer100Km = 340.0, // kWh
-        maintenancePerKm = 40.0,
-        description = "Špičková interoperabilní elektrická lokomotiva s dálkovými klimatizovanými vozy pro mezikrajské expresy."
+        purchaseCost = 3_800_000L,
+        minResaleValue = 2_200_000L,
+        fuelPer100Km = 280.0, // kWh
+        maintenancePerKm = 30.0,
+        description = "Moderní vícesystémová lokomotiva s výkonem 6 400 kW. Dokáže tahat těžké expresy rychlostí až 200 km/h."
+    )
+
+    // --- PASSENGER & TRAILER CARS ---
+    val SPEC_BTAX = TrainSpecification(
+        id = "spec_btax",
+        modelName = "Přípojný vůz Btax",
+        nickname = "Přívěs k 810",
+        kind = VehicleKind.PASSENGER_CAR,
+        traction = TractionType.DIESEL, // Runs behind diesel
+        seats = 56,
+        baseReliability = 92,
+        isLowFloor = false,
+        purchaseCost = 240_000L,
+        minResaleValue = 120_000L,
+        fuelPer100Km = 8.0, // Additional fuel load on locomotive/motorcar
+        maintenancePerKm = 6.0,
+        description = "Lehký přípojný osobní vůz k motorovému vozu řady 810. Okamžitě navýší kapacitu spoje o 56 míst k sezení."
+    )
+
+    val SPEC_BDMTEE = TrainSpecification(
+        id = "spec_bdmtee",
+        modelName = "Osobní vůz Bdmtee",
+        nickname = "Velkoprostorový vůz",
+        kind = VehicleKind.PASSENGER_CAR,
+        traction = TractionType.DIESEL,
+        seats = 82,
+        baseReliability = 88,
+        isLowFloor = false,
+        purchaseCost = 390_000L,
+        minResaleValue = 200_000L,
+        fuelPer100Km = 14.0,
+        maintenancePerKm = 9.0,
+        description = "Čtyřnápravový prostorný osobní vůz vhodný za lokomotivy 749, 754 i 163 pro vysokou kapacitu."
+    )
+
+    val SPEC_BMZ = TrainSpecification(
+        id = "spec_bmz",
+        modelName = "Dálkový vůz Bmz",
+        nickname = "Klimatizovaný expresní vůz",
+        kind = VehicleKind.PASSENGER_CAR,
+        traction = TractionType.ELECTRIC,
+        seats = 66,
+        baseReliability = 95,
+        isLowFloor = false,
+        purchaseCost = 650_000L,
+        minResaleValue = 350_000L,
+        fuelPer100Km = 18.0,
+        maintenancePerKm = 12.0,
+        description = "Klimatizovaný oddílový vůz pro dálkové expresy se zásuvkami a tichým chodem až do 200 km/h."
     )
 
     val allSpecs = listOf(
+        // Units
         SPEC_810,
         SPEC_814,
         SPEC_844,
         SPEC_650,
         SPEC_471,
+        // Locomotives
         SPEC_749,
-        SPEC_383
+        SPEC_754,
+        SPEC_163,
+        SPEC_383,
+        // Passenger Cars
+        SPEC_BTAX,
+        SPEC_BDMTEE,
+        SPEC_BMZ
     )
 
     fun getById(id: String): TrainSpecification =

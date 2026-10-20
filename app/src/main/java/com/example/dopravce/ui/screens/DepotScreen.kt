@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.*
+import com.example.dopravce.ui.components.VehicleImage
 import com.example.ui.theme.*
 import java.text.NumberFormat
 import java.util.Locale
@@ -28,11 +29,15 @@ fun DepotScreen(
     state: GameState,
     onBuyTrain: (TrainSpecification) -> Unit,
     onSellTrain: (OwnedTrainUnit) -> Unit,
-    onRepairTrain: (OwnedTrainUnit) -> Unit
+    onRepairTrain: (OwnedTrainUnit) -> Unit,
+    onAttachCar: (leadUnitId: String, carUnitId: String) -> Unit = { _, _ -> },
+    onDetachCar: (leadUnitId: String, carUnitId: String) -> Unit = { _, _ -> }
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     var selectedTab by remember { mutableStateOf(0) }
+    var catalogFilter by remember { mutableStateOf<VehicleKind?>(null) }
     var trainToSell by remember { mutableStateOf<OwnedTrainUnit?>(null) }
+    var leadUnitToAttachCar by remember { mutableStateOf<OwnedTrainUnit?>(null) }
 
     Column(
         modifier = Modifier
@@ -48,7 +53,7 @@ fun DepotScreen(
         ) {
             Column {
                 Text(
-                    text = "VOZOVÉ DEPO A NÁKUP",
+                    text = "VOZOVÉ DEPO A SESTAVOVÁNÍ",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         color = SignalAmber,
@@ -56,7 +61,7 @@ fun DepotScreen(
                     )
                 )
                 Text(
-                    text = "Správa vozového parku",
+                    text = "Vozový park a soupravy",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
             }
@@ -66,16 +71,16 @@ fun DepotScreen(
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
-                    text = "${state.ownedTrains.size} souprav",
+                    text = "${state.ownedTrains.size} vozidel v depu",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Tabs
         PrimaryTabRow(
@@ -86,29 +91,67 @@ fun DepotScreen(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Moje vozidla (${state.ownedTrains.size})") },
+                text = { Text("Moje vozidla & soupravy (${state.ownedTrains.size})") },
                 modifier = Modifier.testTag("tab_my_trains")
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Katalog k prodeji (${TrainCatalog.allSpecs.size})") },
+                text = { Text("Katalog vozidel (${TrainCatalog.allSpecs.size})") },
                 modifier = Modifier.testTag("tab_catalog_trains")
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (selectedTab == 0) {
-            // My Trains List
+            // Find all vehicles that are already attached to some lead unit
+            val attachedCarIds = state.ownedTrains.flatMap { it.attachedCarIds }.toSet()
+            // Leading vehicles (units and locomotives)
+            val leadUnits = state.ownedTrains.filter { unit ->
+                val spec = TrainCatalog.getById(unit.specId)
+                spec.canLeadTrain && !attachedCarIds.contains(unit.id)
+            }
+            // Standalone unattached passenger cars
+            val unattachedCars = state.ownedTrains.filter { unit ->
+                val spec = TrainCatalog.getById(unit.specId)
+                spec.isPassengerCar && !attachedCarIds.contains(unit.id)
+            }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(state.ownedTrains, key = { it.id }) { unit ->
+                item {
+                    Text(
+                        text = "Provozní soupravy a hnací vozidla (${leadUnits.size}):",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    )
+                }
+
+                if (leadUnits.isEmpty()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Nemáte žádné hnací vozidlo (lokomotivu nebo motorový vůz). Zakupte je v katalogu.",
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                items(leadUnits, key = { it.id }) { unit ->
                     val spec = TrainCatalog.getById(unit.specId)
-                    val assignedRoute = state.activeContracts.find { it.assignedTrainUnitId == unit.id }?.let {
+                    val assignedRoute = state.activeContracts.find { it.assignedTrainUnitIds.contains(unit.id) }?.let {
                         RouteCatalog.getById(it.routeId)
+                    }
+                    val totalSeats = unit.getCompositionSeats(state.ownedTrains)
+                    val attachedCars = unit.attachedCarIds.mapNotNull { carId ->
+                        state.ownedTrains.find { it.id == carId }
                     }
 
                     Card(
@@ -117,7 +160,8 @@ fun DepotScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            // Header
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -148,7 +192,11 @@ fun DepotScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            VehicleImage(spec = spec, height = 90)
+
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             // Parameters Grid
                             Row(
@@ -156,9 +204,10 @@ fun DepotScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Kapacita: ${spec.seats} míst",
+                                    text = "Kapacita soupravy: $totalSeats míst",
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = "Spolehlivost: ${spec.baseReliability} %",
@@ -172,7 +221,82 @@ fun DepotScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Attached Cars Section (Sestavování souprav)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Řazení soupravy (${unit.getTotalVehicleCount()} vozidel):",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+
+                                        TextButton(
+                                            onClick = { leadUnitToAttachCar = unit },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Icon(Icons.Default.AddLink, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Připojit vůz", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    // Lead vehicle entry
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    ) {
+                                        Icon(Icons.Default.DirectionsTransit, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "1. ${spec.modelName} (hnací, ${spec.seats} míst)",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+
+                                    // Attached cars list
+                                    attachedCars.forEachIndexed { cIdx, car ->
+                                        val carSpec = TrainCatalog.getById(car.specId)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 2.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.Train, contentDescription = null, tint = SteelGray80, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "${cIdx + 2}. ${car.customName} (+${carSpec.seats} míst)",
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+
+                                            IconButton(
+                                                onClick = { onDetachCar(unit.id, car.id) },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(Icons.Default.LinkOff, contentDescription = "Odpojit", tint = SignalRed, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             // Condition Bar
                             Column {
@@ -180,7 +304,7 @@ fun DepotScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(text = "Technický stav soupravy:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(text = "Technický stav vozidla:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(
                                         text = "${unit.conditionPercent} %",
                                         fontSize = 11.sp,
@@ -219,13 +343,13 @@ fun DepotScreen(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     ) {
                                         Icon(imageVector = Icons.Default.AltRoute, contentDescription = null, tint = SignalGreen, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Nasazeno na: ${assignedRoute.name}",
-                                            fontSize = 12.sp,
+                                            text = "Nasazeno na lince: ${assignedRoute.name}",
+                                            fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = SignalGreen
                                         )
@@ -234,14 +358,12 @@ fun DepotScreen(
                             } else {
                                 Text(
                                     text = "Vozidlo stojí v depu jako provozní záloha.",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                             Spacer(modifier = Modifier.height(10.dp))
 
                             // Action buttons
@@ -249,7 +371,6 @@ fun DepotScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // Repair Button
                                 if (unit.conditionPercent < 100) {
                                     val repairCost = ((100 - unit.conditionPercent) * 1200L).coerceAtLeast(5000L)
                                     Button(
@@ -260,11 +381,10 @@ fun DepotScreen(
                                     ) {
                                         Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Servis (${numberFormat.format(repairCost)} Kč)", fontSize = 12.sp)
+                                        Text("Servis (${numberFormat.format(repairCost)} Kč)", fontSize = 11.sp)
                                     }
                                 }
 
-                                // Sell Button
                                 val resale = (spec.minResaleValue * (unit.conditionPercent / 100.0)).toLong()
                                 OutlinedButton(
                                     onClick = { trainToSell = unit },
@@ -274,7 +394,57 @@ fun DepotScreen(
                                 ) {
                                     Icon(Icons.Default.Sell, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Prodat (${numberFormat.format(resale)} Kč)", fontSize = 12.sp)
+                                    Text("Prodat (${numberFormat.format(resale)} Kč)", fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Standalone unattached passenger cars section
+                if (unattachedCars.isNotEmpty()) {
+                    item {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Odstavené přípojné a osobní vozy (${unattachedCars.size}):",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = SignalAmber)
+                        )
+                    }
+
+                    items(unattachedCars, key = { it.id }) { car ->
+                        val carSpec = TrainCatalog.getById(car.specId)
+                        val resale = (carSpec.minResaleValue * (car.conditionPercent / 100.0)).toLong()
+
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(text = car.customName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(
+                                        text = "${carSpec.modelName} • ${carSpec.seats} míst • Stav: ${car.conditionPercent} %",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = { trainToSell = car },
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalRed)
+                                    ) {
+                                        Text("Prodat (${numberFormat.format(resale)} Kč)", fontSize = 10.sp)
+                                    }
                                 }
                             }
                         }
@@ -283,113 +453,152 @@ fun DepotScreen(
             }
         } else {
             // Catalog List
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(TrainCatalog.allSpecs, key = { it.id }) { spec ->
-                    val canAfford = state.money >= spec.purchaseCost
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Filter chips
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = catalogFilter == null,
+                        onClick = { catalogFilter = null },
+                        label = { Text("Vše", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = catalogFilter == VehicleKind.UNIT,
+                        onClick = { catalogFilter = VehicleKind.UNIT },
+                        label = { Text("Jednotky", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = catalogFilter == VehicleKind.LOCOMOTIVE,
+                        onClick = { catalogFilter = VehicleKind.LOCOMOTIVE },
+                        label = { Text("Lokomotivy", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = catalogFilter == VehicleKind.PASSENGER_CAR,
+                        onClick = { catalogFilter = VehicleKind.PASSENGER_CAR },
+                        label = { Text("Vozy", fontSize = 11.sp) }
+                    )
+                }
 
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = spec.modelName,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                    Text(
-                                        text = "„${spec.nickname}“ • ${spec.category.displayName}",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.primary)
-                                    )
-                                }
+                Spacer(modifier = Modifier.height(10.dp))
 
-                                Surface(
-                                    color = if (spec.traction == TractionType.ELECTRIC) Color(0xFF0284C7) else SignalAmber,
-                                    shape = RoundedCornerShape(8.dp)
+                val filteredCatalog = TrainCatalog.allSpecs.filter { spec ->
+                    catalogFilter == null || spec.kind == catalogFilter
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(filteredCatalog, key = { it.id }) { spec ->
+                        val canAfford = state.money >= spec.purchaseCost
+
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
                                 ) {
-                                    Text(
-                                        text = spec.traction.name,
-                                        color = Color.Black,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = spec.description,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    lineHeight = 18.sp
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Specs Grid
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                MetricBadge("Kapacita", "${spec.seats} míst")
-                                MetricBadge("Spolehlivost", "${spec.baseReliability} %")
-                                MetricBadge(
-                                    "Spotřeba/100km",
-                                    if (spec.traction == TractionType.DIESEL) "${spec.fuelPer100Km.toInt()} l nafty" else "${spec.fuelPer100Km.toInt()} kWh"
-                                )
-                                MetricBadge("Nízkopodlažnost", if (spec.isLowFloor) "Ano" else "Ne")
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            // Purchase Button & Price
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Pořizovací cena:",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "${numberFormat.format(spec.purchaseCost)} Kč",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (canAfford) SignalGreen else SignalRed
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = spec.modelName,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                         )
-                                    )
+                                        Text(
+                                            text = "„${spec.nickname}“ • ${spec.kind.displayName}",
+                                            style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.primary)
+                                        )
+                                    }
+
+                                    Surface(
+                                        color = if (spec.traction == TractionType.ELECTRIC) Color(0xFF0284C7) else SignalAmber,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = spec.traction.name,
+                                            color = Color.Black,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
 
-                                Button(
-                                    onClick = { onBuyTrain(spec) },
-                                    enabled = canAfford,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = SignalAmber),
-                                    modifier = Modifier.testTag("buy_train_${spec.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ShoppingCart,
-                                        contentDescription = null,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(16.dp)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = spec.description,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        lineHeight = 18.sp
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Koupit", color = Color.Black, fontWeight = FontWeight.Bold)
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                VehicleImage(spec = spec, height = 100)
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Specs Grid
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    MetricBadge("Kapacita", "${spec.seats} míst")
+                                    MetricBadge("Spolehlivost", "${spec.baseReliability} %")
+                                    MetricBadge(
+                                        "Spotřeba/100km",
+                                        if (spec.traction == TractionType.DIESEL) "${spec.fuelPer100Km.toInt()} l nafty" else "${spec.fuelPer100Km.toInt()} kWh"
+                                    )
+                                    MetricBadge("Nízkopodlažnost", if (spec.isLowFloor) "Ano" else "Ne")
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                // Purchase Button & Price
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Pořizovací cena:",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "${numberFormat.format(spec.purchaseCost)} Kč",
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (canAfford) SignalGreen else SignalRed
+                                            )
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = { onBuyTrain(spec) },
+                                        enabled = canAfford,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = SignalAmber),
+                                        modifier = Modifier.testTag("buy_train_${spec.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ShoppingCart,
+                                            contentDescription = null,
+                                            tint = Color.Black,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Koupit", color = Color.Black, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -397,6 +606,74 @@ fun DepotScreen(
                 }
             }
         }
+    }
+
+    // Attach Car Modal Dialog
+    leadUnitToAttachCar?.let { leadUnit ->
+        val attachedCarIds = state.ownedTrains.flatMap { it.attachedCarIds }.toSet()
+        val availableCars = state.ownedTrains.filter { car ->
+            val spec = TrainCatalog.getById(car.specId)
+            spec.isPassengerCar && !attachedCarIds.contains(car.id)
+        }
+
+        AlertDialog(
+            onDismissRequest = { leadUnitToAttachCar = null },
+            title = {
+                Text("Připojit vůz k ${leadUnit.customName}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            },
+            text = {
+                if (availableCars.isEmpty()) {
+                    Text(
+                        text = "V depu nemáte žádný volný osobní ani přípojný vůz (např. Btax, Bdmtee, Bmz). Můžete si jej zakoupit v záložce Katalog.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Vyberte volný vůz z depa k připojení:", fontSize = 12.sp)
+                        availableCars.forEach { car ->
+                            val carSpec = TrainCatalog.getById(car.specId)
+                            Card(
+                                shape = RoundedCornerShape(10.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(text = car.customName, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(text = "${carSpec.modelName} (+${carSpec.seats} míst)", fontSize = 11.sp, color = SignalAmber)
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            onAttachCar(leadUnit.id, car.id)
+                                            leadUnitToAttachCar = null
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = SignalAmber)
+                                    ) {
+                                        Text("Připojit", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { leadUnitToAttachCar = null }) {
+                    Text("Zavřít")
+                }
+            }
+        )
     }
 
     // Confirmation dialog for selling train
@@ -407,7 +684,7 @@ fun DepotScreen(
             onDismissRequest = { trainToSell = null },
             title = { Text("Prodej vozidla") },
             text = {
-                Text("Opravdu chcete prodat soupravu ${unit.customName} za částku ${numberFormat.format(resale)} Kč?")
+                Text("Opravdu chcete prodat vozidlo ${unit.customName} za částku ${numberFormat.format(resale)} Kč?")
             },
             confirmButton = {
                 Button(
