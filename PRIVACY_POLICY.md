@@ -1,0 +1,99 @@
+# Zásady ochrany soukromí (Privacy Policy)
+
+**Aplikace:** Dopravce (Dopravce v osobní dopravě)  
+**Identifikátor aplikace (Application ID):** `com.aistudio.dopravce.xkpzwa`  
+**Datum účinnosti:** 21. října 2026  
+**Verze:** 2.0  
+
+---
+
+Tyto Zásady ochrany soukromí popisují, jakým způsobem mobilní aplikace **Dopravce** (dále jen „Aplikace“) nakládá s vašimi údaji. Ochrana vašeho soukromí a osobních údajů je pro nás naprostou prioritou. 
+
+Stručné shrnutí: **Aplikace neshromažďuje, neukládá na vzdálené servery ani nesdílí se třetími stranami žádné vaše osobní údaje.** Hra běží plně lokálně na vašem zařízení.
+
+---
+
+## 1. Správce a provozovatel aplikace
+- **Název aplikace:** Dopravce (Dopravce v osobní dopravě)
+- **Balíček (Package Name):** `com.aistudio.dopravce.xkpzwa`
+- **Typ aplikace:** Offline simulační a manažerská hra pro operační systém Android
+- **Kontakt pro dotazy:** info@dopravce-app.cz (nebo kontaktní formulář na stránce aplikace v obchodě Google Play)
+
+---
+
+## 2. Jaké údaje aplikace shromažďuje
+Aplikace je navržena podle principu minimalizace dat a ochrany soukromí již od návrhu (*Privacy by Design*):
+
+1. **Žádné osobní identifikační údaje:**  
+   Aplikace nevyžaduje registraci, uživatelský účet, přihlašovací jméno ani heslo. Neshromažďuje vaše jméno, příjmení, e-mailovou adresu, telefonní číslo, rodné číslo ani žádné jiné identifikační údaje.
+
+2. **Žádné lokalizační údaje:**  
+   Aplikace nepřistupuje ke geografické poloze vašeho zařízení (GPS, Wi-Fi lokalizace, mobilní sítě). Všechny železniční trasy a stanice uvedené ve hře (např. linky S, R, Ex v ČR) jsou výhradně fiktivní herní herní databází a nemají vazbu na vaši reálnou polohu.
+
+3. **Žádný přístup k citlivým funkcím zařízení:**  
+   Aplikace nepřistupuje k fotoaparátu, mikrofonu, kontaktům, kalendáři, SMS zprávám ani k fotografiím a multimédiím v úložišti.
+
+4. **Žádné identifikátory zařízení:**  
+   Aplikace neshromažďuje IMEI, Android ID, MAC adresu, reklamní ID (Advertising ID) ani jiné jedinečné hardwarové identifikátory pro účely sledování.
+
+---
+
+## 3. Herní data a lokální ukládání (Local Storage)
+Veškerá herní data – stav virtuální železniční společnosti, název dopravce, pořízené motorové vozy, lokomotivy, zaměstnaní strojvedoucí a vlakové čety, stav financí a ujeté kilometry:
+
+- jsou uložena **výhradně lokálně ve vašem zařízení** v zabezpečené interní databázi aplikace (Room / SQLite);
+- **nejsou přenášena** na žádné externí servery, do cloudu ani na servery provozovatele;
+- jsou chráněna standardním sandboxovým zabezpečením operačního systému Android, které zabraňuje jiným aplikacím v přístupu k těmto datům.
+
+---
+
+## 4. Oprávnění aplikace (Android Permissions)
+Aplikace požaduje pouze základní technická oprávnění nezbytná pro běh aplikace na platformě Android. **Nevyžaduje žádná nebezpečná (tzv. Dangerous Runtime) oprávnění.** 
+
+V manifestu aplikace nejsou deklarována ani vyžadována oprávnění pro:
+- `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` (Poloha)
+- `CAMERA` (Fotoaparát)
+- `RECORD_AUDIO` (Mikrofon)
+- `READ_CONTACTS` (Kontakty)
+- `READ_EXTERNAL_STORAGE` / `READ_MEDIA_*` (Přístup k médiím a souborům)
+
+---
+
+## 5. Reklamy a služby třetích stran
+1. **Žádné reklamy (Ad-Free):** Aplikace neobsahuje žádné reklamní systémy, bannery ani videoreklamy třetích stran (např. Google AdMob, Unity Ads, Facebook Audience Network).
+2. **Žádné sledovací analytické nástroje:** Aplikace nepoužívá profilovací nástroje ani sledovací pixely pro sledování vašeho chování napříč aplikacemi.
+
+---
+
+## 6. Ochrana soukromí dětí (Children's Privacy / COPPA & GDPR)
+Aplikace je vhodná a bezpečná pro uživatele všech věkových kategorií, včetně dětí. V souladu se zákonem o ochraně soukromí dětí na internetu (COPPA) a nařízením GDPR:
+- Vědomě neshromažďujeme žádné osobní údaje od dětí mladších 13 (respektive 16) let.
+- Pokud jste rodič nebo zákonný zástupce a máte jakékoliv dotazy ohledně aplikace, můžete nás kdykoliv kontaktovat.
+
+---
+
+## 7. Práva uživatelů podle GDPR
+Podle Obecného nařízení o ochraně osobních údajů (GDPR) mají uživatelé právo na přístup k údajům, jejich opravu, přenositelnost a výmaz.
+
+Jelikož Aplikace neshromažďuje, nezpracovává ani neuchovává žádné osobní údaje na žádném vzdáleném serveru, plná kontrola nad herními daty spočívá výhradně ve vašich rukou:
+- **Okamžitý výmaz všech herních dat:** Kdykoliv můžete smazat veškerá herní data přímo v aplikaci restartem hry, vymazáním dat aplikace v nastavení systému Android (*Nastavení → Aplikace → Dopravce → Úložiště → Vymazat data*) nebo prostým odinstalováním aplikace ze zařízení.
+
+---
+
+## 8. Zabezpečení dat
+Lokální data hry jsou zabezpečena v souladu s osvědčenými postupy platformy Android. Aplikace nepoužívá nezabezpečenou komunikaci ani dynamické načítání externího kódu.
+
+---
+
+## 9. Změny těchto zásad ochrany soukromí
+Vyhrazujeme si právo tyto Zásady ochrany soukromí příležitostně aktualizovat (například při vydání nové verze aplikace nebo změně legislativy). Datum poslední aktualizace bude vždy uvedeno v záhlaví tohoto dokumentu. Doporučujeme pravidelně tyto zásady kontrolovat.
+
+---
+
+## 10. Kontakt
+Máte-li jakékoli dotazy, připomínky nebo žádosti týkající se těchto Zásad ochrany soukromí, kontaktujte nás prostřednictvím:
+- **E-mail:** `privacy@dopravce-app.cz`
+- **Google Play:** Sekce kontaktních informací vývojáře na stránce aplikace v obchodě Google Play
+
+---
+*Dokument byl vytvořen a zkontrolován v souladu s požadavky zásad pro vývojáře Google Play (Developer Program Policy).*

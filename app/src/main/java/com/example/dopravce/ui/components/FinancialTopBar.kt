@@ -32,7 +32,8 @@ import java.util.Locale
 fun FinancialTopBar(
     state: GameState,
     onTitleClick: () -> Unit = {},
-    onManualSave: () -> Unit = {}
+    onManualSave: () -> Unit = {},
+    onOpenPrivacyPolicy: () -> Unit = {}
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     val timeFormat = SimpleDateFormat("HH:mm", Locale("cs", "CZ"))
@@ -118,6 +119,27 @@ fun FinancialTopBar(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // Privacy Policy & Security Badge
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .clickable { onOpenPrivacyPolicy() }
+                                .testTag("privacy_policy_button")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Security,
+                                    contentDescription = "Zásady ochrany soukromí",
+                                    tint = RailwayBlue40,
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
                         }

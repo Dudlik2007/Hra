@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.dopravce.ui.components.EventDialog
 import com.example.dopravce.ui.components.FinancialTopBar
+import com.example.dopravce.ui.components.PrivacyPolicyDialog
 import com.example.dopravce.ui.screens.*
 import com.example.dopravce.viewmodel.AppScreen
 import com.example.dopravce.viewmodel.GameViewModel
@@ -52,6 +53,7 @@ fun MainAppContent(viewModel: GameViewModel) {
     val scope = rememberCoroutineScope()
 
     var initialNameInput by remember { mutableStateOf(state.companyName) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
 
     // Initial company name selection dialog
     if (!state.hasChosenInitialName && state.currentRound == 0) {
@@ -150,7 +152,8 @@ fun MainAppContent(viewModel: GameViewModel) {
                 FinancialTopBar(
                     state = state,
                     onTitleClick = { viewModel.navigateTo(AppScreen.DASHBOARD) },
-                    onManualSave = { viewModel.saveGameManual() }
+                    onManualSave = { viewModel.saveGameManual() },
+                    onOpenPrivacyPolicy = { showPrivacyDialog = true }
                 )
             }
         },
@@ -220,7 +223,8 @@ fun MainAppContent(viewModel: GameViewModel) {
                             if (!eventTriggered) {
                                 viewModel.executeRound()
                             }
-                        }
+                        },
+                        onOpenPrivacyPolicy = { showPrivacyDialog = true }
                     )
                 }
 
@@ -298,6 +302,13 @@ fun MainAppContent(viewModel: GameViewModel) {
                         viewModel.resolveEvent(optionIndex)
                         viewModel.executeRound()
                     }
+                )
+            }
+
+            // In-App Privacy Policy Dialog
+            if (showPrivacyDialog) {
+                PrivacyPolicyDialog(
+                    onDismiss = { showPrivacyDialog = false }
                 )
             }
         }
