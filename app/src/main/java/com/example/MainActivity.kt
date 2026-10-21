@@ -239,7 +239,9 @@ fun MainAppContent(viewModel: GameViewModel) {
                         onSellTrain = { viewModel.sellTrain(it) },
                         onRepairTrain = { viewModel.repairTrain(it) },
                         onAttachCar = { leadId, carId -> viewModel.attachCarToTrain(leadId, carId) },
-                        onDetachCar = { leadId, carId -> viewModel.detachCarFromTrain(leadId, carId) }
+                        onDetachCar = { leadId, carId -> viewModel.detachCarFromTrain(leadId, carId) },
+                        onRetrofitEtcs = { viewModel.retrofitTrainEtcs(it) },
+                        onRetrofitWifi = { viewModel.retrofitTrainWifi(it) }
                     )
                 }
 

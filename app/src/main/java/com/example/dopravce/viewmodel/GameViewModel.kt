@@ -246,7 +246,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         persist()
     }
 
-    // --- DEPOT & TRAINS ---
     fun buyTrain(spec: TrainSpecification) {
         val state = _gameState.value
         if (state.money < spec.purchaseCost) {
@@ -258,7 +257,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             id = "unit_" + UUID.randomUUID().toString().take(6),
             specId = spec.id,
             customName = "${spec.modelName} (#${state.ownedTrains.size + 1})",
-            conditionPercent = 100
+            conditionPercent = 100,
+            hasEtcs = spec.hasEtcsDefault,
+            hasWifi = false
         )
 
         _gameState.value = state.copy(
@@ -267,6 +268,63 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             lastSavedTimestamp = System.currentTimeMillis()
         )
         _userMessage.value = "Úspěšně pořízeno vozidlo ${spec.modelName} (${spec.nickname})!"
+        persist()
+    }
+
+    fun retrofitTrainEtcs(unit: OwnedTrainUnit) {
+        val state = _gameState.value
+        val spec = TrainCatalog.getById(unit.specId)
+        if (unit.hasEtcs) {
+            _userMessage.value = "Vozidlo ${unit.customName} již má ETCS Level 2 nainstalováno."
+            return
+        }
+        if (!spec.canRetrofitEtcs) {
+            _userMessage.value = "Tento typ vozidla nelze dovybavit palubní jednotkou ETCS!"
+            return
+        }
+
+        val retrofitCost = 350_000L
+        if (state.money < retrofitCost) {
+            _userMessage.value = "Nedostatek financí na dovybavení ETCS L2 (${retrofitCost} Kč)!"
+            return
+        }
+
+        val updatedTrains = state.ownedTrains.map { t ->
+            if (t.id == unit.id) t.copy(hasEtcs = true) else t
+        }
+
+        _gameState.value = state.copy(
+            money = state.money - retrofitCost,
+            ownedTrains = updatedTrains,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Vozidlo ${unit.customName} bylo úspěšně dovybaveno mobilní částí ETCS Level 2!"
+        persist()
+    }
+
+    fun retrofitTrainWifi(unit: OwnedTrainUnit) {
+        val state = _gameState.value
+        if (unit.hasWifi) {
+            _userMessage.value = "Vozidlo ${unit.customName} již má Wi-Fi nainstalováno."
+            return
+        }
+
+        val wifiCost = 60_000L
+        if (state.money < wifiCost) {
+            _userMessage.value = "Nedostatek financí na instalaci palubního Wi-Fi (${wifiCost} Kč)!"
+            return
+        }
+
+        val updatedTrains = state.ownedTrains.map { t ->
+            if (t.id == unit.id) t.copy(hasWifi = true) else t
+        }
+
+        _gameState.value = state.copy(
+            money = state.money - wifiCost,
+            ownedTrains = updatedTrains,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Vozidlo ${unit.customName} bylo dovybaveno palubním Wi-Fi (+5 % tržby z jízdného)!"
         persist()
     }
 
@@ -668,8 +726,32 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 totalSubsidyRev += subsidyRev
 
                 // SŽ track fee
-                val trackFee = (totalKm * state.fuelPrices.szTrackFeePerVlKm).toLong()
+                val trackRate = if (route.trackRentalCost > 0.0) route.trackRentalCost else state.fuelPrices.szTrackFeePerVlKm
+                val trackFee = (totalKm * trackRate).toLong()
                 totalTrackCost += trackFee
+
+                // ETCS compliance check
+                if (route.requiresEtcs && assignedUnits.none { it.hasEtcs }) {
+                    totalPenalties += 45_000L // Sankce SŽ za jízdu na trati pod výhradním provozem ETCS bez palubní jednotky
+                }
+
+                // Wi-Fi equipment bonus
+                if (assignedUnits.any { it.hasWifi }) {
+                    totalBonuses += (ticketRev * 0.05).toLong()
+                }
+
+                // Standards compliance bonus (capacity, lowFloor, ETCS)
+                val meetsCapacity = combinedSeats >= route.requiredCapacity
+                val meetsLowFloor = !route.requiresLowFloor || assignedUnits.any { it.isLowFloorComposition(state.ownedTrains) }
+                val meetsEtcs = !route.requiresEtcs || assignedUnits.any { it.hasEtcs }
+                if (meetsCapacity && meetsLowFloor && meetsEtcs && crewComplete) {
+                    val standardBonus = when (route.category) {
+                        RouteCategory.EXPRESS -> 100_000L
+                        RouteCategory.FAST -> 50_000L
+                        RouteCategory.SUBURBAN -> 30_000L
+                    }
+                    totalBonuses += standardBonus
+                }
 
                 // Maintenance & Fuel for assigned lead units and their attached cars
                 assignedUnits.forEach { unit ->

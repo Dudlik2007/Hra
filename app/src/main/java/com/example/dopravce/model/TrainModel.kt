@@ -24,7 +24,9 @@ data class TrainSpecification(
     val minResaleValue: Long, // in CZK
     val fuelPer100Km: Double, // liters diesel or kWh
     val maintenancePerKm: Double, // CZK per km
-    val description: String
+    val description: String,
+    val hasEtcsDefault: Boolean = false,
+    val canRetrofitEtcs: Boolean = true
 ) {
     val category: VehicleKind get() = kind
     val canLeadTrain: Boolean get() = kind == VehicleKind.UNIT || kind == VehicleKind.LOCOMOTIVE
@@ -38,7 +40,9 @@ data class OwnedTrainUnit(
     val conditionPercent: Int = 100,
     val assignedRouteId: String? = null,
     val totalKilometers: Long = 0,
-    val attachedCarIds: List<String> = emptyList() // For locomotives or motor cars with attached cars
+    val attachedCarIds: List<String> = emptyList(), // For locomotives or motor cars with attached cars
+    val hasEtcs: Boolean = false,
+    val hasWifi: Boolean = false
 ) {
     fun getCompositionSeats(allUnits: List<OwnedTrainUnit>): Int {
         val leadSpec = TrainCatalog.getById(specId)
@@ -50,6 +54,15 @@ data class OwnedTrainUnit(
     }
 
     fun getTotalVehicleCount(): Int = 1 + attachedCarIds.size
+
+    fun isLowFloorComposition(allUnits: List<OwnedTrainUnit>): Boolean {
+        val leadSpec = TrainCatalog.getById(specId)
+        if (leadSpec.isLowFloor) return true
+        return attachedCarIds.any { carId ->
+            val car = allUnits.find { it.id == carId }
+            car != null && TrainCatalog.getById(car.specId).isLowFloor
+        }
+    }
 }
 
 object TrainCatalog {
@@ -99,7 +112,8 @@ object TrainCatalog {
         minResaleValue = 1_200_000L,
         fuelPer100Km = 68.0,
         maintenancePerKm = 26.0,
-        description = "Moderní a tichá motorová jednotka s vysokým zrychlením a klimatizací pro krajské páteřní tratě."
+        description = "Moderní a tichá motorová jednotka s vysokým zrychlením a klimatizací pro krajské páteřní tratě.",
+        hasEtcsDefault = true
     )
 
     val SPEC_650 = TrainSpecification(
@@ -115,7 +129,8 @@ object TrainCatalog {
         minResaleValue = 1_500_000L,
         fuelPer100Km = 210.0, // kWh
         maintenancePerKm = 22.0,
-        description = "Dvousystémová nízkopodlažní elektrická jednotka. Špičkový standard pro elektrizované regionální tratě."
+        description = "Dvousystémová nízkopodlažní elektrická jednotka. Špičkový standard pro elektrizované regionální tratě.",
+        hasEtcsDefault = true
     )
 
     val SPEC_471 = TrainSpecification(
@@ -131,7 +146,9 @@ object TrainCatalog {
         minResaleValue = 2_300_000L,
         fuelPer100Km = 380.0, // kWh
         maintenancePerKm = 36.0,
-        description = "Dvoupodlažní elektrická jednotka s obrovskou přepravní kapacitou pro husté příměstské linky."
+        description = "Dvoupodlažní elektrická jednotka s obrovskou přepravní kapacitou pro husté příměstské linky.",
+        hasEtcsDefault = false,
+        canRetrofitEtcs = true
     )
 
     // --- STANDALONE LOCOMOTIVES ---
@@ -148,7 +165,9 @@ object TrainCatalog {
         minResaleValue = 450_000L,
         fuelPer100Km = 95.0,
         maintenancePerKm = 24.0,
-        description = "Klasická motorová lokomotiva ČKD s bublavým šestiválcem. Zvládne utáhnout až 6 osobních vozů."
+        description = "Klasická motorová lokomotiva ČKD s bublavým šestiválcem. Zvládne utáhnout až 6 osobních vozů.",
+        hasEtcsDefault = false,
+        canRetrofitEtcs = true
     )
 
     val SPEC_754 = TrainSpecification(
@@ -164,7 +183,9 @@ object TrainCatalog {
         minResaleValue = 700_000L,
         fuelPer100Km = 105.0,
         maintenancePerKm = 28.0,
-        description = "Osvědčená motorová lokomotiva s elektrickým vytápěním vlaku. Ideální pro těžší rychlíky v nezatrolejovaných stopách."
+        description = "Osvědčená motorová lokomotiva s elektrickým vytápěním vlaku. Ideální pro těžší rychlíky v nezatrolejovaných stopách.",
+        hasEtcsDefault = false,
+        canRetrofitEtcs = true
     )
 
     val SPEC_163 = TrainSpecification(
@@ -180,7 +201,9 @@ object TrainCatalog {
         minResaleValue = 950_000L,
         fuelPer100Km = 240.0, // kWh
         maintenancePerKm = 24.0,
-        description = "Klasická stejnosměrná elektrická lokomotiva Škoda. Spolehlivá, rychlá a nenáročná na údržbu."
+        description = "Klasická stejnosměrná elektrická lokomotiva Škoda. Spolehlivá, rychlá a nenáročná na údržbu.",
+        hasEtcsDefault = false,
+        canRetrofitEtcs = true
     )
 
     val SPEC_383 = TrainSpecification(
@@ -196,7 +219,9 @@ object TrainCatalog {
         minResaleValue = 2_200_000L,
         fuelPer100Km = 280.0, // kWh
         maintenancePerKm = 30.0,
-        description = "Moderní vícesystémová lokomotiva s výkonem 6 400 kW. Dokáže tahat těžké expresy rychlostí až 200 km/h."
+        description = "Moderní vícesystémová lokomotiva s výkonem 6 400 kW. Dokáže tahat těžké expresy rychlostí až 200 km/h.",
+        hasEtcsDefault = true,
+        canRetrofitEtcs = true
     )
 
     // --- PASSENGER & TRAILER CARS ---
@@ -213,7 +238,8 @@ object TrainCatalog {
         minResaleValue = 120_000L,
         fuelPer100Km = 8.0, // Additional fuel load on locomotive/motorcar
         maintenancePerKm = 6.0,
-        description = "Lehký přípojný osobní vůz k motorovému vozu řady 810. Okamžitě navýší kapacitu spoje o 56 míst k sezení."
+        description = "Lehký přípojný osobní vůz k motorovému vozu řady 810. Okamžitě navýší kapacitu spoje o 56 míst k sezení.",
+        canRetrofitEtcs = false
     )
 
     val SPEC_BDMTEE = TrainSpecification(
@@ -229,7 +255,8 @@ object TrainCatalog {
         minResaleValue = 200_000L,
         fuelPer100Km = 14.0,
         maintenancePerKm = 9.0,
-        description = "Čtyřnápravový prostorný osobní vůz vhodný za lokomotivy 749, 754 i 163 pro vysokou kapacitu."
+        description = "Čtyřnápravový prostorný osobní vůz vhodný za lokomotivy 749, 754 i 163 pro vysokou kapacitu.",
+        canRetrofitEtcs = false
     )
 
     val SPEC_BMZ = TrainSpecification(
@@ -245,7 +272,8 @@ object TrainCatalog {
         minResaleValue = 350_000L,
         fuelPer100Km = 18.0,
         maintenancePerKm = 12.0,
-        description = "Klimatizovaný oddílový vůz pro dálkové expresy se zásuvkami a tichým chodem až do 200 km/h."
+        description = "Klimatizovaný oddílový vůz pro dálkové expresy se zásuvkami a tichým chodem až do 200 km/h.",
+        canRetrofitEtcs = false
     )
 
     val allSpecs = listOf(

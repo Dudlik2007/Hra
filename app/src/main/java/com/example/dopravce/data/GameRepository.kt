@@ -39,6 +39,11 @@ class GameRepository(context: Context) {
             o.put("conditionPercent", t.conditionPercent)
             o.put("assignedRouteId", t.assignedRouteId ?: "")
             o.put("totalKilometers", t.totalKilometers)
+            o.put("hasEtcs", t.hasEtcs)
+            o.put("hasWifi", t.hasWifi)
+            val carsArr = JSONArray()
+            t.attachedCarIds.forEach { carsArr.put(it) }
+            o.put("attachedCarIds", carsArr)
             trainsArray.put(o)
         }
         json.put("ownedTrains", trainsArray)
@@ -146,6 +151,14 @@ class GameRepository(context: Context) {
             if (tArr != null) {
                 for (i in 0 until tArr.length()) {
                     val o = tArr.getJSONObject(i)
+                    val carIds = mutableListOf<String>()
+                    val carsArr = o.optJSONArray("attachedCarIds")
+                    if (carsArr != null) {
+                        for (j in 0 until carsArr.length()) {
+                            carIds.add(carsArr.getString(j))
+                        }
+                    }
+                    val spec = TrainCatalog.getById(o.getString("specId"))
                     trains.add(
                         OwnedTrainUnit(
                             id = o.getString("id"),
@@ -153,7 +166,10 @@ class GameRepository(context: Context) {
                             customName = o.getString("customName"),
                             conditionPercent = o.optInt("conditionPercent", 100),
                             assignedRouteId = o.optString("assignedRouteId").takeIf { it.isNotEmpty() },
-                            totalKilometers = o.optLong("totalKilometers", 0L)
+                            totalKilometers = o.optLong("totalKilometers", 0L),
+                            attachedCarIds = carIds,
+                            hasEtcs = o.optBoolean("hasEtcs", spec.hasEtcsDefault),
+                            hasWifi = o.optBoolean("hasWifi", false)
                         )
                     )
                 }

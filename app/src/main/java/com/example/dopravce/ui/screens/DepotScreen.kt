@@ -33,7 +33,9 @@ fun DepotScreen(
     onSellTrain: (OwnedTrainUnit) -> Unit,
     onRepairTrain: (OwnedTrainUnit) -> Unit,
     onAttachCar: (leadUnitId: String, carUnitId: String) -> Unit = { _, _ -> },
-    onDetachCar: (leadUnitId: String, carUnitId: String) -> Unit = { _, _ -> }
+    onDetachCar: (leadUnitId: String, carUnitId: String) -> Unit = { _, _ -> },
+    onRetrofitEtcs: (OwnedTrainUnit) -> Unit = {},
+    onRetrofitWifi: (OwnedTrainUnit) -> Unit = {}
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     var selectedTab by remember { mutableStateOf(0) }
@@ -381,6 +383,119 @@ fun DepotScreen(
                                     fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Modernization & Retrofit (ETCS and Wi-Fi)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "Palubní výbava a modernizace:",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    // ETCS Status / Retrofit
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (unit.hasEtcs) Icons.Default.Shield else Icons.Default.GppBad,
+                                                contentDescription = null,
+                                                tint = if (unit.hasEtcs) SignalGreen else SteelGray60,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Column {
+                                                Text(
+                                                    text = if (unit.hasEtcs) "Zabezpečovač ETCS L2: Aktivní ✓" else "Zabezpečovač ETCS: Chybí",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (unit.hasEtcs) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (unit.hasEtcs) SignalGreen else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = if (unit.hasEtcs) "Vozidlo smí jezdit na tratích pod výhradním provozem ETCS" else "Nutný pro koridory Ex a páteřní linky S1, S2, S7, S9",
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        if (!unit.hasEtcs && spec.canRetrofitEtcs) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            FilledTonalButton(
+                                                onClick = { onRetrofitEtcs(unit) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Icon(Icons.Default.BuildCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Dovybavit (350 tis.)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    // Wi-Fi Status / Installation
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (unit.hasWifi) Icons.Default.Wifi else Icons.Default.WifiOff,
+                                                contentDescription = null,
+                                                tint = if (unit.hasWifi) RailwayBlue40 else SteelGray60,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Column {
+                                                Text(
+                                                    text = if (unit.hasWifi) "Palubní Wi-Fi: Aktivní ✓" else "Palubní Wi-Fi: Chybí",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (unit.hasWifi) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (unit.hasWifi) RailwayBlue40 else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = if (unit.hasWifi) "+5 % ke spokojenosti a tržbám z jízdného" else "Zvyšuje tržby ze spojů",
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        if (!unit.hasWifi) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            FilledTonalButton(
+                                                onClick = { onRetrofitWifi(unit) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Instalovat (60 tis.)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))

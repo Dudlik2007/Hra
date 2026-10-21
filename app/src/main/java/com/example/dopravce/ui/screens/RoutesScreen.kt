@@ -1,9 +1,11 @@
 package com.example.dopravce.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -31,6 +33,8 @@ fun RoutesScreen(
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     var selectedTab by remember { mutableStateOf(0) }
+    var selectedCategoryFilter by remember { mutableStateOf<RouteCategory?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     var routeToManage by remember { mutableStateOf<RailwayRoute?>(null) }
 
     Box(
@@ -51,7 +55,7 @@ fun RoutesScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = "ŽELEZNIČNÍ SÍŤ",
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -65,6 +69,8 @@ fun RoutesScreen(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
                     color = Color(0xFF047857),
@@ -83,6 +89,7 @@ fun RoutesScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Tabs
+            val uncontractedCount = RouteCatalog.allRoutes.count { r -> state.activeContracts.none { it.routeId == r.id } }
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -94,478 +101,502 @@ fun RoutesScreen(
                     text = { Text("Moje linky (${state.activeContracts.size})") },
                     modifier = Modifier.testTag("tab_my_routes")
                 )
-                val availableCount = RouteCatalog.allRoutes.count { r -> state.activeContracts.none { it.routeId == r.id } }
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Soutěže ($availableCount)") },
+                    text = { Text("Soutěže ($uncontractedCount)") },
                     modifier = Modifier.testTag("tab_available_routes")
                 )
             }
 
-        Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-        if (selectedTab == 0) {
-            // My Active Contracts
-            if (state.activeContracts.isEmpty()) {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(Icons.Default.AltRoute, contentDescription = null, tint = SteelGray60, modifier = Modifier.size(44.dp))
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text("Nemáte žádnou aktivní linku", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            "Přejděte na záložku 'Krajská řízení' a podejte nabídku do nového tendru.",
-                            style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(state.activeContracts, key = { it.routeId }) { contract ->
-                        val route = RouteCatalog.getById(contract.routeId)
-                        val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
-                        val totalSeats = assignedTrains.sumOf { it.getCompositionSeats(state.ownedTrains) }
-                        val totalCars = assignedTrains.sumOf { it.getTotalVehicleCount() }
-                        val leadUnitsCount = assignedTrains.count { TrainCatalog.getById(it.specId).canLeadTrain }
-
-                        val crewStatus = CrewRules.evaluateCrew(
-                            carCount = totalCars,
-                            driversCount = state.drivers.size,
-                            vlakvedouciCount = state.conductors.count { it.role == ConductorRole.VLAKVEDOUCI },
-                            pruvodciCount = state.conductors.count { it.role == ConductorRole.PRUVODCI }
-                        )
-
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        color = RailwayBlue40,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = route.code,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                        )
-                                    }
-
-                                    Surface(
-                                        color = if (assignedTrains.isNotEmpty() && crewStatus.isCrewComplete) SignalGreen.copy(alpha = 0.15f)
-                                        else if (assignedTrains.isEmpty()) SignalRed.copy(alpha = 0.15f)
-                                        else SignalAmber.copy(alpha = 0.15f),
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = when {
-                                                assignedTrains.isEmpty() -> "Nevypraveno!"
-                                                !crewStatus.isCrewComplete -> "Chybí četa!"
-                                                else -> "Soupravy OK (${assignedTrains.size} souprav, $totalCars voz.)"
-                                            },
-                                            color = when {
-                                                assignedTrains.isEmpty() -> SignalRed
-                                                !crewStatus.isCrewComplete -> SignalAmber
-                                                else -> SignalGreen
-                                            },
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = route.name,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "${route.fromStation}  ⇄  ${route.toStation}",
-                                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.primary)
-                                )
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Contract parameters (Responsive 2x2 grid)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Délka & spoje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("${route.distanceKm} km • ${route.dailyTrips}x denně", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Kapacita spojů", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(
-                                            text = "$totalSeats / min. ${route.requiredCapacity}",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (totalSeats >= route.requiredCapacity) SignalGreen else SignalAmber
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Dotace kraje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("${contract.contractedSubsidyPerVlKm.toInt()} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Smlouva zbývá", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("${contract.contractRoundsLeft} kol", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Assigned Vehicles List
-                                if (assignedTrains.isNotEmpty()) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(modifier = Modifier.padding(10.dp)) {
-                                            Text(
-                                                text = "Nasazené soupravy (${assignedTrains.size} souprav na lince):",
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            assignedTrains.forEachIndexed { sIdx, unit ->
-                                                val spec = TrainCatalog.getById(unit.specId)
-                                                val compSeats = unit.getCompositionSeats(state.ownedTrains)
-                                                val attachedCars = unit.attachedCarIds.mapNotNull { carId ->
-                                                    state.ownedTrains.find { it.id == carId }
-                                                }
-
-                                                Column(modifier = Modifier.padding(vertical = 3.dp)) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Icon(Icons.Default.DirectionsTransit, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(15.dp))
-                                                        Spacer(modifier = Modifier.width(6.dp))
-                                                        Text(
-                                                            text = "Souprava ${sIdx + 1}: ${unit.customName} ($compSeats míst)",
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.SemiBold
-                                                        )
-                                                    }
-                                                    if (attachedCars.isNotEmpty()) {
-                                                        attachedCars.forEach { car ->
-                                                            val carSpec = TrainCatalog.getById(car.specId)
-                                                            Text(
-                                                                text = "   └─ připojen ${car.customName} (+${carSpec.seats} míst)",
-                                                                fontSize = 10.sp,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Surface(
-                                        color = SignalRed.copy(alpha = 0.1f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "Na linku není přiřazena žádná souprava!",
-                                            color = SignalRed,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(8.dp)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-                                // Crew info
-                                Text(
-                                    text = crewStatus.statusMessage,
-                                    fontSize = 11.sp,
-                                    color = if (crewStatus.isCrewComplete) MaterialTheme.colorScheme.onSurfaceVariant else SignalAmber,
-                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-                                )
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Manage Vehicles Button
-                                Button(
-                                    onClick = { routeToManage = route },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40)
-                                ) {
-                                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (assignedTrains.isEmpty()) "Přiřadit soupravy na linku" else "Spravovat soupravy (${assignedTrains.size} nasazeno)",
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Available Tender Routes
-            val uncontracted = RouteCatalog.allRoutes.filter { r ->
-                state.activeContracts.none { it.routeId == r.id }
-            }
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                items(uncontracted, key = { it.id }) { route ->
-                    val isRoundLocked = state.currentRound < route.availableFromRound
-
+            if (selectedTab == 0) {
+                // My Active Contracts
+                if (state.activeContracts.isEmpty()) {
                     Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = route.code,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = SignalAmber,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-
-                                Surface(
-                                    color = if (route.traction == TractionType.ELECTRIC) Color(0xFF0284C7).copy(alpha = 0.2f) else SignalAmber.copy(alpha = 0.2f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = route.traction.displayName,
-                                        color = if (route.traction == TractionType.ELECTRIC) Color(0xFF0284C7) else SignalAmber,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = route.name,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = route.description,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    lineHeight = 18.sp
-                                )
-                            )
-
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(Icons.Default.AltRoute, contentDescription = null, tint = SteelGray60, modifier = Modifier.size(44.dp))
                             Spacer(modifier = Modifier.height(10.dp))
-
-                            // Requirements (Responsive 2x2 grid)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Délka / spoje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("${route.distanceKm} km (${route.dailyTrips}x/den)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Min. kapacita", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("${route.requiredCapacity} míst", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
+                            Text("Nemáte žádnou aktivní linku", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                             Spacer(modifier = Modifier.height(6.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Nízkopodlažnost", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(if (route.requiresLowFloor) "Povinná ✓" else "Volitelná", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Nabídka dotace", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("${route.subsidyPerVlKm.toInt()} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // Tender Button
-                            if (isRoundLocked) {
-                                Surface(
-                                    color = SteelGray40.copy(alpha = 0.3f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "Tento tendr bude vypsán v Kole ${route.availableFromRound}",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            } else {
-                                Button(
-                                    onClick = { onBidForRoute(route) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("bid_route_${route.id}"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857))
-                                ) {
-                                    Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Podat nabídku do výběrového řízení (Kauce 50 000 Kč)", fontWeight = FontWeight.Bold)
-                                }
-                            }
+                            Text(
+                                "Přejděte na záložku 'Soutěže' a podejte nabídku do nového výběrového řízení na tratě S, R nebo Ex.",
+                                style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            )
                         }
                     }
-                }
-            }
-        }
-    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(state.activeContracts, key = { it.routeId }) { contract ->
+                            val route = RouteCatalog.getById(contract.routeId)
+                            val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+                            val totalSeats = assignedTrains.sumOf { it.getCompositionSeats(state.ownedTrains) }
+                            val totalCars = assignedTrains.sumOf { it.getTotalVehicleCount() }
+                            val crewStatus = state.getCrewStatusForContract(contract)
 
-    // Multiple Compositions Management Dialog (až 10 souprav na linku)
-    routeToManage?.let { route ->
-        val contract = state.activeContracts.find { it.routeId == route.id }
-        val assignedIds = contract?.assignedTrainUnitIds ?: emptyList()
-
-        // Only leading units / locomotives can be assigned to contracts
-        val attachedCarIds = state.ownedTrains.flatMap { it.attachedCarIds }.toSet()
-        val eligibleLeadUnits = state.ownedTrains.filter { unit ->
-            val spec = TrainCatalog.getById(unit.specId)
-            spec.canLeadTrain && !attachedCarIds.contains(unit.id)
-        }
-
-        AlertDialog(
-            onDismissRequest = { routeToManage = null },
-            title = {
-                Column {
-                    Text("Přiřazení souprav na linku", fontWeight = FontWeight.Bold)
-                    Text(
-                        text = "${route.name} (Nasazeno ${assignedIds.size} / až 10 souprav)",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            },
-            text = {
-                Column {
-                    Text(
-                        text = "Vyberte soupravy, které budou obsluhovat tuto trať. Pro vysokou poptávku můžete nasadit 2, 3 nebo až 10 souprav současně:",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (eligibleLeadUnits.isEmpty()) {
-                        Text(
-                            text = "V depu nemáte žádnou volnou provozní soupravu k nasazení.",
-                            fontSize = 12.sp,
-                            color = SignalAmber
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.heightIn(max = 320.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(eligibleLeadUnits, key = { it.id }) { unit ->
-                                val spec = TrainCatalog.getById(unit.specId)
-                                val isAssignedHere = assignedIds.contains(unit.id)
-                                val isAssignedElsewhere = unit.assignedRouteId != null && unit.assignedRouteId != route.id
-                                val compSeats = unit.getCompositionSeats(state.ownedTrains)
-                                val totalCars = unit.getTotalVehicleCount()
-
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isAssignedHere) SignalGreen.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        1.dp,
-                                        if (isAssignedHere) SignalGreen else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(unit.customName, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                            Text(
-                                                text = "Sedadla: $compSeats míst ($totalCars voz.) • stav ${unit.conditionPercent} %",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            if (isAssignedElsewhere) {
-                                                Text("Přesunout z jiné linky", fontSize = 10.sp, color = SignalAmber)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
+                                            Surface(
+                                                color = when (route.category) {
+                                                    RouteCategory.EXPRESS -> Color(0xFF581C87)
+                                                    RouteCategory.FAST -> Color(0xFF0F766E)
+                                                    RouteCategory.SUBURBAN -> RailwayBlue40
+                                                },
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = route.code,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                                )
+                                            }
+
+                                            if (route.requiresEtcs) {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Surface(
+                                                    color = SignalAmber.copy(alpha = 0.15f),
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(Icons.Default.Shield, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(12.dp))
+                                                        Spacer(modifier = Modifier.width(3.dp))
+                                                        Text("ETCS", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SignalAmber)
+                                                    }
+                                                }
                                             }
                                         }
 
-                                        Button(
-                                            onClick = { onToggleTrainAssignment(route.id, unit.id) },
-                                            shape = RoundedCornerShape(8.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (isAssignedHere) SignalRed else SignalAmber
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        Surface(
+                                            color = if (assignedTrains.isNotEmpty() && crewStatus.isCrewComplete) SignalGreen.copy(alpha = 0.15f)
+                                            else if (assignedTrains.isEmpty()) SignalRed.copy(alpha = 0.15f)
+                                            else SignalAmber.copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = if (isAssignedHere) "Odebrat" else "+ Přidat",
+                                                text = when {
+                                                    assignedTrains.isEmpty() -> "Nevypraveno!"
+                                                    !crewStatus.isCrewComplete -> "Chybí četa!"
+                                                    else -> "OK (${assignedTrains.size} sp., $totalCars v.)"
+                                                },
+                                                color = when {
+                                                    assignedTrains.isEmpty() -> SignalRed
+                                                    !crewStatus.isCrewComplete -> SignalAmber
+                                                    else -> SignalGreen
+                                                },
+                                                fontWeight = FontWeight.Bold,
                                                 fontSize = 11.sp,
-                                                color = if (isAssignedHere) Color.White else Color.Black,
-                                                fontWeight = FontWeight.Bold
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = route.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        text = "${route.fromStation} ↔ ${route.toStation} • ${route.distanceKm} km",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    )
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Contract specs badge bar
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(6.dp)) {
+                                                Text("Kapacita", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = "$totalSeats / ${route.requiredCapacity} míst",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    color = if (totalSeats >= route.requiredCapacity) SignalGreen else SignalRed
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(6.dp)) {
+                                                Text("Dotace", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = "${contract.contractedSubsidyPerVlKm.toInt()} Kč/vlkm",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(6.dp)) {
+                                                Text("Smlouva", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = "ještě ${contract.contractRoundsLeft} kol",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    // Manage Vehicles Button
+                                    Button(
+                                        onClick = { routeToManage = route },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40)
+                                    ) {
+                                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (assignedTrains.isEmpty()) "Přiřadit soupravy na linku" else "Spravovat soupravy (${assignedTrains.size} nasazeno)",
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Available Tender Routes (S, R, Ex categories)
+                val uncontracted = RouteCatalog.allRoutes.filter { r ->
+                    state.activeContracts.none { it.routeId == r.id }
+                }
+
+                // Filter chips for S, R, Ex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedCategoryFilter == null,
+                        onClick = { selectedCategoryFilter = null },
+                        label = { Text("Všechny linky (${uncontracted.size})", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = selectedCategoryFilter == RouteCategory.SUBURBAN,
+                        onClick = { selectedCategoryFilter = RouteCategory.SUBURBAN },
+                        label = { Text("S – Příměstské (${uncontracted.count { it.category == RouteCategory.SUBURBAN }})", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = selectedCategoryFilter == RouteCategory.FAST,
+                        onClick = { selectedCategoryFilter = RouteCategory.FAST },
+                        label = { Text("R – Rychlíky (${uncontracted.count { it.category == RouteCategory.FAST }})", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = selectedCategoryFilter == RouteCategory.EXPRESS,
+                        onClick = { selectedCategoryFilter = RouteCategory.EXPRESS },
+                        label = { Text("Ex – Expresy (${uncontracted.count { it.category == RouteCategory.EXPRESS }})", fontSize = 11.sp) }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Search field
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Hledat linku (např. Ex1, R8, S1) nebo město...", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Vymazat", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val filteredRoutes = uncontracted.filter { route ->
+                    val matchesCategory = selectedCategoryFilter == null || route.category == selectedCategoryFilter
+                    val matchesQuery = searchQuery.isBlank() ||
+                            route.code.contains(searchQuery, ignoreCase = true) ||
+                            route.name.contains(searchQuery, ignoreCase = true) ||
+                            route.fromStation.contains(searchQuery, ignoreCase = true) ||
+                            route.toStation.contains(searchQuery, ignoreCase = true) ||
+                            route.difficulty.contains(searchQuery, ignoreCase = true)
+                    matchesCategory && matchesQuery
+                }
+
+                if (filteredRoutes.isEmpty()) {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(Icons.Default.SearchOff, contentDescription = null, tint = SteelGray60, modifier = Modifier.size(36.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Žádná linka neodpovídá zvolenému filtru.", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(filteredRoutes, key = { it.id }) { route ->
+                            val isRoundLocked = state.currentRound < route.availableFromRound
+                            val hasEtcsTrain = state.ownedTrains.any { it.hasEtcs }
+
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    // Header Badges
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
+                                            Surface(
+                                                color = when (route.category) {
+                                                    RouteCategory.EXPRESS -> Color(0xFF581C87)
+                                                    RouteCategory.FAST -> Color(0xFF0F766E)
+                                                    RouteCategory.SUBURBAN -> RailwayBlue40
+                                                },
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${route.category.code} • ${route.code}",
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+
+                                            Spacer(modifier = Modifier.width(6.dp))
+
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = route.difficulty,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (route.requiresEtcs) {
+                                                Surface(
+                                                    color = SignalRed.copy(alpha = 0.15f),
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(Icons.Default.Shield, contentDescription = null, tint = SignalRed, modifier = Modifier.size(12.dp))
+                                                        Spacer(modifier = Modifier.width(3.dp))
+                                                        Text("ETCS L2", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SignalRed)
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                            }
+
+                                            Surface(
+                                                color = if (route.traction == TractionType.ELECTRIC) Color(0xFF0284C7).copy(alpha = 0.2f) else SignalAmber.copy(alpha = 0.2f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (route.traction == TractionType.ELECTRIC) "Elektrika" else "Motor",
+                                                    color = if (route.traction == TractionType.ELECTRIC) Color(0xFF0284C7) else SignalAmber,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = route.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = route.description,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            lineHeight = 18.sp
+                                        )
+                                    )
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    // Requirements (Responsive 3x2 grid)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Délka / spoje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${route.distanceKm} km (${route.dailyTrips}x/den)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Min. kapacita", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${route.requiredCapacity} míst", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Nízkopodlažnost", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(if (route.requiresLowFloor) "Povinná ✓" else "Volitelná", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Dotace za spoj", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${route.subsidyPerVlKm.toInt()} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Pronájem tratě SŽ", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${route.trackRentalCost} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Průměrné jízdné", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${route.ticketPrice.toInt()} Kč/os.", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    if (route.requiresEtcs && !hasEtcsTrain) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Surface(
+                                            color = SignalAmber.copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Default.Info, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Tato linka vyžaduje palubní ETCS L2. Lokomotivy lze dovybavit v Depu.",
+                                                    fontSize = 11.sp,
+                                                    color = SignalAmber,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(12.dp))
+
+                                    // Tender Button
+                                    if (isRoundLocked) {
+                                        Surface(
+                                            color = SteelGray40.copy(alpha = 0.3f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "Tento tendr bude vypsán v Kole ${route.availableFromRound}",
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
+                                                modifier = Modifier.padding(10.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = { onBidForRoute(route) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("bid_route_${route.id}"),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857))
+                                        ) {
+                                            Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Podat nabídku do výběrového řízení (Kauce 50 000 Kč)", fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -573,13 +604,129 @@ fun RoutesScreen(
                         }
                     }
                 }
-            },
-            confirmButton = {
-                Button(onClick = { routeToManage = null }) {
-                    Text("Hotovo")
-                }
             }
-        )
+        }
+
+        // Multiple Compositions Management Dialog (až 10 souprav na linku)
+        routeToManage?.let { route ->
+            val contract = state.activeContracts.find { it.routeId == route.id }
+            val assignedIds = contract?.assignedTrainUnitIds ?: emptyList()
+
+            // Only leading units / locomotives can be assigned to contracts
+            val attachedCarIds = state.ownedTrains.flatMap { it.attachedCarIds }.toSet()
+            val eligibleLeadUnits = state.ownedTrains.filter { unit ->
+                val spec = TrainCatalog.getById(unit.specId)
+                spec.canLeadTrain && !attachedCarIds.contains(unit.id)
+            }
+
+            AlertDialog(
+                onDismissRequest = { routeToManage = null },
+                title = {
+                    Column {
+                        Text("Přiřazení souprav na linku", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "${route.code} • ${route.name} (Nasazeno ${assignedIds.size} souprav)",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "Vyberte soupravy, které budou obsluhovat tuto trať. Pro vysokou poptávku můžete nasadit více souprav:",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (eligibleLeadUnits.isEmpty()) {
+                            Text(
+                                text = "V depu nemáte žádnou volnou provozní soupravu k nasazení.",
+                                fontSize = 12.sp,
+                                color = SignalAmber
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.heightIn(max = 320.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(eligibleLeadUnits, key = { it.id }) { unit ->
+                                    val isAssignedHere = assignedIds.contains(unit.id)
+                                    val isAssignedElsewhere = unit.assignedRouteId != null && unit.assignedRouteId != route.id
+                                    val compSeats = unit.getCompositionSeats(state.ownedTrains)
+                                    val totalCars = unit.getTotalVehicleCount()
+
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isAssignedHere) SignalGreen.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            if (isAssignedHere) SignalGreen else MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(unit.customName, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    if (unit.hasEtcs) {
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Surface(
+                                                            color = SignalGreen.copy(alpha = 0.2f),
+                                                            shape = RoundedCornerShape(4.dp)
+                                                        ) {
+                                                            Text("ETCS ✓", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = SignalGreen, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = "Sedadla: $compSeats míst ($totalCars voz.) • stav ${unit.conditionPercent} %",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                if (isAssignedElsewhere) {
+                                                    Text("Přesunout z jiné linky", fontSize = 10.sp, color = SignalAmber)
+                                                }
+                                                if (route.requiresEtcs && !unit.hasEtcs) {
+                                                    Text("⚠ Chybí ETCS pro tuto trať!", fontSize = 10.sp, color = SignalRed, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+
+                                            Button(
+                                                onClick = { onToggleTrainAssignment(route.id, unit.id) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (isAssignedHere) SignalRed else SignalAmber
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isAssignedHere) "Odebrat" else "+ Přidat",
+                                                    fontSize = 11.sp,
+                                                    color = if (isAssignedHere) Color.White else Color.Black,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { routeToManage = null }) {
+                        Text("Hotovo")
+                    }
+                }
+            )
+        }
     }
-}
 }

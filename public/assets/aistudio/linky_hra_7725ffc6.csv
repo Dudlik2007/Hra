@@ -1,0 +1,50 @@
+linka;trasa;cena pronájmu tratì;vlkm;;;linka;trasa;cena pronájmu tratì;vlkm
+Ex1;Praha – Ostrava – Polsko/Slovensko;236,19;411,2;;;S1;Praha - Èeský Brod - Poøíèany - Peèky - Kolín;6,11;62
+Ex2;Praha – Pardubice – Olomouc – Slovensko;;;;;S2;Praha - Èelákovice - Lysá nad Labem - Nymburk - Kolín;7,03;74,3
+Ex3;Praha – Pardubice – Brno – Rakousko/Slovensko;;;;;S3;Praha - Neratovice - Všetaty - Mladá Boleslav / Mìlník;7,93;87,3
+Ex4;Rakousko/Slovensko – Bøeclav – Otrokovice – Ostrava – Polsko;;;;;S4;Praha - Kralupy nad Vltavou - Vraòany - Hnìvice;5,74;57,3
+Ex5;Praha – Ústí nad Labem – Nìmecko;;;;;S5;Praha - Hostivice - Kladno;3,09;31,7
+Ex6;Praha – Plzeò – Cheb/Nìmecko;;;;;S6;Praha - Rudná u Prahy - Beroun;3,40;33,2
+Ex7;Praha – Èeské Budìjovice – Èeský Krumlov/Rakousko;;;;;S7;Praha - Beroun;4,24;43
+R8;Brno – Ostrava – Bohumín;;;;;S8;Praha - Vrané nad Vltavou - Èerèany;6,00;58,9
+R9;Praha – Havlíèkùv Brod – Brno/Jihlava;;;;;S9;Milovice - Lysá nad Labem - Praha - Øíèany - Stranèice - Èerèany - Benešov u Prahy;9,14;91,8
+R10;Praha – Hradec Králové – Trutnov;;;;;S10;Kolín - Týnec nad Labem - Pøelouè;;
+R11;Brno – Jihlava – Èeské Budìjovice – Plzeò;;;;;S11;Peèky - Bošice - Kouøim;;
+R12;Brno – Olomouc – Šumperk;;;;;S12;Poøíèany - Nymburk;;
+R13;Brno – Bøeclav – Otrokovice – Olomouc;;;;;S18;Kolín - Beèváry - Ledeèko - Sázava;;
+R14;Pardubice – Liberec – Ústí nad Labem;;;;;S20;Kolín - Kutná Hora - Èáslav - Svìtlá nad Sázavou;;
+R15;Praha – Ústí nad Labem – Karlovy Vary – Cheb;;;;;S21;Nymburk - Køinec - Kopidlno - Jièín;;
+R16;Praha – Plzeò – Klatovy;;;;;S22;Praha - Lysá nad Labem - Milovice;;
+R17;Praha – Tábor – Veselí nad Lužnicí – Èeské Budìjovice/Èeské Velenice;;;;;S23;Èelákovice - Brandýs nad Labem - Neratovice;;
+R18;Praha – Pardubice – Èeská Tøebová – Olomouc – Zlín/Luhaèovice/Veselí nad Moravou;;;;;S27;Èáslav - Tøemošnice;;
+R19;Praha – Pardubice – Èeská Tøebová – Brno;;;;;S28;Kutná Hora - Zruè nad Sázavou;;
+R20;Praha – Roudnice nad Labem – Ústí nad Labem – Dìèín;;;;;S30;Mladá Boleslav - Bakov nad Jizerou - Turnov;;
+R21;Praha – Mladá Boleslav – Turnov – Tanvald;;;;;S31;Nymburk - Mladá Boleslav;;
+R22;Kolín – Mladá Boleslav – Èeská Lípa – Rumburk;;;;;S32;Lysá nad Labem - Stará Boleslav - Všetaty - Mìlník - Štìtí;;
+R23;Kolín – Ústí nad Labem;;;;;S33;Mìlník - Mšeno - Mladá Boleslav;;
+R24;Praha – Rakovník;;;;;S34;Praha Masarykovo n. - Praha-Èakovice;;
+R25;Plzeò – Žatec – Chomutov – Most;;;;;S36;Mladá Boleslav - Dolní Bousov - Mladìjov v Èechách (- Lomnice nad Popelkou);;
+R26;Praha – Beroun – Pøíbram – Písek – Èeské Budìjovice;;;;;S40;Kralupy nad Vltavou - Podlešín - Slaný;;
+R27;Ostrava – Opava – Krnov – Olomouc;;;;;S43;Neratovice - Kralupy nad Vltavou;;
+R29;Cheb – Nìmecko;;;;;S44;Kralupy nad Vltavou - Velvary;;
+;;;;;;S45;Kladno - Kralupy nad Vltavou;;
+;;;;;;S49;Praha - Roztoky u Prahy;;
+;;;;;;S50;Kladno - Lužná u Rakovníka - Rakovník;;
+;;;;;;S54;(Praha -) Hostivice - Støedokluky - Noutonice - Podlešín;;
+;;;;;;S57;Rakovník - Blatno u Jesenice - Žlutice;;
+;;;;;;S58;Rakovník - Kralovice u Rak.;;
+;;;;;;S60;Beroun - Zdice - Lochovice - Pøíbram - Bøeznice - Blatná (- Strakonice);;
+;;;;;;S65;Praha - Hostivice - Rudná u Prahy;;
+;;;;;;S66;Bøeznice - Èimelice - Písek (- Protivín);;
+;;;;;;S70;Beroun - Zdice - Kaøez;;
+;;;;;;S75;Beroun - Rakovník;;
+;;;;;;S76;Zadní Tøebaò - Lochovice;;
+;;;;;;S80;Èerèany - Sázava - Ledeèko - Zruè nad Sázavou;;
+;;;;;;S82;Zruè nad Sázavou - Ledeè nad Sázavou - Svìtlá nad Sázavou;;
+;;;;;;S88;Praha - Vrané nad Vltavou - Dobøíš;;
+;;;;;;S90;Olbramovice - Tábor;;
+;;;;;;S98;Benešov u Prahy - Olbramovice - Sedlèany;;
+;;;;;;S99;Benešov u Prahy - Vlašim;;
+;;;;;;;;;
+;;;;;;;;;
+;;;;;;;;;

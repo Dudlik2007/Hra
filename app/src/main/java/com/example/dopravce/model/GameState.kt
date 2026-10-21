@@ -84,4 +84,19 @@ data class GameState(
 
     val totalCompanyWealth: Long
         get() = money + totalFleetValue
+
+    fun getCrewStatusForContract(contract: ActiveContract): CrewRequirementStatus {
+        val assignedUnits = ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+        val totalCars = assignedUnits.sumOf { it.getTotalVehicleCount() }
+        val assignedDrivers = drivers.count { d -> assignedUnits.any { it.id == d.assignedTrainUnitId } }
+        val assignedVlakvedouci = conductors.count { it.assignedRouteId == contract.routeId && it.role == ConductorRole.VLAKVEDOUCI }
+        val assignedPruvodci = conductors.count { it.assignedRouteId == contract.routeId && it.role == ConductorRole.PRUVODCI }
+
+        return CrewRules.evaluateCrew(
+            carCount = totalCars,
+            driversCount = if (assignedDrivers > 0) assignedDrivers else drivers.size.coerceAtMost(assignedUnits.size),
+            vlakvedouciCount = if (assignedVlakvedouci > 0) assignedVlakvedouci else conductors.count { it.role == ConductorRole.VLAKVEDOUCI },
+            pruvodciCount = if (assignedPruvodci > 0) assignedPruvodci else conductors.count { it.role == ConductorRole.PRUVODCI }
+        )
+    }
 }

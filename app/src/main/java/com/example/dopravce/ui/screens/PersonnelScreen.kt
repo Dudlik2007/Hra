@@ -150,7 +150,10 @@ fun PersonnelScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Default.Person,
                                             contentDescription = null,
@@ -168,6 +171,8 @@ fun PersonnelScreen(
                                             )
                                         }
                                     }
+
+                                    Spacer(modifier = Modifier.width(8.dp))
 
                                     Surface(
                                         color = SignalGreen.copy(alpha = 0.15f),
