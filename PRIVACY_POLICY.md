@@ -3,7 +3,7 @@
 **Aplikace:** Dopravce (Dopravce v osobní dopravě)  
 **Identifikátor aplikace (Application ID):** `com.aistudio.dopravce.xkpzwa`  
 **Datum účinnosti:** 21. října 2026  
-**Verze:** 2.0  
+**Verze:** 3.0  
 
 ---
 

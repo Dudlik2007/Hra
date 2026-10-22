@@ -1,27 +1,34 @@
 package com.example.dopravce.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.GameState
 import com.example.dopravce.model.RouteCatalog
 import com.example.dopravce.model.TrainCatalog
+import com.example.dopravce.model.TractionType
 import com.example.dopravce.viewmodel.AppScreen
 import com.example.ui.theme.*
 import java.text.NumberFormat
@@ -32,355 +39,869 @@ fun DashboardScreen(
     state: GameState,
     onNavigate: (AppScreen) -> Unit,
     onRunRound: () -> Unit,
-    onOpenPrivacyPolicy: () -> Unit = {}
+    onOpenPrivacyPolicy: () -> Unit = {},
+    onFinishEndlessMode: () -> Unit = {},
+    onOpenTutorial: () -> Unit = {}
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
 
-    Box(
+    // Dispatch readiness calculations
+    val isLicenseOk = state.hasSafetyCertificate && state.hasTransportLicense
+    val hasActiveRoutes = state.activeContracts.isNotEmpty()
+    val isFleetAssignedOk = hasActiveRoutes && state.activeContracts.all { it.assignedTrainUnitIds.isNotEmpty() }
+    val totalAssignedUnits = state.activeContracts.sumOf { it.assignedTrainUnitIds.size }
+    val requiredDrivers = totalAssignedUnits.coerceAtLeast(1)
+    val isCrewOk = if (totalAssignedUnits == 0) true else state.drivers.size >= requiredDrivers
+
+    var requiredDieselLiters = 0.0
+    var requiredElectricMWh = 0.0
+    state.activeContracts.forEach { contract ->
+        val route = RouteCatalog.getById(contract.routeId)
+        val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+        assignedTrains.forEach { train ->
+            val spec = TrainCatalog.getById(train.specId)
+            var trainFuelPer100 = spec.fuelPer100Km
+            train.attachedCarIds.forEach { carId ->
+                val car = state.ownedTrains.find { it.id == carId }
+                if (car != null) {
+                    val carSpec = TrainCatalog.getById(car.specId)
+                    trainFuelPer100 += carSpec.fuelPer100Km
+                }
+            }
+            val needed = (route.roundVlKm / 100.0) * trainFuelPer100
+            if (spec.traction == TractionType.DIESEL) {
+                requiredDieselLiters += needed
+            } else {
+                requiredElectricMWh += (needed / 1000.0)
+            }
+        }
+    }
+    val isFuelOk = state.dieselLiters >= requiredDieselLiters && state.electricityMWh >= requiredElectricMWh
+    val isAllReady = isLicenseOk && isFleetAssignedOk && isCrewOk && isFuelOk
+
+    // Card expansion states (collapsible so data is not all dumped in one place)
+    var isSemaforExpanded by remember { mutableStateOf(!isAllReady) }
+    var isRoutesExpanded by remember { mutableStateOf(false) }
+    var isEnergyExpanded by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .testTag("dashboard_screen"),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-        ) {
-            // Welcome and Status Card
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                modifier = Modifier.fillMaxWidth()
+        val isTablet = maxWidth >= 720.dp
+        val isNarrowPhone = maxWidth < 360.dp
+
+        if (isTablet) {
+            // Tablet: Two-panel side-by-side layout
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "HLAVNÍ DISPEČINK",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = SignalAmber,
-                                    letterSpacing = 1.2.sp
-                                )
-                            )
-                            Text(
-                                text = state.companyName,
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Bold
-                                )
-                            )
-                        }
-
-                        // Reputation / Rating
-                        Surface(
-                            color = SignalGreen.copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Star,
-                                    contentDescription = null,
-                                    tint = SignalAmber,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "${state.reputation} %",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = SignalGreen
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Key metrics - Responsive 2x2 Grid
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            MetricItem(
-                                label = "Celkové jmění",
-                                value = "${numberFormat.format(state.totalCompanyWealth)} Kč",
-                                icon = Icons.Default.AccountBalance
-                            )
-                        }
-                        Box(modifier = Modifier.weight(1f)) {
-                            MetricItem(
-                                label = "Spokojenost",
-                                value = "${state.passengerSatisfaction} %",
-                                icon = Icons.Default.SentimentSatisfiedAlt
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            MetricItem(
-                                label = "Aktivní linky",
-                                value = "${state.activeContracts.size}",
-                                icon = Icons.Default.AltRoute
-                            )
-                        }
-                        Box(modifier = Modifier.weight(1f)) {
-                            MetricItem(
-                                label = "Vozový park",
-                                value = "${state.ownedTrains.size} souprav",
-                                icon = Icons.Default.DirectionsTransit
-                            )
-                        }
-                    }
-                }
-            }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Main CTA Button: Run Next Round
-        Button(
-            onClick = onRunRound,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .testTag("run_round_button"),
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = SignalAmber)
-        ) {
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = null,
-                tint = Color.Black,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "ZAHÁJIT PROVOZ V KOLE ${state.currentRound}",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = Color.Black
-                )
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Quick Navigation Buttons Grid
-        Text(
-            text = "Správa společnosti:",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            QuickNavCard(
-                title = "Vozové depo",
-                subtitle = "${state.ownedTrains.size} souprav",
-                icon = Icons.Default.DirectionsTransit,
-                color = RailwayBlue40,
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate(AppScreen.DEPOT) }
-            )
-
-            QuickNavCard(
-                title = "Linky a soutěže",
-                subtitle = "${state.activeContracts.size} provozovaných",
-                icon = Icons.Default.AltRoute,
-                color = Color(0xFF047857),
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate(AppScreen.ROUTES) }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            QuickNavCard(
-                title = "Personál & čety",
-                subtitle = "${state.drivers.size} strojvedoucích, ${state.conductors.size} čet",
-                icon = Icons.Default.Group,
-                color = Color(0xFF6B21A8),
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate(AppScreen.PERSONNEL) }
-            )
-
-            QuickNavCard(
-                title = "Finance a palivo",
-                subtitle = "Pohonné hmoty a úvěry",
-                icon = Icons.Default.LocalGasStation,
-                color = Color(0xFF78350F),
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate(AppScreen.FINANCE) }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            QuickNavCard(
-                title = "Drážní úřad",
-                subtitle = "Jednotné osvědčení o bezpečnosti (JOB) a licence",
-                icon = Icons.Default.AccountBalance,
-                color = Color(0xFF334155),
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onNavigate(AppScreen.STORY_OFFICE) }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Active Routes Section
-        Text(
-            text = "Aktuálně provozované linky:",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (state.activeContracts.isEmpty()) {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                // Left Panel (48% width): Cockpit, CTA, Semafor, Energies
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .weight(0.48f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Train,
-                        contentDescription = null,
-                        tint = SteelGray60,
-                        modifier = Modifier.size(40.dp)
+                    CockpitHeaderCard(
+                        state = state,
+                        numberFormat = numberFormat,
+                        isNarrowPhone = false
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Nemáte žádnou přidělenou linku",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+
+                    MainRunRoundButton(
+                        currentRound = state.currentRound,
+                        onRunRound = onRunRound
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Dokončete Kolo 0 na Drážním úřadě nebo se zapojte do výběrového řízení.",
-                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    if (state.isEndlessMode) {
+                        EndlessModeBanner(
+                            state = state,
+                            numberFormat = numberFormat,
+                            onFinishEndlessMode = onFinishEndlessMode
+                        )
+                    }
+
+                    ExpandableSemaforCard(
+                        isAllReady = isAllReady,
+                        isLicenseOk = isLicenseOk,
+                        isFleetAssignedOk = isFleetAssignedOk,
+                        isCrewOk = isCrewOk,
+                        isFuelOk = isFuelOk,
+                        hasActiveRoutes = hasActiveRoutes,
+                        activeContractsCount = state.activeContracts.size,
+                        assignedContractsCount = state.activeContracts.count { it.assignedTrainUnitIds.isNotEmpty() },
+                        driversCount = state.drivers.size,
+                        requiredDrivers = requiredDrivers,
+                        isExpanded = isSemaforExpanded,
+                        onToggleExpand = { isSemaforExpanded = !isSemaforExpanded },
+                        isNarrowPhone = false,
+                        onNavigate = onNavigate
                     )
+
+                    ExpandableEnergyCard(
+                        state = state,
+                        requiredDiesel = requiredDieselLiters,
+                        requiredElectricity = requiredElectricMWh,
+                        numberFormat = numberFormat,
+                        isExpanded = isEnergyExpanded,
+                        onToggleExpand = { isEnergyExpanded = !isEnergyExpanded },
+                        onNavigate = onNavigate
+                    )
+                }
+
+                // Right Panel (52% width): Active routes, Modules grid, Tutorial & Privacy
+                Column(
+                    modifier = Modifier
+                        .weight(0.52f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    ExpandableRoutesCard(
+                        state = state,
+                        isExpanded = isRoutesExpanded,
+                        onToggleExpand = { isRoutesExpanded = !isRoutesExpanded },
+                        onNavigate = onNavigate
+                    )
+
+                    ModulesNavigationSection(
+                        state = state,
+                        isNarrowPhone = false,
+                        onNavigate = onNavigate
+                    )
+
+                    TutorialLauncherBanner(onOpenTutorial = onOpenTutorial)
+
+                    PrivacyPolicyFooterBanner(onOpenPrivacyPolicy = onOpenPrivacyPolicy)
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                state.activeContracts.forEach { contract ->
-                    val route = RouteCatalog.getById(contract.routeId)
-                    val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
-                    val totalSeats = assignedTrains.sumOf { it.getCompositionSeats(state.ownedTrains) }
+            // Phone: Single column with clean expandable cards
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 680.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(if (isNarrowPhone) 10.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 1. Hero Cockpit Header
+                CockpitHeaderCard(
+                    state = state,
+                    numberFormat = numberFormat,
+                    isNarrowPhone = isNarrowPhone
+                )
 
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                        modifier = Modifier.fillMaxWidth()
+                // 2. Main CTA Button
+                MainRunRoundButton(
+                    currentRound = state.currentRound,
+                    onRunRound = onRunRound
+                )
+
+                // Endless mode banner
+                if (state.isEndlessMode) {
+                    EndlessModeBanner(
+                        state = state,
+                        numberFormat = numberFormat,
+                        onFinishEndlessMode = onFinishEndlessMode
+                    )
+                }
+
+                // 3. Expandable Card: Předodjezdový semafor
+                ExpandableSemaforCard(
+                    isAllReady = isAllReady,
+                    isLicenseOk = isLicenseOk,
+                    isFleetAssignedOk = isFleetAssignedOk,
+                    isCrewOk = isCrewOk,
+                    isFuelOk = isFuelOk,
+                    hasActiveRoutes = hasActiveRoutes,
+                    activeContractsCount = state.activeContracts.size,
+                    assignedContractsCount = state.activeContracts.count { it.assignedTrainUnitIds.isNotEmpty() },
+                    driversCount = state.drivers.size,
+                    requiredDrivers = requiredDrivers,
+                    isExpanded = isSemaforExpanded,
+                    onToggleExpand = { isSemaforExpanded = !isSemaforExpanded },
+                    isNarrowPhone = isNarrowPhone,
+                    onNavigate = onNavigate
+                )
+
+                // 4. Expandable Card: Aktivní linky & soupravy
+                ExpandableRoutesCard(
+                    state = state,
+                    isExpanded = isRoutesExpanded,
+                    onToggleExpand = { isRoutesExpanded = !isRoutesExpanded },
+                    onNavigate = onNavigate
+                )
+
+                // 5. Expandable Card: Zásoby paliva a energií
+                ExpandableEnergyCard(
+                    state = state,
+                    requiredDiesel = requiredDieselLiters,
+                    requiredElectricity = requiredElectricMWh,
+                    numberFormat = numberFormat,
+                    isExpanded = isEnergyExpanded,
+                    onToggleExpand = { isEnergyExpanded = !isEnergyExpanded },
+                    onNavigate = onNavigate
+                )
+
+                // 6. Rychlá správa společnosti (Karty sekcí v barvách tutoriálu)
+                ModulesNavigationSection(
+                    state = state,
+                    isNarrowPhone = isNarrowPhone,
+                    onNavigate = onNavigate
+                )
+
+                // 7. Průvodce hrou banner
+                TutorialLauncherBanner(onOpenTutorial = onOpenTutorial)
+
+                // 8. Privacy policy banner
+                PrivacyPolicyFooterBanner(onOpenPrivacyPolicy = onOpenPrivacyPolicy)
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CockpitHeaderCard(
+    state: GameState,
+    numberFormat: NumberFormat,
+    isNarrowPhone: Boolean
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(if (isNarrowPhone) 12.dp else 16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = "DISPEČINK SPOLEČNOSTI",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = ModuleDispatchColor,
+                            letterSpacing = 1.sp,
+                            fontSize = if (isNarrowPhone) 9.5.sp else 10.5.sp
+                        )
+                    )
+                    Text(
+                        text = state.companyName,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (isNarrowPhone) 15.sp else 18.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Reputation badge
+                Surface(
+                    color = SignalGreen.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = route.code,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = SignalAmber,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = ModuleDispatchColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "${state.reputation} %",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = SignalGreen
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 3 Key metrics in non-squished responsive row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1.2f)) {
+                    MetricChip(
+                        label = "Celkové jmění",
+                        value = "${numberFormat.format(state.totalCompanyWealth)} Kč",
+                        icon = Icons.Default.AccountBalance,
+                        iconTint = ModuleFinanceColor,
+                        isNarrow = isNarrowPhone
+                    )
+                }
+                Box(modifier = Modifier.weight(0.9f)) {
+                    MetricChip(
+                        label = "Spokojenost",
+                        value = "${state.passengerSatisfaction} %",
+                        icon = Icons.Default.SentimentSatisfiedAlt,
+                        iconTint = SignalGreen,
+                        isNarrow = isNarrowPhone
+                    )
+                }
+                Box(modifier = Modifier.weight(0.9f)) {
+                    MetricChip(
+                        label = "Vozový park",
+                        value = "${state.ownedTrains.size} souprav",
+                        icon = Icons.Default.DirectionsTransit,
+                        iconTint = ModuleDepotColor,
+                        isNarrow = isNarrowPhone
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricChip(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    iconTint: Color,
+    isNarrow: Boolean
+) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(if (isNarrow) 11.dp else 13.dp)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = label,
+                fontSize = if (isNarrow) 9.sp else 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (isNarrow) 11.5.sp else 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun MainRunRoundButton(
+    currentRound: Int,
+    onRunRound: () -> Unit
+) {
+    Button(
+        onClick = onRunRound,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .testTag("run_round_button"),
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = ModuleDispatchColor)
+    ) {
+        Icon(
+            imageVector = Icons.Default.PlayArrow,
+            contentDescription = null,
+            tint = Color.Black,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "ZAHÁJIT PROVOZ V KOLE $currentRound",
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                color = Color.Black,
+                fontSize = 14.sp
+            )
+        )
+    }
+}
+
+@Composable
+private fun EndlessModeBanner(
+    state: GameState,
+    numberFormat: NumberFormat,
+    onFinishEndlessMode: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = SignalGreen.copy(alpha = 0.12f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, SignalGreen.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Surface(
+                    color = SignalGreen.copy(alpha = 0.2f),
+                    shape = CircleShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AllInclusive,
+                        contentDescription = null,
+                        tint = SignalGreen,
+                        modifier = Modifier
+                            .padding(6.dp)
+                            .size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text("Nekonečný režim", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SignalGreen)
+                    Text("Kolo ${state.currentRound} • Skóre ${numberFormat.format(state.currentScore)} b.", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            FilledTonalButton(
+                onClick = onFinishEndlessMode,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = SignalRed.copy(alpha = 0.15f)),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text("Ukončit hru", color = SignalRed, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandableSemaforCard(
+    isAllReady: Boolean,
+    isLicenseOk: Boolean,
+    isFleetAssignedOk: Boolean,
+    isCrewOk: Boolean,
+    isFuelOk: Boolean,
+    hasActiveRoutes: Boolean,
+    activeContractsCount: Int,
+    assignedContractsCount: Int,
+    driversCount: Int,
+    requiredDrivers: Int,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    isNarrowPhone: Boolean,
+    onNavigate: (AppScreen) -> Unit
+) {
+    val rotation by animateFloatAsState(targetValue = if (isExpanded) 180f else 0f, label = "chevron")
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isAllReady) SignalGreen.copy(alpha = 0.08f) else ModuleDispatchColor.copy(alpha = 0.08f)
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (isAllReady) SignalGreen.copy(alpha = 0.35f) else ModuleDispatchColor.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dispatch_readiness_card")
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            // Header Row (Clickable to expand/collapse)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand() },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Surface(
+                        color = if (isAllReady) SignalGreen.copy(alpha = 0.2f) else ModuleDispatchColor.copy(alpha = 0.2f),
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            imageVector = if (isAllReady) Icons.Default.CheckCircle else Icons.Default.Traffic,
+                            contentDescription = null,
+                            tint = if (isAllReady) SignalGreen else ModuleDispatchColor,
+                            modifier = Modifier
+                                .padding(5.dp)
+                                .size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "PŘEDODJEZDOVÁ KONTROLA",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                fontSize = 10.sp,
+                                color = if (isAllReady) SignalGreen else ModuleDispatchColor
+                            )
+                        )
+                        Text(
+                            text = if (isAllReady) "Všechny linky i vlaky připraveny" else "Pozor: Nutno prověřit náležitosti",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        color = if (isAllReady) SignalGreen.copy(alpha = 0.15f) else ModuleDispatchColor.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = if (isAllReady) "OK" else "POZOR",
+                            color = if (isAllReady) SignalGreen else ModuleDispatchColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = "Rozbalit",
+                        modifier = Modifier
+                            .rotate(rotation)
+                            .size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (isNarrowPhone) {
+                        // Vertical stacking for narrow phones so text never squishes
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SemaforPill(
+                                label = "Drážní úřad & Licence",
+                                isOk = isLicenseOk,
+                                detail = if (isLicenseOk) "JOB i Licence OK" else "Vyřiďte v Kole 0",
+                                icon = Icons.Default.AccountBalance,
+                                moduleColor = ModuleOfficeColor,
+                                onClick = { onNavigate(AppScreen.STORY_OFFICE) }
+                            )
+                            SemaforPill(
+                                label = "Vozidla na linkách",
+                                isOk = isFleetAssignedOk,
+                                detail = if (hasActiveRoutes) "$assignedContractsCount/$activeContractsCount linek obsazeno" else "Nemáte aktivní linku",
+                                icon = Icons.Default.DirectionsTransit,
+                                moduleColor = ModuleDepotColor,
+                                onClick = { onNavigate(AppScreen.ROUTES) }
+                            )
+                            SemaforPill(
+                                label = "Strojvedoucí",
+                                isOk = isCrewOk,
+                                detail = if (isCrewOk) "$driversCount strojvedoucích k dispozici" else "Chybí četa ($driversCount/$requiredDrivers)",
+                                icon = Icons.Default.Group,
+                                moduleColor = ModulePersonnelColor,
+                                onClick = { onNavigate(AppScreen.PERSONNEL) }
+                            )
+                            SemaforPill(
+                                label = "Palivo a elektřina",
+                                isOk = isFuelOk,
+                                detail = if (isFuelOk) "Dostatečné zásoby" else "Nutno doplnit naftu/proud",
+                                icon = Icons.Default.LocalGasStation,
+                                moduleColor = ModuleFinanceColor,
+                                onClick = { onNavigate(AppScreen.FINANCE) }
+                            )
+                        }
+                    } else {
+                        // 2x2 grid for standard screens
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SemaforPill(
+                                label = "Licence DÚ",
+                                isOk = isLicenseOk,
+                                detail = if (isLicenseOk) "JOB i Licence OK" else "Vyřiďte v Kole 0",
+                                icon = Icons.Default.AccountBalance,
+                                moduleColor = ModuleOfficeColor,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onNavigate(AppScreen.STORY_OFFICE) }
+                            )
+                            SemaforPill(
+                                label = "Vozidla na linkách",
+                                isOk = isFleetAssignedOk,
+                                detail = if (hasActiveRoutes) "$assignedContractsCount/$activeContractsCount linek" else "Nemáte linku",
+                                icon = Icons.Default.DirectionsTransit,
+                                moduleColor = ModuleDepotColor,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onNavigate(AppScreen.ROUTES) }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SemaforPill(
+                                label = "Strojvedoucí",
+                                isOk = isCrewOk,
+                                detail = if (isCrewOk) "$driversCount OK" else "Chybí ($driversCount/$requiredDrivers)",
+                                icon = Icons.Default.Group,
+                                moduleColor = ModulePersonnelColor,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onNavigate(AppScreen.PERSONNEL) }
+                            )
+                            SemaforPill(
+                                label = "Palivo & Energie",
+                                isOk = isFuelOk,
+                                detail = if (isFuelOk) "Dostatek zásob" else "Dokupte palivo",
+                                icon = Icons.Default.LocalGasStation,
+                                moduleColor = ModuleFinanceColor,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onNavigate(AppScreen.FINANCE) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SemaforPill(
+    label: String,
+    isOk: Boolean,
+    detail: String,
+    icon: ImageVector,
+    moduleColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (isOk) SignalGreen.copy(alpha = 0.35f) else SignalAmber.copy(alpha = 0.5f)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = moduleColor.copy(alpha = 0.15f),
+                shape = CircleShape,
+                modifier = Modifier.size(24.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = moduleColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = detail,
+                    fontSize = 9.sp,
+                    color = if (isOk) SignalGreen else SignalAmber,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = if (isOk) Icons.Default.CheckCircle else Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = if (isOk) SignalGreen else SignalAmber,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandableRoutesCard(
+    state: GameState,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onNavigate: (AppScreen) -> Unit
+) {
+    val rotation by animateFloatAsState(targetValue = if (isExpanded) 180f else 0f, label = "routesChevron")
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, ModuleRoutesColor.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand() },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Surface(
+                        color = ModuleRoutesColor.copy(alpha = 0.15f),
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AltRoute,
+                            contentDescription = null,
+                            tint = ModuleRoutesColor,
+                            modifier = Modifier
+                                .padding(5.dp)
+                                .size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "PROVOZOVANÉ LINKY (${state.activeContracts.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = ModuleRoutesColor,
+                                letterSpacing = 0.8.sp,
+                                fontSize = 10.sp
+                            )
+                        )
+                        Text(
+                            text = if (state.activeContracts.isNotEmpty()) "${state.activeContracts.size} krajských smluv v provozu" else "Zatím žádná vysoutěžená linka",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(
+                        onClick = { onNavigate(AppScreen.ROUTES) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Spravovat", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = "Rozbalit",
+                        modifier = Modifier
+                            .rotate(rotation)
+                            .size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (state.activeContracts.isEmpty()) {
+                        Text(
+                            text = "Dokončete Kolo 0 na Drážním úřadě nebo se přihlaste do krajského tendru v sekci Linky.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.activeContracts.forEach { contract ->
+                                val route = RouteCatalog.getById(contract.routeId)
+                                val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+                                val totalSeats = assignedTrains.sumOf { it.getCompositionSeats(state.ownedTrains) }
 
                                 Surface(
-                                    color = if (assignedTrains.isNotEmpty()) SignalGreen.copy(alpha = 0.15f) else SignalRed.copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(6.dp)
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = if (assignedTrains.isNotEmpty()) "Vypraveno (${assignedTrains.size} souprav)" else "Nepřiřazeno!",
-                                        color = if (assignedTrains.isNotEmpty()) SignalGreen else SignalRed,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = route.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "${route.distanceKm} km • ${route.dailyTrips} spojů/den",
-                                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                )
-                                Text(
-                                    text = "Kapacita: $totalSeats míst",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SignalAmber
-                                    )
-                                )
-                            }
-
-                            if (assignedTrains.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    assignedTrains.forEach { train ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.DirectionsTransit,
-                                                contentDescription = null,
-                                                tint = SignalAmber,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                    Row(
+                                        modifier = Modifier.padding(8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = route.code,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    color = ModuleRoutesColor
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = route.name,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                             Text(
-                                                text = "${train.customName} (${train.getCompositionSeats(state.ownedTrains)} míst)",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium
+                                                text = "${route.distanceKm} km • ${assignedTrains.size} souprav • $totalSeats míst",
+                                                fontSize = 9.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Surface(
+                                            color = if (assignedTrains.isNotEmpty()) SignalGreen.copy(alpha = 0.15f) else SignalRed.copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (assignedTrains.isNotEmpty()) "Vypraveno" else "Chybí vlak!",
+                                                color = if (assignedTrains.isNotEmpty()) SignalGreen else SignalRed,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -390,143 +911,391 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(24.dp))
+@Composable
+private fun ExpandableEnergyCard(
+    state: GameState,
+    requiredDiesel: Double,
+    requiredElectricity: Double,
+    numberFormat: NumberFormat,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onNavigate: (AppScreen) -> Unit
+) {
+    val rotation by animateFloatAsState(targetValue = if (isExpanded) 180f else 0f, label = "energyChevron")
 
-            // Privacy Policy & Google Play Security Card
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(12.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, ModuleFinanceColor.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            // Header
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpenPrivacyPolicy() }
-                    .testTag("dashboard_privacy_policy_button")
+                    .clickable { onToggleExpand() },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Surface(
+                        color = ModuleFinanceColor.copy(alpha = 0.15f),
+                        shape = CircleShape
                     ) {
-                        Surface(
-                            color = SignalGreen.copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Security,
-                                contentDescription = null,
-                                tint = SignalGreen,
-                                modifier = Modifier
-                                    .padding(6.dp)
-                                    .size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Zásady ochrany soukromí (GDPR)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Aplikace neshromažďuje žádné osobní údaje • 100% offline",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.LocalGasStation,
+                            contentDescription = null,
+                            tint = ModuleFinanceColor,
+                            modifier = Modifier
+                                .padding(5.dp)
+                                .size(16.dp)
+                        )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "ZÁSOBY PALIVA A ENERGIE",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = ModuleFinanceColor,
+                                letterSpacing = 0.8.sp,
+                                fontSize = 10.sp
+                            )
+                        )
+                        Text(
+                            text = "${numberFormat.format(state.dieselLiters.toInt())} l nafty • ${String.format(Locale.US, "%.1f", state.electricityMWh)} MWh",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(
+                        onClick = { onNavigate(AppScreen.FINANCE) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Dokoupit", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = "Rozbalit",
+                        modifier = Modifier
+                            .rotate(rotation)
+                            .size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            AnimatedVisibility(visible = isExpanded) {
+                Column {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text("Motorová nafta", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("${numberFormat.format(state.dieselLiters.toInt())} l", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ModuleFinanceColor)
+                                Text("Spotřeba v kole: ~${numberFormat.format(requiredDiesel.toInt())} l", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text("Trakční elektřina", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(String.format(Locale.US, "%.1f MWh", state.electricityMWh), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ModuleDepotColor)
+                                Text("Spotřeba v kole: ~${String.format(Locale.US, "%.1f", requiredElectricity)} MWh", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
-}
 
 @Composable
-private fun MetricItem(
-    label: String,
-    value: String,
-    icon: ImageVector
+private fun ModulesNavigationSection(
+    state: GameState,
+    isNarrowPhone: Boolean,
+    onNavigate: (AppScreen) -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.Start) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(14.dp)
+    Column {
+        Text(
+            text = "Správa společnosti (Moduly):",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Row 1: Depo & Linky
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ModuleNavCard(
+                title = "Vozové depo",
+                subtitle = "${state.ownedTrains.size} souprav",
+                icon = Icons.Default.DirectionsTransit,
+                brandColor = ModuleDepotColor,
+                testTag = "nav_card_depot",
+                modifier = Modifier.weight(1f),
+                isNarrow = isNarrowPhone,
+                onClick = { onNavigate(AppScreen.DEPOT) }
             )
-            Spacer(modifier = Modifier.width(3.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp
-                )
+
+            ModuleNavCard(
+                title = "Linky a soutěže",
+                subtitle = "${state.activeContracts.size} aktivních",
+                icon = Icons.Default.AltRoute,
+                brandColor = ModuleRoutesColor,
+                testTag = "nav_card_routes",
+                modifier = Modifier.weight(1f),
+                isNarrow = isNarrowPhone,
+                onClick = { onNavigate(AppScreen.ROUTES) }
             )
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Row 2: Personál & Finance
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ModuleNavCard(
+                title = "Personál & čety",
+                subtitle = "${state.drivers.size} strojvedoucích",
+                icon = Icons.Default.Group,
+                brandColor = ModulePersonnelColor,
+                testTag = "nav_card_personnel",
+                modifier = Modifier.weight(1f),
+                isNarrow = isNarrowPhone,
+                onClick = { onNavigate(AppScreen.PERSONNEL) }
             )
-        )
+
+            ModuleNavCard(
+                title = "Finance a palivo",
+                subtitle = "Energie & úvěry",
+                icon = Icons.Default.LocalGasStation,
+                brandColor = ModuleFinanceColor,
+                testTag = "nav_card_finance",
+                modifier = Modifier.weight(1f),
+                isNarrow = isNarrowPhone,
+                onClick = { onNavigate(AppScreen.FINANCE) }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Row 3: Drážní úřad & Žebříček
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ModuleNavCard(
+                title = "Drážní úřad",
+                subtitle = "JOB a licence",
+                icon = Icons.Default.AccountBalance,
+                brandColor = ModuleOfficeColor,
+                testTag = "nav_card_office",
+                modifier = Modifier.weight(1f),
+                isNarrow = isNarrowPhone,
+                onClick = { onNavigate(AppScreen.STORY_OFFICE) }
+            )
+
+            ModuleNavCard(
+                title = "Žebříček dopravců",
+                subtitle = "Liga ČR & Síň",
+                icon = Icons.Default.EmojiEvents,
+                brandColor = ModuleLeaderboardColor,
+                testTag = "nav_card_leaderboard",
+                modifier = Modifier.weight(1f),
+                isNarrow = isNarrowPhone,
+                onClick = { onNavigate(AppScreen.LEADERBOARD) }
+            )
+        }
     }
 }
 
 @Composable
-private fun QuickNavCard(
+private fun ModuleNavCard(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    color: Color,
+    brandColor: Color,
+    testTag: String,
     modifier: Modifier = Modifier,
+    isNarrow: Boolean,
     onClick: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.35f)),
-        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.6f)),
+        colors = CardDefaults.cardColors(containerColor = brandColor.copy(alpha = 0.22f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, brandColor.copy(alpha = 0.6f)),
         modifier = modifier
             .clickable { onClick() }
-            .testTag("nav_card_${title.take(6)}")
+            .testTag(testTag)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(24.dp)
-            )
+        Column(modifier = Modifier.padding(if (isNarrow) 10.dp else 12.dp)) {
+            Surface(
+                color = brandColor.copy(alpha = 0.35f),
+                shape = CircleShape,
+                modifier = Modifier.size(if (isNarrow) 28.dp else 32.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(if (isNarrow) 15.dp else 18.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                    color = Color.White,
+                    fontSize = if (isNarrow) 11.5.sp else 13.sp
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 11.sp,
+                    fontSize = if (isNarrow) 9.5.sp else 10.5.sp,
                     color = SteelGray80
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TutorialLauncherBanner(onOpenTutorial: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenTutorial() }
+            .testTag("dashboard_tutorial_banner")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                    shape = CircleShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MenuBook,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(6.dp)
+                            .size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "Průvodce hrou & Pravidla železnice",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Ilustrovaný návod od založení po vedení v lize",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            FilledTonalButton(
+                onClick = onOpenTutorial,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Otevřít", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyPolicyFooterBanner(onOpenPrivacyPolicy: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(12.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenPrivacyPolicy() }
+            .testTag("dashboard_privacy_policy_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Security,
+                    contentDescription = null,
+                    tint = SignalGreen,
+                    modifier = Modifier.size(16.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Zásady ochrany soukromí (100% offline, žádná data se nesbírají)",
+                    fontSize = 10.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
             )
         }
     }

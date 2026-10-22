@@ -1,6 +1,6 @@
 {
-  "summary":  "Plán implementace nového systému linek (S, R, Ex) z CSV a PDF podkladů a oprava modrého štítku v licenčním formuláři Drážního úřadu.",
-  "updatedAt":  "2026-10-20T20:58:15.247540715Z",
+  "summary":  "Kompletní architektonický a designový plán pro sjednocení barevného schématu aplikace podle tutoriálu, čisté adaptivní rozhraní pro telefony i tablety (NavigationRail + dvoupanelové rozvržení) a interaktivní systém upozornění při nedostatku paliva/elektřiny s možností okamžitého dokupu.",
+  "updatedAt":  "2026-10-22T09:33:12.895852373Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

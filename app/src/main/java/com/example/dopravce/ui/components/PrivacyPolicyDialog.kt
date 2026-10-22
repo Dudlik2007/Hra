@@ -77,7 +77,7 @@ fun PrivacyPolicyDialog(
                                 )
                             )
                             Text(
-                                text = "Dopravce v2.0 • Google Play certifikace",
+                                text = "Dopravce v3.0 • Google Play certifikace",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

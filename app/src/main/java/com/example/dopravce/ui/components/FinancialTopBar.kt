@@ -33,7 +33,9 @@ fun FinancialTopBar(
     state: GameState,
     onTitleClick: () -> Unit = {},
     onManualSave: () -> Unit = {},
-    onOpenPrivacyPolicy: () -> Unit = {}
+    onOpenPrivacyPolicy: () -> Unit = {},
+    onOpenLeaderboard: () -> Unit = {},
+    onOpenTutorial: () -> Unit = {}
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     val timeFormat = SimpleDateFormat("HH:mm", Locale("cs", "CZ"))
@@ -47,54 +49,72 @@ fun FinancialTopBar(
             .statusBarsPadding() // Safely offsets below Android status bar, clock and camera notch!
             .testTag("financial_top_bar")
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
+            val isNarrowScreen = maxWidth < 400.dp
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 680.dp)
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                // Top Row: Company Name & Controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Company Name & Icon
+                if (isNarrowScreen) {
+                    // Line 1 on narrow phone: Company Name (left) & Round Badge (right)
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clickable { onTitleClick() }
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.DirectionsTransit,
-                            contentDescription = "Železniční logo",
-                            tint = SignalAmber,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = state.companyName,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable { onTitleClick() }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DirectionsTransit,
+                                contentDescription = "Železniční logo",
+                                tint = SignalAmber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = state.companyName,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Surface(
+                            color = if (state.currentRound == 0) SignalAmber else if (state.isEndlessMode) SignalGreen else RailwayBlue40,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = if (state.currentRound == 0) "KOLO 0" else if (state.isEndlessMode) "∞ K ${state.currentRound}" else "K ${state.currentRound}/${state.maxRounds}",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                    // Save Status Indicator & Round Badge
+                    // Line 2 on narrow phone: Actions row (Save, Leaderboard, Tutorial, Privacy)
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -123,41 +143,210 @@ fun FinancialTopBar(
                             }
                         }
 
-                        // Privacy Policy & Security Badge
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .clickable { onOpenPrivacyPolicy() }
-                                .testTag("privacy_policy_button")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                contentAlignment = Alignment.Center
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clickable { onOpenLeaderboard() }
+                                    .testTag("top_bar_leaderboard_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Security,
-                                    contentDescription = "Zásady ochrany soukromí",
-                                    tint = RailwayBlue40,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.EmojiEvents,
+                                        contentDescription = "Žebříček dopravců",
+                                        tint = SignalAmber,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clickable { onOpenTutorial() }
+                                    .testTag("top_bar_tutorial_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.HelpOutline,
+                                        contentDescription = "Průvodce hrou",
+                                        tint = SignalAmber,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clickable { onOpenPrivacyPolicy() }
+                                    .testTag("privacy_policy_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Security,
+                                        contentDescription = "Zásady ochrany soukromí",
+                                        tint = RailwayBlue40,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
-
-                        // Round Badge
-                        Surface(
-                            color = if (state.currentRound == 0) SignalAmber else RailwayBlue40,
-                            shape = RoundedCornerShape(8.dp)
+                    }
+                } else {
+                    // Regular & Wide screens: Single Top Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable { onTitleClick() }
                         ) {
-                            Text(
-                                text = if (state.currentRound == 0) "KOLO 0" else "K ${state.currentRound}/${state.maxRounds}",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
-                                ),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            Icon(
+                                imageVector = Icons.Default.DirectionsTransit,
+                                contentDescription = "Železniční logo",
+                                tint = SignalAmber,
+                                modifier = Modifier.size(20.dp)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = state.companyName,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 15.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clickable { onManualSave() }
+                                    .testTag("manual_save_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Save,
+                                        contentDescription = "Uložit hru",
+                                        tint = SignalGreen,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = savedTimeStr,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clickable { onOpenLeaderboard() }
+                                    .testTag("top_bar_leaderboard_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.EmojiEvents,
+                                        contentDescription = "Žebříček dopravců",
+                                        tint = SignalAmber,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clickable { onOpenTutorial() }
+                                    .testTag("top_bar_tutorial_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.HelpOutline,
+                                        contentDescription = "Průvodce hrou",
+                                        tint = SignalAmber,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clickable { onOpenPrivacyPolicy() }
+                                    .testTag("privacy_policy_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Security,
+                                        contentDescription = "Zásady ochrany soukromí",
+                                        tint = RailwayBlue40,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = if (state.currentRound == 0) SignalAmber else if (state.isEndlessMode) SignalGreen else RailwayBlue40,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = if (state.currentRound == 0) "KOLO 0" else if (state.isEndlessMode) "∞ K ${state.currentRound}" else "K ${state.currentRound}/${state.maxRounds}",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }

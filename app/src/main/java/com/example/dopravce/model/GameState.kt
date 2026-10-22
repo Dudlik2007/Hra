@@ -73,7 +73,11 @@ data class GameState(
     val isGameOver: Boolean = false,
     val gameOverTitle: String? = null,
     val gameOverMessage: String? = null,
-    val maxRounds: Int = 10,
+    val maxRounds: Int = 25,
+    val isEndlessMode: Boolean = false,
+    val gameModeRounds: Int = 25,
+    val totalPassengersAllTime: Long = 0L,
+    val hasSeenTutorial: Boolean = false,
     val lastSavedTimestamp: Long = System.currentTimeMillis()
 ) {
     val totalFleetValue: Long
@@ -84,6 +88,19 @@ data class GameState(
 
     val totalCompanyWealth: Long
         get() = money + totalFleetValue
+
+    val etcsUnitsCount: Int get() = ownedTrains.count { it.hasEtcs }
+    val wifiUnitsCount: Int get() = ownedTrains.count { it.hasWifi }
+
+    val currentScore: Long
+        get() {
+            val wealthPts = (totalCompanyWealth / 10_000L).coerceAtLeast(0L)
+            val fleetPts = (ownedTrains.size * 150L) + (etcsUnitsCount * 200L) + (wifiUnitsCount * 100L)
+            val routePts = activeContracts.size * 350L
+            val repPts = (reputation * 25L) + (passengerSatisfaction * 25L)
+            val passPts = (totalPassengersAllTime / 500L)
+            return wealthPts + fleetPts + routePts + repPts + passPts
+        }
 
     fun getCrewStatusForContract(contract: ActiveContract): CrewRequirementStatus {
         val assignedUnits = ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
@@ -100,3 +117,12 @@ data class GameState(
         )
     }
 }
+
+data class FuelRequirement(
+    val requiredDieselLiters: Double,
+    val requiredElectricityMWh: Double,
+    val missingDieselLiters: Double,
+    val missingElectricityMWh: Double,
+    val costToRefuelMissing: Long,
+    val isSufficient: Boolean
+)

@@ -181,4 +181,41 @@ class ExampleRobolectricTest {
     assertEquals(164, brejlovec.getCompositionSeats(heavyFleet))
     assertEquals(3, brejlovec.getTotalVehicleCount())
   }
+
+  @Test
+  fun `fuel calculation detects shortage and allows quick refuel`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
+
+    // Complete round 0 or set active contract
+    val starter = RouteCatalog.ROUTE_STARTER
+    val state = vm.gameState.value.copy(
+      dieselLiters = 10.0, // Insufficient for route
+      electricityMWh = 0.0,
+      activeContracts = listOf(
+        ActiveContract(
+          routeId = starter.id,
+          assignedTrainUnitIds = listOf(vm.gameState.value.ownedTrains.first().id),
+          contractRoundsLeft = 5,
+          contractedSubsidyPerVlKm = starter.subsidyPerVlKm
+        )
+      )
+    )
+    val field = vm.javaClass.getDeclaredField("_gameState")
+    field.isAccessible = true
+    val flow = field.get(vm) as kotlinx.coroutines.flow.MutableStateFlow<GameState>
+    flow.value = state
+
+    val req = vm.calculateFuelRequirement()
+    assertEquals(false, req.isSufficient)
+    assertTrue(req.missingDieselLiters > 0.0)
+    assertTrue(req.costToRefuelMissing > 0L)
+
+    val refuelSuccess = vm.quickRefuelMissingFuel(req)
+    assertTrue(refuelSuccess)
+
+    val afterReq = vm.calculateFuelRequirement()
+    assertTrue(afterReq.isSufficient)
+  }
 }
+

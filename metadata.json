@@ -1,5 +1,5 @@
 {
-  "name": "Dopravce v osobní dopravě",
+  "name": "Dopravce",
   "description": "Příběhová a manažerská železniční hra: založte dopravce, získejte licenci od Drážního úřadu, nakupte motoráky 810 a vyhrajte krajské linky.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

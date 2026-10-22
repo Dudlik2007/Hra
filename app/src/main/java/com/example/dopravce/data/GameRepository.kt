@@ -27,6 +27,11 @@ class GameRepository(context: Context) {
         json.put("isGameOver", state.isGameOver)
         json.put("gameOverTitle", state.gameOverTitle ?: "")
         json.put("gameOverMessage", state.gameOverMessage ?: "")
+        json.put("maxRounds", state.maxRounds)
+        json.put("isEndlessMode", state.isEndlessMode)
+        json.put("gameModeRounds", state.gameModeRounds)
+        json.put("totalPassengersAllTime", state.totalPassengersAllTime)
+        json.put("hasSeenTutorial", state.hasSeenTutorial)
         json.put("lastSavedTimestamp", System.currentTimeMillis())
 
         // Owned trains
@@ -333,6 +338,11 @@ class GameRepository(context: Context) {
                 isGameOver = json.optBoolean("isGameOver", false),
                 gameOverTitle = json.optString("gameOverTitle").takeIf { it.isNotEmpty() },
                 gameOverMessage = json.optString("gameOverMessage").takeIf { it.isNotEmpty() },
+                maxRounds = json.optInt("maxRounds", 25),
+                isEndlessMode = json.optBoolean("isEndlessMode", false),
+                gameModeRounds = json.optInt("gameModeRounds", 25),
+                totalPassengersAllTime = json.optLong("totalPassengersAllTime", 0L),
+                hasSeenTutorial = json.optBoolean("hasSeenTutorial", false),
                 lastSavedTimestamp = json.optLong("lastSavedTimestamp", System.currentTimeMillis())
             )
         } catch (e: Exception) {
@@ -341,6 +351,56 @@ class GameRepository(context: Context) {
     }
 
     fun clearSavedGame() {
-        prefs.edit().clear().apply()
+        prefs.edit().remove("saved_state").apply()
+    }
+
+    fun saveHallOfFameRecord(record: HallOfFameRecord) {
+        val existing = getHallOfFameRecords().toMutableList()
+        existing.removeAll { it.id == record.id }
+        existing.add(0, record)
+        val sorted = existing.sortedByDescending { it.totalScore }.take(20)
+
+        val arr = JSONArray()
+        sorted.forEach { r ->
+            val o = JSONObject()
+            o.put("id", r.id)
+            o.put("companyName", r.companyName)
+            o.put("roundsCompleted", r.roundsCompleted)
+            o.put("isEndless", r.isEndless)
+            o.put("finalWealth", r.finalWealth)
+            o.put("fleetSize", r.fleetSize)
+            o.put("routesCount", r.routesCount)
+            o.put("totalScore", r.totalScore)
+            o.put("achievedAtTimestamp", r.achievedAtTimestamp)
+            arr.put(o)
+        }
+        prefs.edit().putString("hall_of_fame", arr.toString()).apply()
+    }
+
+    fun getHallOfFameRecords(): List<HallOfFameRecord> {
+        val str = prefs.getString("hall_of_fame", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(str)
+            val list = mutableListOf<HallOfFameRecord>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(
+                    HallOfFameRecord(
+                        id = o.getString("id"),
+                        companyName = o.getString("companyName"),
+                        roundsCompleted = o.getInt("roundsCompleted"),
+                        isEndless = o.optBoolean("isEndless", false),
+                        finalWealth = o.getLong("finalWealth"),
+                        fleetSize = o.getInt("fleetSize"),
+                        routesCount = o.optInt("routesCount", 1),
+                        totalScore = o.getLong("totalScore"),
+                        achievedAtTimestamp = o.optLong("achievedAtTimestamp", System.currentTimeMillis())
+                    )
+                )
+            }
+            list.sortedByDescending { it.totalScore }
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 }

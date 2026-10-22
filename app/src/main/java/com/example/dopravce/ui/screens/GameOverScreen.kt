@@ -7,9 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,7 +27,9 @@ import java.util.Locale
 @Composable
 fun GameOverScreen(
     state: GameState,
-    onRestartGame: () -> Unit
+    onRestartGame: () -> Unit,
+    onContinueEndless: () -> Unit = {},
+    onViewLeaderboard: () -> Unit = {}
 ) {
     val isVictory = state.money >= 0
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
@@ -95,7 +95,9 @@ fun GameOverScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 StatRow("Název společnosti", state.companyName)
-                StatRow("Dosažené kolo", "${state.currentRound} z ${state.maxRounds}")
+                StatRow("Režim hry", if (state.isEndlessMode) "Nekonečný režim (Endless)" else "Kampaň (${state.gameModeRounds} kol)")
+                StatRow("Dosažené kolo", if (state.isEndlessMode) "${state.currentRound} kol" else "${state.currentRound} z ${state.maxRounds}")
+                StatRow("Dosažené skóre", "${numberFormat.format(state.currentScore)} bodů")
                 StatRow("Zůstatek na účtu", "${numberFormat.format(state.money)} Kč")
                 StatRow("Celková hodnota majetku", "${numberFormat.format(state.totalCompanyWealth)} Kč")
                 StatRow("Velikost vozového parku", "${state.ownedTrains.size} souprav")
@@ -104,23 +106,61 @@ fun GameOverScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(26.dp))
+
+        // Action Buttons
+        if (isVictory && !state.isEndlessMode) {
+            Button(
+                onClick = onContinueEndless,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("continue_endless_button"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = SignalGreen)
+            ) {
+                Icon(Icons.Default.AllInclusive, contentDescription = null, tint = Color.White)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "POKRAČOVAT V NEKONEČNÉM REŽIMU",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold, color = Color.White)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        OutlinedButton(
+            onClick = onViewLeaderboard,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("view_leaderboard_button"),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Default.Leaderboard, contentDescription = null, tint = SignalAmber)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "ZOBRAZIT ŽEBŘÍČEK & SÍŇ SLÁVY",
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Restart Button
-        Button(
+        OutlinedButton(
             onClick = onRestartGame,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(50.dp)
                 .testTag("restart_game_button"),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = SignalAmber)
+            shape = RoundedCornerShape(14.dp)
         ) {
-            Icon(Icons.Default.RestartAlt, contentDescription = null, tint = Color.Black)
+            Icon(Icons.Default.RestartAlt, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "ZALOŽIT NOVÉHO DOPRAVCE (NOVÁ HRA)",
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold, color = Color.Black)
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
             )
         }
     }

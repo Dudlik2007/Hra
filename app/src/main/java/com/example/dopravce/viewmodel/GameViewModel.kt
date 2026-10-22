@@ -21,6 +21,7 @@ enum class AppScreen(val title: String) {
     PERSONNEL("Personál"),
     ROUTES("Linky a soutěže"),
     FINANCE("Finance a služby"),
+    LEADERBOARD("Žebříček dopravců"),
     SUMMARY("Vyhodnocení"),
     GAME_OVER("Konec hry")
 }
@@ -34,6 +35,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentScreen = MutableStateFlow(AppScreen.DASHBOARD)
     val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
 
+    private val _hallOfFame = MutableStateFlow<List<HallOfFameRecord>>(emptyList())
+    val hallOfFame: StateFlow<List<HallOfFameRecord>> = _hallOfFame.asStateFlow()
+
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
@@ -42,6 +46,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadSavedGame() {
+        _hallOfFame.value = repository.getHallOfFameRecords()
         val saved = repository.loadGameState()
         if (saved != null) {
             _gameState.value = saved
@@ -74,6 +79,96 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
             persist()
         }
+    }
+
+    fun setInitialGameSetup(newName: String, rounds: Int, isEndless: Boolean) {
+        if (newName.isNotBlank()) {
+            _gameState.value = _gameState.value.copy(
+                companyName = newName.trim(),
+                hasChosenInitialName = true,
+                maxRounds = if (isEndless) 9999 else rounds,
+                isEndlessMode = isEndless,
+                gameModeRounds = rounds
+            )
+            persist()
+        }
+    }
+
+    fun markTutorialSeen() {
+        if (!_gameState.value.hasSeenTutorial) {
+            _gameState.value = _gameState.value.copy(hasSeenTutorial = true)
+            persist()
+        }
+    }
+
+    fun continueInEndlessMode() {
+        val current = _gameState.value
+        saveCurrentMilestoneToHallOfFame(current)
+        _gameState.value = current.copy(
+            isEndlessMode = true,
+            isGameOver = false,
+            gameOverTitle = null,
+            gameOverMessage = null
+        )
+        _currentScreen.value = AppScreen.DASHBOARD
+        _userMessage.value = "Pokračujete v nekonečném režimu (Endless Mode)! Žádný limit kol vás neomezuje."
+        persist()
+    }
+
+    fun finishEndlessModeManually() {
+        val current = _gameState.value
+        saveCurrentMilestoneToHallOfFame(current)
+        _gameState.value = current.copy(
+            isGameOver = true,
+            gameOverTitle = "Čestné ukončení nekonečné kariéry!",
+            gameOverMessage = "Dobrovolně jste ukončili svou úspěšnou kariéru v nekonečném režimu po ${current.currentRound} kolech s celkovým jměním ${current.totalCompanyWealth} Kč a skóre ${current.currentScore} bodů! Záznam byl slavnostně uložen do Síně slávy."
+        )
+        _currentScreen.value = AppScreen.GAME_OVER
+        persist()
+    }
+
+    fun getLeaderboard(): List<LeaderboardEntry> {
+        val state = _gameState.value
+        val playerEntry = LeaderboardEntry(
+            id = "player_carrier",
+            rank = 0,
+            name = state.companyName,
+            shortCode = state.companyName.take(3).uppercase(),
+            isPlayer = true,
+            totalScore = state.currentScore,
+            wealth = state.totalCompanyWealth,
+            fleetSize = state.ownedTrains.size,
+            routesCount = state.activeContracts.size,
+            reputation = state.reputation,
+            passengersCarried = state.totalPassengersAllTime,
+            brandColorHex = 0xFFF59E0B, // SignalAmber
+            description = "Váš dynamicky se rozvíjející železniční dopravce."
+        )
+
+        val competitors = CarrierCatalog.FICTIONAL_COMPETITORS.map { carrier ->
+            CarrierCatalog.calculateCompetitorEntry(carrier, state.currentRound)
+        }
+
+        val all = (competitors + playerEntry).sortedByDescending { it.totalScore }
+        return all.mapIndexed { index, entry ->
+            entry.copy(rank = index + 1)
+        }
+    }
+
+    fun saveCurrentMilestoneToHallOfFame(state: GameState) {
+        val record = HallOfFameRecord(
+            id = UUID.randomUUID().toString().take(8),
+            companyName = state.companyName,
+            roundsCompleted = state.currentRound,
+            isEndless = state.isEndlessMode,
+            finalWealth = state.totalCompanyWealth,
+            fleetSize = state.ownedTrains.size,
+            routesCount = state.activeContracts.size,
+            totalScore = state.currentScore,
+            achievedAtTimestamp = System.currentTimeMillis()
+        )
+        repository.saveHallOfFameRecord(record)
+        _hallOfFame.value = repository.getHallOfFameRecords()
     }
 
     fun saveGameManual() {
@@ -644,12 +739,81 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         persist()
     }
 
-    fun executeRound() {
+    fun calculateFuelRequirement(): FuelRequirement {
+        val state = _gameState.value
+        var totalDieselNeeded = 0.0
+        var totalElecNeeded = 0.0
+
+        state.activeContracts.forEach { contract ->
+            val route = RouteCatalog.getById(contract.routeId)
+            val assignedUnits = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+            val totalKm = route.roundVlKm
+
+            assignedUnits.forEach { unit ->
+                val spec = TrainCatalog.getById(unit.specId)
+                var trainFuelPer100 = spec.fuelPer100Km
+                unit.attachedCarIds.forEach { carId ->
+                    val car = state.ownedTrains.find { it.id == carId }
+                    if (car != null) {
+                        val carSpec = TrainCatalog.getById(car.specId)
+                        trainFuelPer100 += carSpec.fuelPer100Km
+                    }
+                }
+
+                if (spec.traction == TractionType.DIESEL) {
+                    totalDieselNeeded += (totalKm / 100.0) * trainFuelPer100
+                } else {
+                    totalElecNeeded += ((totalKm / 100.0) * trainFuelPer100) / 1000.0
+                }
+            }
+        }
+
+        val missingDiesel = (totalDieselNeeded - state.dieselLiters).coerceAtLeast(0.0)
+        val missingElec = (totalElecNeeded - state.electricityMWh).coerceAtLeast(0.0)
+        val costDiesel = (kotlin.math.ceil(missingDiesel) * state.fuelPrices.dieselPerLiter).toLong()
+        val costElec = (missingElec * state.fuelPrices.electricityPerMWh).toLong()
+        val totalCost = costDiesel + costElec
+
+        return FuelRequirement(
+            requiredDieselLiters = totalDieselNeeded,
+            requiredElectricityMWh = totalElecNeeded,
+            missingDieselLiters = missingDiesel,
+            missingElectricityMWh = missingElec,
+            costToRefuelMissing = totalCost,
+            isSufficient = missingDiesel <= 0.001 && missingElec <= 0.0001
+        )
+    }
+
+    fun quickRefuelMissingFuel(req: FuelRequirement): Boolean {
+        val state = _gameState.value
+        val cost = req.costToRefuelMissing
+        if (state.money < cost) {
+            _userMessage.value = "Nemáte dostatek financí na dokoupení paliva (${cost} Kč)!"
+            return false
+        }
+
+        val newDiesel = state.dieselLiters + kotlin.math.ceil(req.missingDieselLiters)
+        val newElec = state.electricityMWh + req.missingElectricityMWh
+
+        _gameState.value = state.copy(
+            money = state.money - cost,
+            dieselLiters = newDiesel,
+            electricityMWh = newElec,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Chybějící palivo a elektřina byly úspěšně dokoupeny za ${cost} Kč."
+        persist()
+        return true
+    }
+
+    fun executeRound(allowFuelShortage: Boolean = false) {
         val state = _gameState.value
         if (state.currentRound == 0) {
             _userMessage.value = "Nejprve musíte dokončit Kolo 0 na Drážním úřadě!"
             return
         }
+
+        var hadFuelShortage = false
 
         var totalTicketRev = 0L
         var totalSubsidyRev = 0L
@@ -775,9 +939,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             totalFuelAccountingCost += (neededLiters * state.fuelPrices.dieselPerLiter).toLong()
                         } else {
                             val missing = neededLiters - currentDiesel
+                            val servedRatio = if (neededLiters > 0.0) (currentDiesel / neededLiters).coerceIn(0.0, 1.0) else 0.0
                             currentDiesel = 0.0
-                            emergencyFuelCashCost += (missing * state.fuelPrices.dieselPerLiter * 1.15).toLong()
-                            totalFuelAccountingCost += (neededLiters * state.fuelPrices.dieselPerLiter).toLong()
+                            if (allowFuelShortage) {
+                                hadFuelShortage = true
+                                val cancelledTrips = ((1.0 - servedRatio) * route.totalRoundTrips).toInt().coerceAtLeast(1)
+                                totalPenalties += (cancelledTrips * 25_000L) // Smluvní pokuta od kraje za neodjeté vlaky
+                                totalRuns += (route.totalRoundTrips - cancelledTrips).coerceAtLeast(0)
+                                totalFuelAccountingCost += ((neededLiters - missing) * state.fuelPrices.dieselPerLiter).toLong()
+                            } else {
+                                emergencyFuelCashCost += (missing * state.fuelPrices.dieselPerLiter * 1.15).toLong()
+                                totalFuelAccountingCost += (neededLiters * state.fuelPrices.dieselPerLiter).toLong()
+                            }
                         }
                     } else {
                         val neededMWh = ((totalKm / 100.0) * trainFuelPer100) / 1000.0
@@ -786,9 +959,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             totalFuelAccountingCost += (neededMWh * state.fuelPrices.electricityPerMWh).toLong()
                         } else {
                             val missing = neededMWh - currentElec
+                            val servedRatio = if (neededMWh > 0.0) (currentElec / neededMWh).coerceIn(0.0, 1.0) else 0.0
                             currentElec = 0.0
-                            emergencyFuelCashCost += (missing * state.fuelPrices.electricityPerMWh * 1.15).toLong()
-                            totalFuelAccountingCost += (neededMWh * state.fuelPrices.electricityPerMWh).toLong()
+                            if (allowFuelShortage) {
+                                hadFuelShortage = true
+                                val cancelledTrips = ((1.0 - servedRatio) * route.totalRoundTrips).toInt().coerceAtLeast(1)
+                                totalPenalties += (cancelledTrips * 25_000L)
+                                totalRuns += (route.totalRoundTrips - cancelledTrips).coerceAtLeast(0)
+                                totalFuelAccountingCost += ((neededMWh - missing) * state.fuelPrices.electricityPerMWh).toLong()
+                            } else {
+                                emergencyFuelCashCost += (missing * state.fuelPrices.electricityPerMWh * 1.15).toLong()
+                                totalFuelAccountingCost += (neededMWh * state.fuelPrices.electricityPerMWh).toLong()
+                            }
                         }
                     }
 
@@ -867,7 +1049,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val narrative = if (netProfit >= 0) {
+        val narrative = if (hadFuelShortage) {
+            "V Kole ${state.currentRound} došlo k výpadku spojů kvůli vyčerpání paliva! Kraj udělil sankce celkem ${totalPenalties} Kč a cestující byli nespokojeni. Čistý výsledek: ${netProfit} Kč."
+        } else if (netProfit >= 0) {
             "Kolo ${state.currentRound} skončilo se ziskem ${netProfit} Kč! Přepraveno ${totalPassengers} cestujících s dochvilností ${punctuality} %."
         } else {
             "Kolo ${state.currentRound} vykázalo ztrátu ${-netProfit} Kč. Zkontrolujte vytížení souprav, personál a pokuty SŽ."
@@ -892,6 +1076,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val newMoney = state.money + netProfit
         val newRound = state.currentRound + 1
+        val updatedPassengersAllTime = state.totalPassengersAllTime + totalPassengers
+        val newSatisfaction = if (hadFuelShortage) (state.passengerSatisfaction - 15).coerceIn(10, 100) else state.passengerSatisfaction
+        val newReputation = if (hadFuelShortage) (state.reputation - 6).coerceIn(10, 100) else state.reputation
+
         var isOver = false
         var overTitle: String? = null
         var overMsg: String? = null
@@ -900,15 +1088,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             isOver = true
             overTitle = "Bankrot společnosti"
             overMsg = "Vaše společnost se ocitla v insolvenci s dluhem ${-newMoney} Kč. Věřitelé a Správa železnic zastavili přístup na trať."
-        } else if (newRound > state.maxRounds) {
+        } else if (!state.isEndlessMode && newRound > state.maxRounds) {
             isOver = true
-            overTitle = "Úspěšná kariéra završena!"
-            overMsg = "Dokončili jste ${state.maxRounds} kol! Vaše celkové jmění činí ${newMoney} Kč s pestrým vozovým parkem a spokojenými cestujícími. Stali jste se uznávaným železničním magnátem!"
+            overTitle = "Kampaň úspěšně dokončena!"
+            overMsg = "Dokončili jste všech ${state.maxRounds} kol manažerské kampaně! Vaše celkové jmění činí ${newMoney} Kč. Můžete buď kampaň uzavřít se zápisem do Síně slávy, nebo pokračovat dál v nekonečném režimu (Endless Mode)!"
         }
 
-        _gameState.value = state.copy(
+        val updatedState = state.copy(
             currentRound = newRound,
             money = newMoney,
+            reputation = newReputation,
+            passengerSatisfaction = newSatisfaction,
             dieselLiters = currentDiesel,
             electricityMWh = currentElec,
             ownedTrains = updatedTrains,
@@ -919,8 +1109,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             isGameOver = isOver,
             gameOverTitle = overTitle,
             gameOverMessage = overMsg,
+            totalPassengersAllTime = updatedPassengersAllTime,
             lastSavedTimestamp = System.currentTimeMillis()
         )
+        _gameState.value = updatedState
+
+        if (isOver && newMoney >= 0) {
+            saveCurrentMilestoneToHallOfFame(updatedState)
+        }
 
         if (isOver) {
             _currentScreen.value = AppScreen.GAME_OVER
@@ -933,6 +1129,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun resetGame() {
         repository.clearSavedGame()
         _gameState.value = GameState(hasChosenInitialName = false)
+        _hallOfFame.value = repository.getHallOfFameRecords()
         _currentScreen.value = AppScreen.STORY_OFFICE
         _userMessage.value = "Nová kariéra zahájena! Začínáte Kolo 0 na Drážním úřadě."
         persist()
