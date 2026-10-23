@@ -1,15 +1,19 @@
 package com.example.dopravce.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +31,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Hlavní horní lišta aplikace (FinancialTopBar)
+ * Umístění v kódu:
+ * - Komponenta: app/src/main/java/com/example/dopravce/ui/components/FinancialTopBar.kt
+ * - Použití v layoutu: app/src/main/java/com/example/MainActivity.kt (v bloku Scaffold: topBar = { FinancialTopBar(...) })
+ */
 @Composable
 fun FinancialTopBar(
     state: GameState,
@@ -37,55 +47,67 @@ fun FinancialTopBar(
     onOpenTutorial: () -> Unit = {},
     onOpenOffice: () -> Unit = {}
 ) {
-    val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
-    val timeFormat = SimpleDateFormat("HH:mm", Locale("cs", "CZ"))
-    val savedTimeStr = timeFormat.format(Date(state.lastSavedTimestamp))
+    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("cs-CZ")) }
+    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.forLanguageTag("cs-CZ")) }
+    val savedTimeStr = remember(state.lastSavedTimestamp) {
+        if (state.lastSavedTimestamp > 0) timeFormat.format(Date(state.lastSavedTimestamp)) else "Nové"
+    }
+
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
+        tonalElevation = 3.dp,
+        shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .testTag("financial_top_bar")
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Main Top Bar Row: Company & Round on left, Quick Actions on right
+            // Hlavní řádek: Identita společnosti + Stav kola + Rychlé akce
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left: Company Icon + Name + Round Badge
+                // Vlevo: Logo + Název společnosti + Kolo
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable { onTitleClick() }
+                        .padding(vertical = 2.dp, horizontal = 2.dp)
                 ) {
+                    // Stylová ikona dopravce
                     Surface(
-                        color = ModuleDispatchColor.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.size(30.dp)
+                        color = ModuleDispatchColor.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.DirectionsTransit,
-                                contentDescription = "Železniční logo",
+                                contentDescription = "Logo společnosti",
                                 tint = ModuleDispatchColor,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+
                     Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+
+                    Column(
+                        verticalArrangement = Arrangement.Center
+                    ) {
                         Text(
                             text = state.companyName,
-                            style = MaterialTheme.typography.titleMedium.copy(
+                            style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp
@@ -93,166 +115,236 @@ fun FinancialTopBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                color = if (state.currentRound == 0) ModuleDispatchColor
-                                else if (state.isEndlessMode) SignalGreen
-                                else ModuleDepotColor,
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Text(
-                                    text = if (state.currentRound == 0) "KOLO 0 • ÚŘAD"
-                                    else if (state.isEndlessMode) "∞ KOLO ${state.currentRound}"
-                                    else "KOLO ${state.currentRound}/${state.maxRounds}",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                )
-                            }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        // Odznak kola
+                        val roundBadgeColor = when {
+                            state.currentRound == 0 -> ModuleDispatchColor
+                            state.isEndlessMode -> SignalGreen
+                            else -> ModuleDepotColor
+                        }
+
+                        Surface(
+                            color = roundBadgeColor.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, roundBadgeColor.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = when {
+                                    state.currentRound == 0 -> "KOLO 0 • PŘÍPRAVA"
+                                    state.isEndlessMode -> "∞ KOLO ${state.currentRound}"
+                                    else -> "KOLO ${state.currentRound} / ${state.maxRounds}"
+                                },
+                                color = roundBadgeColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.5.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            )
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // Right: Money badge & compact icon buttons
+                // Vpravo: Zvýrazněná pokladna & Rychlá tlačítka
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Quick Save Button
+                    // Hlavní finanční ukazatel v přehledné pilulce
+                    Surface(
+                        color = if (state.money >= 0) SignalGreen.copy(alpha = 0.12f) else SignalRed.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(20.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.dp,
+                            color = if (state.money >= 0) SignalGreen.copy(alpha = 0.4f) else SignalRed.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Payments,
+                                contentDescription = "Finance",
+                                tint = if (state.money >= 0) SignalGreen else SignalRed,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "${numberFormat.format(state.money)} Kč",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (state.money >= 0) SignalGreen else SignalRed
+                            )
+                        }
+                    }
+
+                    // Tlačítko rychlého uložení
                     IconButton(
                         onClick = onManualSave,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(34.dp)
                             .testTag("manual_save_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Save,
-                            contentDescription = "Uložit ($savedTimeStr)",
+                            contentDescription = "Uložit hru ($savedTimeStr)",
                             tint = SignalGreen,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    // Leaderboard Button
+                    // Tlačítko Žebříček
                     IconButton(
                         onClick = onOpenLeaderboard,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(34.dp)
                             .testTag("top_bar_leaderboard_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.EmojiEvents,
                             contentDescription = "Žebříček",
                             tint = ModuleLeaderboardColor,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    // Tutorial Button
+                    // Tlačítko Tutoriál / Nápověda
                     IconButton(
                         onClick = onOpenTutorial,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(34.dp)
                             .testTag("top_bar_tutorial_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.HelpOutline,
-                            contentDescription = "Nápověda",
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = "Nápověda a tutoriál",
                             tint = ModuleDispatchColor,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    // Office button
-                    IconButton(
-                        onClick = onOpenOffice,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("top_bar_office_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AccountBalance,
-                            contentDescription = "Drážní úřad",
-                            tint = ModuleOfficeColor,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
+                    // Více možností (Úřad, Zásady soukromí) přes kompaktní rozbalovací menu
+                    Box {
+                        IconButton(
+                            onClick = { showOverflowMenu = true },
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("top_bar_more_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Další možnosti",
+                                tint = SteelGray60,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
 
-                    // Privacy Button
-                    IconButton(
-                        onClick = onOpenPrivacyPolicy,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("privacy_policy_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = "Soukromí",
-                            tint = SteelGray60,
-                            modifier = Modifier.size(17.dp)
-                        )
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Drážní úřad", fontSize = 13.sp) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onOpenOffice()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.AccountBalance,
+                                        contentDescription = null,
+                                        tint = ModuleOfficeColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                modifier = Modifier.testTag("menu_item_office")
+                            )
+
+                            HorizontalDivider()
+
+                            DropdownMenuItem(
+                                text = { Text("Zásady soukromí", fontSize = 13.sp) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onOpenPrivacyPolicy()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Security,
+                                        contentDescription = null,
+                                        tint = SteelGray60,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                modifier = Modifier.testTag("menu_item_privacy")
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            // Jemný oddělovač mezi hlavičkou a provozními ukazateli
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                thickness = 0.8.dp
+            )
 
-            // Resource indicators: scrollable or clean horizontal flow
+            // Spodní pásek provozních zdrojů (palivo, elektřina, catering, vozidla, linky)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Cash / Money
-                ResourceChip(
-                    icon = Icons.Default.Payments,
-                    iconTint = if (state.money >= 0) SignalGreen else SignalRed,
-                    label = "${numberFormat.format(state.money)} Kč",
-                    isWarning = state.money < 100_000L
-                )
-
-                // Diesel
-                ResourceChip(
+                // Nafta (Diesel)
+                ResourcePill(
                     icon = Icons.Default.LocalGasStation,
                     iconTint = ModuleFinanceColor,
-                    label = "${numberFormat.format(state.dieselLiters.toInt())} l",
+                    label = "Nafta",
+                    value = "${numberFormat.format(state.dieselLiters.toInt())} l",
                     isWarning = state.dieselLiters < 300.0
                 )
 
-                // Electricity
-                ResourceChip(
+                // Elektřina
+                ResourcePill(
                     icon = Icons.Default.Bolt,
                     iconTint = Color(0xFF0284C7),
-                    label = String.format(Locale.US, "%.1f MWh", state.electricityMWh),
-                    isWarning = false
+                    label = "Proud",
+                    value = String.format(Locale.US, "%.1f MWh", state.electricityMWh),
+                    isWarning = state.electricityMWh < 1.0
                 )
 
-                // Coffee & Catering supplies
-                ResourceChip(
+                // Káva & Catering
+                ResourcePill(
                     icon = Icons.Default.Coffee,
                     iconTint = Color(0xFFD97706),
-                    label = "${state.coffeeBags} ks",
+                    label = "Káva",
+                    value = "${state.coffeeBags} ks",
                     isWarning = state.coffeeBags == 0
                 )
 
-                // Fleet count
-                ResourceChip(
+                // Počet vlaků ve flotile
+                ResourcePill(
                     icon = Icons.Default.DirectionsTransit,
                     iconTint = ModuleDepotColor,
-                    label = "${state.ownedTrains.size} vlaků",
-                    isWarning = false
+                    label = "Vozidla",
+                    value = "${state.ownedTrains.size} ks",
+                    isWarning = state.ownedTrains.isEmpty() && state.currentRound > 0
                 )
 
-                // Active Routes count
-                ResourceChip(
-                    icon = Icons.Default.AltRoute,
+                // Aktivní linky
+                ResourcePill(
+                    icon = Icons.AutoMirrored.Filled.AltRoute,
                     iconTint = ModuleRoutesColor,
-                    label = "${state.activeContracts.size} linek",
+                    label = "Linky",
+                    value = "${state.activeContracts.size}",
                     isWarning = state.activeContracts.isEmpty() && state.currentRound > 0
                 )
             }
@@ -261,34 +353,45 @@ fun FinancialTopBar(
 }
 
 @Composable
-private fun ResourceChip(
+private fun ResourcePill(
     icon: ImageVector,
     iconTint: Color,
     label: String,
+    value: String,
     isWarning: Boolean
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(
-                if (isWarning) SignalRed.copy(alpha = 0.12f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-            )
-            .padding(horizontal = 7.dp, vertical = 3.dp)
+    Surface(
+        color = if (isWarning) SignalRed.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(6.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = if (isWarning) SignalRed.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(13.dp)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isWarning) SignalRed else MaterialTheme.colorScheme.onSurface
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isWarning) SignalRed else iconTint,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "$label: ",
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Normal
+            )
+            Text(
+                text = value,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isWarning) SignalRed else MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
+
