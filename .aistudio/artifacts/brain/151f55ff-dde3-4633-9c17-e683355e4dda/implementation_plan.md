@@ -1,141 +1,107 @@
-# Redesign UI: Barevné sjednocení, adaptivní rozhraní pro tablety a kontrola paliva
+# Vyřešení upozornění Google Play Console: R8 ProGuard a nativní ladicí symboly
 
-Tento plán přináší kompletní vizuální a ergonomickou proměnu aplikace: odstranění přeplněnosti Dispečinku pomocí čistých rozbalovacích karet, striktní barevné sjednocení všech modulů podle tutoriálu, plně adaptivní rozvržení pro telefony i tablety (spodní lišta vs. postranní NavigationRail s dvoupanelovým zobrazením) a bezpečnostní systém upozornění na nedostatek paliva či elektřiny před výjezdem s možností okamžitého dokupu.
-
-### User Review & Critical Decisions
-
-> [!IMPORTANT]
-> V 1. fázi byla na základě vašich odpovědí potvrzena následující klíčová rozhodnutí:
-> 
-> - **Rozvržení Dispečinku**: Místo jedné přeplněné plochy přejdeme na **čistý stručný souhrn s rozbalovacími detailními kartami (Expandable Cards)** pro provoz, flotilu, finance i tratě.
-> - **Kontrola paliva a elektřiny**: Při pokusu o zahájení kola s nedostatečnou zásobou nafty či elektřiny se zobrazí **výstražný dialog s rozpisem chybějících litrů / MWh**, který umožní buď **okamžitý dokup paliva jedním kliknutím**, nebo **pokračování s vědomým rizikem výpadku spojů a penalizací**.
-> - **Adaptivní rozhraní pro tablety**: Aplikace dynamicky rozpozná velikost displeje (pomocí WindowSizeClass / BoxWithConstraints) a na tabletech automaticky přepne na **postranní NavigationRail a dvoupanelové zobrazení (List-Detail / Supporting Pane)**.
+Tento plán detailně popisuje konfiguraci produkčního sestavení (release build) aplikace **Dopravce**, která plně vyřeší dvě informační upozornění v Google Play Console: chybějící deobfuskační soubor (R8/ProGuard) a chybějící ladicí symboly pro nativní knihovny.
 
 ---
 
-### 1. Přehled a hlavní koncept
+## Uživatelská rozhodnutí a potvrzení
 
-- **Co novinka přináší**:
-  - **Sjednocená vizuální identita**: Každý modul má pevně přiřazenou barvu odpovídající tutoriálu (Vozové depo – modrá `#1D4ED8`, Personál – fialová `#7C3AED`, Linky – smaragdová `#059669`, Finance – jantarová `#B45309`, Drážní úřad – břidlicová `#334155`, Žebříček – zlatá `#D97706`).
-  - **Konec nepřehledného Dispečinku**: Hlavní obrazovka dostane vzdušný „Cockpit“ se základními ukazateli a intuitivně rozbalitelnými kartami (Předodjezdový semafor, Aktivní linky, Rychlé akce).
-  - **Tablet-ready (žádné kompromisy)**: Na tabletech a šířkách nad 700 dp se zobrazí postranní navigační sloupec (NavigationRail) a obsah se rozdělí do dvou logických sloupců (přehled vlevo, detaily/grafy/seznamy vpravo), čímž se efektivně využije celá plocha displeje.
-  - **Ochrana před uvíznutím vlaků bez paliva**: Inteligentní kalkulace spotřeby nafty a elektřiny pro přiřazené linky v nadcházejícím kole s varovným dialogem, který hráči přesně spočítá chybějící objem a cenu za rychlý nákup.
+V 1. fázi byla potvrzena následující rozhodnutí:
 
-- **Cílová skupina**: Hráči na telefonech s jednou rukou i na velkých tabletech, kteří chtějí mít v provozu absolutní přehled bez rolování nepřehledných stohů karet.
+- **Optimalizace R8 / ProGuard:** **Zapnout** – v release variantě bude aktivován R8 kompilátor (`isMinifyEnabled = true`), čímž se aplikace zmenší, zrychlí a automaticky vygeneruje deobfuskační soubor `mapping.txt`, který je součástí výsledného App Bundle (.aab).
+- **Ladicí symboly pro nativní kód:** **Přidat** – do `buildTypes.release` bude přidána konfigurace `ndk { debugSymbolLevel = "SYMBOL_TABLE" }`, která do App Bundle automaticky zabalí tabulku symbolů pro přibalené C/C++ knihovny (např. SQLite z Android Room).
 
 ---
 
-### 2. Uživatelský zážitek a vizuální design (UX & UI)
+## 1. Přehled a hlavní koncept
 
-#### Klíčové průchody aplikací
-
-1. **Čistý a vzdušný Dispečink (Cockpit)**:
-   - **Hlavní ukazatele (KPI)**: Celkové jmění, hotovost, spokojenost cestujících a reputace ve formě kompaktního horního přehledu s jemnými barevnými indikátory.
-   - **Rozbalovací provozní bloky**:
-     - *Karta připravenosti k odjezdu (Semafor)*: Kompaktní stavový proužek; po klepnutí se plynule rozbalí detaily (DÚ licence, soupravy, strojvedoucí, palivo).
-     - *Karta provozovaných tratí*: Zobrazuje souhrn (např. 2 linky, 100% obslouženo) s možností rozbalit konkrétní soupravy a zastávky.
-     - *Karta ekonomiky a energií*: Souhrn zůstatku nafty a elektřiny s barevným stavem rezerv.
-   - **Tlačítko startu kola**: Výrazný akční prvek v barvě SignalAmber se zobrazením čísla kola.
-
-2. **Výstražný dialog nedostatku paliva / elektřiny**:
-   - Spustí se při kliknutí na „ZAHÁJIT PROVOZ V KOLE“, pokud `dieselLiters < requiredDiesel` nebo `electricityMWh < requiredElectricity`.
-   - Vizuál: Zřetelná jantarovo-červená karta s ikonou `LocalGasStation` / `ElectricBolt`.
-   - Zobrazí:
-     - Přesně vyčíslený chybějící objem (např. *„Chybí 420 litrů motorové nafty pro linku S6“*).
-     - Odhadované náklady na okamžitý nákup.
-     - Důsledky výjezdu na sucho: *„Vlaky nevyjedou nebo zůstanou stát na trati, hrozí propad spokojenosti a pokuty od kraje!“*
-   - Volby:
-     - **„Dokoupit chybějící palivo (X Kč)“** – provede okamžitý nákup a umožní odjezd.
-     - **„Přejít do Financí“** – přesměruje hráče na podrobnou správu zásob a úvěrů.
-     - **„Riskovat a vyjet bez paliva“** – odehraje kolo se započtením penalizací a výpadků.
-     - **„Zrušit a upravit soupravy“** – návrat do dispečinku.
-
-3. **Adaptivní rozhraní pro tablety (Adaptive Tablet Layout)**:
-   - **Mobil (< 700 dp)**:
-     - Spodní navigační lišta (`NavigationBar`) s barevnými ikonami.
-     - Jednosloupcový plynulý vertikální layout.
-   - **Tablet (≥ 700 dp)**:
-     - Postranní `NavigationRail` s fixní šířkou, velkými pohodlnými ikonami a názvy sekcí.
-     - **Dvoupanelové zobrazení**:
-       - *Levý panel (45 % šířky)*: Hlavní dispečerský přehled, semafor a start kola.
-       - *Pravý panel (55 % šířky)*: Rozbalené provozní linky, stav souprav a rychlé akce.
-       - V Depu / Linkách: Levý panel = seznam vlaků/linek, Pravý panel = detail, parametry a akce vybrané soupravy/smlouvy.
-
-#### Barevná paleta (přesně podle tutoriálu)
-- **Vozové depo**: `#1D4ED8` (Sytá železniční modrá)
-- **Personál & čety**: `#7C3AED` (Královská fialová)
-- **Linky & soutěže**: `#059669` (Smaragdová traťová zelená)
-- **Finance & palivo**: `#B45309` (Jantarově hnědá)
-- **Drážní úřad**: `#334155` (Úřední břidlice)
-- **Žebříček dopravců**: `#D97706` (Zlatá trofejní)
-- **Pozadí a karty**: `Surface` a `SurfaceVariant` s vysokým kontrastem, jemnými akcentovými linkami a zaoblením 16.dp.
+### Co novinka přináší
+1. **Splnění doporučení Google Play Console:**
+   - Obě žlutá upozornění na Play Console pro App Bundle verze 2 zmizí u všech budoucích verzí.
+   - Google Play bude moci v sekci *Statistiky selhání a chyb ANR* přehledně deobfuskovat případné pády až na konkrétní řádek zdrojového kódu.
+2. **Optimalizace a ochrana kódu:**
+   - Odstranění nepoužívaného kódu a zmenšení velikosti výsledného APK/AAB balíčku (Code Shrinking & Resource Optimization).
+   - Základní ochrana obchodního a herního kódu před dekompilací.
+3. **Stabilita za běhu (Zero-Crash Guarantee):**
+   - Přidání přesných ProGuard pravidel pro Room Database entity, herní modely a Moshi serializátory, aby R8 neodstranil reflexní metody a databázové anotace.
 
 ---
 
-### 3. Klíčová produktová rozhodnutí a architektura
+## 2. Uživatelský zážitek a vizuální design (UX & UI)
 
-- **Rozbalovací karty (AnimatedVisibility / ExpandableCard)**:
-  - Zabrání zahlcení hráče 30 čísly najednou. Každá karta má kompaktní „hlavičku“ (stav, ikona, 1 klíčová hodnota) a šipku k rozbalení podrobností. Stav rozbalení si komponenta pamatuje.
-- **Dvouúrovňová kalkulace paliva**:
-  - `GameViewModel.calculateFuelNeeds()`: Centralizovaná metoda, která vrátí datovou třídu `FuelRequirement(dieselNeeded, electricityNeeded, dieselMissing, electricityMissing, costToRefuel)`.
-  - Zajišťuje, že stejná matematika řídí jak Předodjezdový semafor, tak i varovný dialog a samotné vyhodnocení kola.
-- **Responzivní kontejner (`BoxWithConstraints`)**:
-  - Detekuje `maxWidth >= 720.dp`. Pokud ano, aktivuje `NavigationRail` a dvousloupcový `Row` s váhami `0.45f` a `0.55f`. Žádné roztahování úzkých karet přes celou šířku 12-palcového tabletu.
+Tato změna je čistě infrastrukturní a systémová v rámci Gradle a ProGuardu:
+- **Žádné vizuální změny v aplikaci:** Všechny obrazovky (Dispečink, Depo, Linky, Čety, Finance, Úřad, Žebříček) zůstávají vizuálně i funkčně identické.
+- **Rychlejší spouštění:** Zmenšení výsledného DEX souboru vede k rychlejšímu startu aplikace na zařízeních uživatelů.
 
 ---
 
-### 4. Technická architektura a datová strategie
+## 3. Klíčová produktová rozhodnutí a architektura
 
-#### Systémový diagram architektury
+### Rozhodnutí 1: Aktivace R8 s bezpečnými ProGuard pravidly
+- **Zvolený přístup:** Nastavit `isMinifyEnabled = true` a `isShrinkResources = false` v `buildTypes.release`.
+- **Důvod:** R8 je moderní optimalizátor integrovaný přímo v Android Gradle Pluginu. Aby však neporušil reflexi v Room databázi nebo Moshi JSON serializaci, do `proguard-rules.pro` přidáme pravidla `-keep` pro datové modely v `com.example.dopravce.model.**` a `com.example.dopravce.data.**`.
+
+### Rozhodnutí 2: Nativní symboly úrovně `SYMBOL_TABLE`
+- **Zvolený přístup:** Použít `ndk { debugSymbolLevel = "SYMBOL_TABLE" }`.
+- **Důvod:** Úroveň `SYMBOL_TABLE` je Googlem doporučený standard pro aplikace bez vlastního NDK C++ kódu (obsahující pouze third-party nativní knihovny z Room/SQLite). Nepřidává desítky megabajtů zbytečných plných ladicích informací, ale plně uspokojí požadavek Google Play Console.
+
+---
+
+## 4. Technická architektura a datová strategie
+
+### Schéma toku sestavení App Bundle
 
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│                              MainActivity                              │
-├────────────────────────────────┬───────────────────────────────────────┤
-│    FinancialTopBar (Společný)  │  Detekce šířky (BoxWithConstraints)   │
-├────────────────────────────────┼───────────────────────────────────────┤
-│                                │                                       │
-│    MOBIL (< 720 dp):           │    TABLET (≥ 720 dp):                 │
-│    ┌─────────────────────────┐ │    ┌───────┬────────────────────────┐ │
-│    │      Scaffold           │ │    │ Nav   │ Dvoupanelový obsah     │ │
-│    │ ┌─────────────────────┐ │ │    │ Rail  │ ┌──────────┬─────────┐ │ │
-│    │ │ Jednosloupcový      │ │ │    │       │ │ Levý     │ Pravý   │ │ │
-│    │ │ přehled s           │ │ │    │ [Depo]│ │ přehled  │ detail  │ │ │
-│    │ │ rozbalovacími       │ │ │    │ [Čety]│ │          │         │ │ │
-│    │ │ kartami             │ │ │    │ [Link]│ └──────────┴─────────┘ │ │
-│    │ └─────────────────────┘ │ │    └───────┴────────────────────────┘ │
-│    │ Spodní NavigationBar    │ │                                       │
-│    └─────────────────────────┘ │                                       │
-└────────────────────────────────┴───────────────────────────────────────┘
-                                 │
-                                 ▼
-                 ┌───────────────────────────────┐
-                 │ FuelWarningDialog             │
-                 │ - Přesné chybějící litry/MWh  │
-                 │ - Tlačítko: Dokoupit palivo   │
-                 │ - Tlačítko: Riskovat výpadek  │
-                 │ - Tlačítko: Přejít do financí │
-                 └───────────────────────────────┘
+┌────────────────────────────────────────────────────────┐
+│               Android Gradle Plugin (AGP)              │
+├───────────────────────────┬────────────────────────────┤
+│       Kotlin & KSP        │     Nativní knihovny       │
+│  (Room, Moshi, Compose)   │   (libsqlite.so v AAR)     │
+└─────────────┬─────────────┴──────────────┬─────────────┘
+              │                            │
+              ▼                            ▼
+┌───────────────────────────┐┌───────────────────────────┐
+│     R8 / ProGuard         ││   NDK Symbol Table Task   │
+│  • isMinifyEnabled = true ││  • debugSymbolLevel =     │
+│  • proguard-rules.pro     ││    "SYMBOL_TABLE"         │
+└─────────────┬─────────────┘└─────────────┬─────────────┘
+              │                            │
+              ▼                            ▼
+┌────────────────────────────────────────────────────────┐
+│             Android App Bundle (.aab)                  │
+│  ├── base/dex/classes.dex (optimalizovaný kód)        │
+│  ├── BUNDLE-METADATA/com.android.tools.build.obfuscation│
+│  │   └── mapping.txt (deobfuskační soubor)            │
+│  └── BUNDLE-METADATA/com.android.tools.build.debugsymbols│
+│      └── armeabi-v7a, arm64-v8a (nativní symboly)      │
+└────────────────────────────────────────────────────────┘
 ```
 
-#### Datový model a nové pomocné třídy
+### Konfigurace souborů
 
-1. `FuelRequirement`:
-   ```kotlin
-   data class FuelRequirement(
-       val requiredDiesel: Double,
-       val requiredElectricity: Double,
-       val missingDiesel: Double,
-       val missingElectricity: Double,
-       val costToRefuelMissing: Long,
-       val isSufficient: Boolean
-   )
-   ```
+1. **`app/build.gradle.kts`**:
+   - V `buildTypes.release`:
+     ```kotlin
+     release {
+       isCrunchPngs = false
+       isMinifyEnabled = true
+       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+       signingConfig = signingConfigs.getByName("release")
+       ndk {
+         debugSymbolLevel = "SYMBOL_TABLE"
+       }
+     }
+     ```
+2. **`app/proguard-rules.pro`**:
+   - Zachování anotací a Room entit:
+     ```proguard
+     -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+     -keep class com.example.dopravce.model.** { *; }
+     -keep class com.example.dopravce.data.** { *; }
+     -keep class com.example.dopravce.story.** { *; }
+     -dontwarn javax.annotation.**
+     ```
 
-2. Nové akce ve `GameViewModel`:
-   - `calculateFuelRequirement(): FuelRequirement`
-   - `quickRefuelMissingFuel(requirement: FuelRequirement): Boolean` – odečte peníze, doplní přesně chybějící naftu/elektřinu a vrátí úspěch.
-   - `executeRoundWithShortage(allowShortage: Boolean)` – pokud hráč potvrdí odjezd bez paliva, spočítá výpadek, sníží tržby a spokojenost cestujících a udělí krajskou pokutu za neodjeté vlakokilometry.
-
-3. Komponenta `ExpandableDashboardCard`:
-   - Čistý M3 Surface s hlavičkou, ikonou v tematické barvě modulu, stavovým odznakem a plynulou animací rozbalení (`AnimatedVisibility` se spring interpolací).
+### Plán ověření
+- Spuštění `compile_applet` pro ověření bezchybného sestavení.
+- Spuštění testů `gradle :app:testDebugUnitTest` k ověření, že herní logika a databáze fungují na 100 %.

@@ -60,7 +60,7 @@ fun PersonnelScreen(
                         text = "PERSONÁL & POSÁDKY",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = SignalAmber,
+                            color = ModulePersonnelColor,
                             letterSpacing = 1.1.sp
                         )
                     )
@@ -71,7 +71,7 @@ fun PersonnelScreen(
                 }
 
                 Surface(
-                    color = RailwayBlue40,
+                    color = ModulePersonnelColor,
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(
@@ -90,7 +90,7 @@ fun PersonnelScreen(
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = SignalAmber
+                contentColor = ModulePersonnelColor
             ) {
                 Tab(
                     selected = selectedTab == 0,
@@ -106,28 +106,28 @@ fun PersonnelScreen(
                 )
             }
 
-        Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-        if (selectedTab == 0) {
-            // DRIVERS (Lokomotivní čety)
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Top Action Card for new license
-                Button(
-                    onClick = { showDriverLicenseForm = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("open_driver_license_form_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SignalAmber)
-                ) {
-                    Icon(Icons.Default.Badge, contentDescription = null, tint = Color.Black)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Nábor & Žádost o licenci strojvedoucího (DÚ)",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black
-                    )
-                }
+            if (selectedTab == 0) {
+                // DRIVERS (Lokomotivní čety)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Top Action Card for new license
+                    Button(
+                        onClick = { showDriverLicenseForm = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_driver_license_form_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ModulePersonnelColor)
+                    ) {
+                        Icon(Icons.Default.Badge, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Nábor & Žádost o licenci strojvedoucího (DÚ)",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
 
                 Spacer(modifier = Modifier.height(12.dp))
 

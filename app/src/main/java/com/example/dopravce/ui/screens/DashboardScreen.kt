@@ -91,7 +91,7 @@ fun DashboardScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         val isTablet = maxWidth >= 720.dp
-        val isNarrowPhone = maxWidth < 360.dp
+        val isNarrowPhone = maxWidth < 420.dp
 
         if (isTablet) {
             // Tablet: Two-panel side-by-side layout
@@ -337,37 +337,73 @@ private fun CockpitHeaderCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3 Key metrics in non-squished responsive row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(modifier = Modifier.weight(1.2f)) {
-                    MetricChip(
-                        label = "Celkové jmění",
-                        value = "${numberFormat.format(state.totalCompanyWealth)} Kč",
-                        icon = Icons.Default.AccountBalance,
-                        iconTint = ModuleFinanceColor,
-                        isNarrow = isNarrowPhone
-                    )
+            if (isNarrowPhone) {
+                // Tier 1: Celkové jmění (Full width, clear and prominent)
+                MetricChip(
+                    label = "Celkové jmění společnosti",
+                    value = "${numberFormat.format(state.totalCompanyWealth)} Kč",
+                    icon = Icons.Default.AccountBalance,
+                    iconTint = ModuleFinanceColor,
+                    isNarrow = false
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                // Tier 2: Spokojenost & Vozový park side-by-side
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        MetricChip(
+                            label = "Spokojenost",
+                            value = "${state.passengerSatisfaction} %",
+                            icon = Icons.Default.SentimentSatisfiedAlt,
+                            iconTint = SignalGreen,
+                            isNarrow = false
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        MetricChip(
+                            label = "Vozový park",
+                            value = "${state.ownedTrains.size} souprav",
+                            icon = Icons.Default.DirectionsTransit,
+                            iconTint = ModuleDepotColor,
+                            isNarrow = false
+                        )
+                    }
                 }
-                Box(modifier = Modifier.weight(0.9f)) {
-                    MetricChip(
-                        label = "Spokojenost",
-                        value = "${state.passengerSatisfaction} %",
-                        icon = Icons.Default.SentimentSatisfiedAlt,
-                        iconTint = SignalGreen,
-                        isNarrow = isNarrowPhone
-                    )
-                }
-                Box(modifier = Modifier.weight(0.9f)) {
-                    MetricChip(
-                        label = "Vozový park",
-                        value = "${state.ownedTrains.size} souprav",
-                        icon = Icons.Default.DirectionsTransit,
-                        iconTint = ModuleDepotColor,
-                        isNarrow = isNarrowPhone
-                    )
+            } else {
+                // 3 Key metrics in horizontal row for wider screens
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1.2f)) {
+                        MetricChip(
+                            label = "Celkové jmění",
+                            value = "${numberFormat.format(state.totalCompanyWealth)} Kč",
+                            icon = Icons.Default.AccountBalance,
+                            iconTint = ModuleFinanceColor,
+                            isNarrow = false
+                        )
+                    }
+                    Box(modifier = Modifier.weight(0.9f)) {
+                        MetricChip(
+                            label = "Spokojenost",
+                            value = "${state.passengerSatisfaction} %",
+                            icon = Icons.Default.SentimentSatisfiedAlt,
+                            iconTint = SignalGreen,
+                            isNarrow = false
+                        )
+                    }
+                    Box(modifier = Modifier.weight(0.9f)) {
+                        MetricChip(
+                            label = "Vozový park",
+                            value = "${state.ownedTrains.size} souprav",
+                            icon = Icons.Default.DirectionsTransit,
+                            iconTint = ModuleDepotColor,
+                            isNarrow = false
+                        )
+                    }
                 }
             }
         }

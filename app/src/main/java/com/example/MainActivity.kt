@@ -27,10 +27,18 @@ import com.example.dopravce.ui.components.FuelShortageDialog
 import com.example.dopravce.ui.components.PrivacyPolicyDialog
 import com.example.dopravce.ui.components.TutorialDialog
 import com.example.dopravce.ui.screens.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.dopravce.viewmodel.AppScreen
 import com.example.dopravce.viewmodel.GameViewModel
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
+
+private data class AppNavItem(
+    val screen: AppScreen,
+    val icon: ImageVector,
+    val label: String,
+    val color: Color
+)
 
 class MainActivity : ComponentActivity() {
     private val viewModel: GameViewModel by viewModels()
@@ -207,7 +215,8 @@ fun MainAppContent(viewModel: GameViewModel) {
                         onManualSave = { viewModel.saveGameManual() },
                         onOpenPrivacyPolicy = { showPrivacyDialog = true },
                         onOpenLeaderboard = { viewModel.navigateTo(AppScreen.LEADERBOARD) },
-                        onOpenTutorial = { showTutorialDialog = true }
+                        onOpenTutorial = { showTutorialDialog = true },
+                        onOpenOffice = { viewModel.navigateTo(AppScreen.STORY_OFFICE) }
                     )
                 }
             },
@@ -232,27 +241,39 @@ fun MainAppContent(viewModel: GameViewModel) {
                                     .testTag("main_bottom_nav")
                             ) {
                                 val navItems = listOf(
-                                    Triple(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink"),
-                                    Triple(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo"),
-                                    Triple(AppScreen.PERSONNEL, Icons.Default.Group, "Čety"),
-                                    Triple(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky"),
-                                    Triple(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance"),
-                                    Triple(AppScreen.STORY_OFFICE, Icons.Default.AccountBalance, "Úřad")
+                                    AppNavItem(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink", ModuleDispatchColor),
+                                    AppNavItem(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo", ModuleDepotColor),
+                                    AppNavItem(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky", ModuleRoutesColor),
+                                    AppNavItem(AppScreen.PERSONNEL, Icons.Default.Group, "Čety", ModulePersonnelColor),
+                                    AppNavItem(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance", ModuleFinanceColor)
                                 )
 
-                                navItems.forEach { (screen, icon, label) ->
+                                navItems.forEach { item ->
                                     NavigationBarItem(
-                                        selected = currentScreen == screen,
-                                        onClick = { viewModel.navigateTo(screen) },
-                                        icon = { Icon(icon, contentDescription = label) },
-                                        label = { Text(label, fontSize = 10.sp, maxLines = 1) },
-                                        alwaysShowLabel = false,
+                                        selected = currentScreen == item.screen,
+                                        onClick = { viewModel.navigateTo(item.screen) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = item.icon,
+                                                contentDescription = item.label,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = item.label,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (currentScreen == item.screen) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        alwaysShowLabel = true,
                                         colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = SignalAmber,
-                                            selectedTextColor = SignalAmber,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                            selectedIconColor = item.color,
+                                            selectedTextColor = item.color,
+                                            indicatorColor = item.color.copy(alpha = 0.16f)
                                         ),
-                                        modifier = Modifier.testTag("nav_item_${screen.name}")
+                                        modifier = Modifier.testTag("nav_item_${item.screen.name}")
                                     )
                                 }
                             }
@@ -275,29 +296,29 @@ fun MainAppContent(viewModel: GameViewModel) {
                         modifier = Modifier.testTag("tablet_navigation_rail")
                     ) {
                         val railItems = listOf(
-                            Triple(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink"),
-                            Triple(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo"),
-                            Triple(AppScreen.PERSONNEL, Icons.Default.Group, "Čety"),
-                            Triple(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky"),
-                            Triple(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance"),
-                            Triple(AppScreen.STORY_OFFICE, Icons.Default.AccountBalance, "Úřad")
+                            AppNavItem(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink", ModuleDispatchColor),
+                            AppNavItem(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo", ModuleDepotColor),
+                            AppNavItem(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky", ModuleRoutesColor),
+                            AppNavItem(AppScreen.PERSONNEL, Icons.Default.Group, "Čety", ModulePersonnelColor),
+                            AppNavItem(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance", ModuleFinanceColor),
+                            AppNavItem(AppScreen.STORY_OFFICE, Icons.Default.AccountBalance, "Úřad", ModuleOfficeColor)
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        railItems.forEach { (screen, icon, label) ->
+                        railItems.forEach { item ->
                             NavigationRailItem(
-                                selected = currentScreen == screen,
-                                onClick = { viewModel.navigateTo(screen) },
-                                icon = { Icon(icon, contentDescription = label) },
-                                label = { Text(label, fontSize = 11.sp) },
+                                selected = currentScreen == item.screen,
+                                onClick = { viewModel.navigateTo(item.screen) },
+                                icon = { Icon(item.icon, contentDescription = item.label) },
+                                label = { Text(item.label, fontSize = 11.sp) },
                                 alwaysShowLabel = true,
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = SignalAmber,
-                                    selectedTextColor = SignalAmber,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                    selectedIconColor = item.color,
+                                    selectedTextColor = item.color,
+                                    indicatorColor = item.color.copy(alpha = 0.16f)
                                 ),
-                                modifier = Modifier.testTag("rail_item_${screen.name}")
+                                modifier = Modifier.testTag("rail_item_${item.screen.name}")
                             )
                         }
                     }

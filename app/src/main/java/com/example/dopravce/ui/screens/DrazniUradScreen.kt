@@ -96,7 +96,7 @@ fun DrazniUradScreen(
                             text = "KOLO 0 • DRÁŽNÍ ÚŘAD ČR",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = SignalAmber,
+                                color = ModuleOfficeColor,
                                 letterSpacing = 1.1.sp
                             )
                         )

@@ -60,7 +60,7 @@ fun RoutesScreen(
                         text = "ŽELEZNIČNÍ SÍŤ",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = SignalAmber,
+                            color = ModuleRoutesColor,
                             letterSpacing = 1.1.sp
                         )
                     )
@@ -73,7 +73,7 @@ fun RoutesScreen(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
-                    color = Color(0xFF047857),
+                    color = ModuleRoutesColor,
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(
@@ -93,7 +93,7 @@ fun RoutesScreen(
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = SignalAmber
+                contentColor = ModuleRoutesColor
             ) {
                 Tab(
                     selected = selectedTab == 0,
@@ -296,7 +296,7 @@ fun RoutesScreen(
                                         onClick = { routeToManage = route },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40)
+                                        colors = ButtonDefaults.buttonColors(containerColor = ModuleRoutesColor)
                                     ) {
                                         Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))

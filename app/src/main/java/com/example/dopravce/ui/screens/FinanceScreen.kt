@@ -52,7 +52,7 @@ fun FinanceScreen(
                     text = "FINANCE & ZDROJE",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        color = SignalAmber,
+                        color = ModuleFinanceColor,
                         letterSpacing = 1.1.sp
                     )
                 )
@@ -112,7 +112,7 @@ fun FinanceScreen(
                         onClick = { onBuyDiesel(3000) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40)
+                        colors = ButtonDefaults.buttonColors(containerColor = ModuleFinanceColor)
                     ) {
                         Text("+3 000 l", fontSize = 11.sp)
                     }
@@ -129,7 +129,7 @@ fun FinanceScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(24.dp))
+                        Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(24.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text("Trakční elektřina", fontWeight = FontWeight.Bold)
@@ -161,7 +161,7 @@ fun FinanceScreen(
                         onClick = { onBuyElectricity(30.0) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40)
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
                     ) {
                         Text("+30 MWh", fontSize = 11.sp)
                     }
@@ -273,7 +273,7 @@ fun FinanceScreen(
                                     onClick = { onActivateService(serviceType, true) },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40)
+                                    colors = ButtonDefaults.buttonColors(containerColor = ModuleFinanceColor)
                                 ) {
                                     Text("Trvale (${numberFormat.format(serviceType.permanentCost)} Kč)", fontSize = 10.sp)
                                 }
@@ -381,7 +381,7 @@ private fun LoanOfferCard(
             Button(
                 onClick = onTake,
                 shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40),
+                colors = ButtonDefaults.buttonColors(containerColor = ModuleFinanceColor),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Čerpat", fontSize = 11.sp)

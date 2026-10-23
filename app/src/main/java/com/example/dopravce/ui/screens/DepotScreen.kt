@@ -66,7 +66,7 @@ fun DepotScreen(
                         text = "VOZOVÉ DEPO A SESTAVOVÁNÍ",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = SignalAmber,
+                            color = ModuleDepotColor,
                             letterSpacing = 1.1.sp
                         )
                     )
@@ -77,7 +77,7 @@ fun DepotScreen(
                 }
 
                 Surface(
-                    color = RailwayBlue40,
+                    color = ModuleDepotColor,
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(
@@ -96,7 +96,7 @@ fun DepotScreen(
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = SignalAmber
+                contentColor = ModuleDepotColor
             ) {
                 Tab(
                     selected = selectedTab == 0,
@@ -112,7 +112,7 @@ fun DepotScreen(
                 )
             }
 
-        Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
         if (selectedTab == 0) {
             // Find all vehicles that are already attached to some lead unit
@@ -403,15 +403,8 @@ fun DepotScreen(
                                     Spacer(modifier = Modifier.height(6.dp))
 
                                     // ETCS Status / Retrofit
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
                                                 imageVector = if (unit.hasEtcs) Icons.Default.Shield else Icons.Default.GppBad,
                                                 contentDescription = null,
@@ -419,31 +412,30 @@ fun DepotScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Column {
-                                                Text(
-                                                    text = if (unit.hasEtcs) "Zabezpečovač ETCS L2: Aktivní ✓" else "Zabezpečovač ETCS: Chybí",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (unit.hasEtcs) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (unit.hasEtcs) SignalGreen else MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = if (unit.hasEtcs) "Vozidlo smí jezdit na tratích pod výhradním provozem ETCS" else "Nutný pro koridory Ex a páteřní linky S1, S2, S7, S9",
-                                                    fontSize = 10.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                            Text(
+                                                text = if (unit.hasEtcs) "Zabezpečovač ETCS L2: Aktivní ✓" else "Zabezpečovač ETCS: Chybí",
+                                                fontSize = 11.sp,
+                                                fontWeight = if (unit.hasEtcs) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (unit.hasEtcs) SignalGreen else MaterialTheme.colorScheme.onSurface
+                                            )
                                         }
-
+                                        Text(
+                                            text = if (unit.hasEtcs) "Vozidlo smí jezdit na tratích pod výhradním provozem ETCS" else "Nutný pro koridory Ex a páteřní linky S1, S2, S7, S9",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(start = 22.dp)
+                                        )
                                         if (!unit.hasEtcs && spec.canRetrofitEtcs) {
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.height(4.dp))
                                             FilledTonalButton(
                                                 onClick = { onRetrofitEtcs(unit) },
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                shape = RoundedCornerShape(8.dp)
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.padding(start = 22.dp)
                                             ) {
                                                 Icon(Icons.Default.BuildCircle, contentDescription = null, modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Dovybavit (350 tis.)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Text("Dovybavit ETCS (350 000 Kč)", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -451,47 +443,39 @@ fun DepotScreen(
                                     Spacer(modifier = Modifier.height(6.dp))
 
                                     // Wi-Fi Status / Installation
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
                                                 imageVector = if (unit.hasWifi) Icons.Default.Wifi else Icons.Default.WifiOff,
                                                 contentDescription = null,
-                                                tint = if (unit.hasWifi) RailwayBlue40 else SteelGray60,
+                                                tint = if (unit.hasWifi) ModuleDepotColor else SteelGray60,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Column {
-                                                Text(
-                                                    text = if (unit.hasWifi) "Palubní Wi-Fi: Aktivní ✓" else "Palubní Wi-Fi: Chybí",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (unit.hasWifi) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (unit.hasWifi) RailwayBlue40 else MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = if (unit.hasWifi) "+5 % ke spokojenosti a tržbám z jízdného" else "Zvyšuje tržby ze spojů",
-                                                    fontSize = 10.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                            Text(
+                                                text = if (unit.hasWifi) "Palubní Wi-Fi: Aktivní ✓" else "Palubní Wi-Fi: Chybí",
+                                                fontSize = 11.sp,
+                                                fontWeight = if (unit.hasWifi) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (unit.hasWifi) ModuleDepotColor else MaterialTheme.colorScheme.onSurface
+                                            )
                                         }
-
+                                        Text(
+                                            text = if (unit.hasWifi) "+5 % ke spokojenosti a tržbám z jízdného" else "Zvyšuje tržby ze spojů",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(start = 22.dp)
+                                        )
                                         if (!unit.hasWifi) {
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.height(4.dp))
                                             FilledTonalButton(
                                                 onClick = { onRetrofitWifi(unit) },
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                shape = RoundedCornerShape(8.dp)
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.padding(start = 22.dp)
                                             ) {
                                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Instalovat (60 tis.)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Text("Instalovat Wi-Fi (60 000 Kč)", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -500,7 +484,7 @@ fun DepotScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Action buttons
+                            // Action buttons: Repair & Resale
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -511,11 +495,12 @@ fun DepotScreen(
                                         onClick = { onRepairTrain(unit) },
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40)
+                                        colors = ButtonDefaults.buttonColors(containerColor = ModuleDepotColor),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
                                     ) {
-                                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Servis (${numberFormat.format(repairCost)} Kč)", fontSize = 11.sp)
+                                        Text("Oprava (${numberFormat.format(repairCost)} Kč)", fontSize = 11.sp, maxLines = 1)
                                     }
                                 }
 
@@ -524,11 +509,12 @@ fun DepotScreen(
                                     onClick = { trainToSell = unit },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalRed)
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalRed),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(Icons.Default.Sell, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Sell, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Prodat (${numberFormat.format(resale)} Kč)", fontSize = 11.sp)
+                                    Text("Prodat (${numberFormat.format(resale)} Kč)", fontSize = 11.sp, maxLines = 1)
                                 }
                             }
                         }
