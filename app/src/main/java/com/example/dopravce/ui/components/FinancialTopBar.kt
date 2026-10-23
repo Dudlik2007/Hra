@@ -1,7 +1,6 @@
 package com.example.dopravce.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -140,67 +139,38 @@ fun FinancialTopBar(
                     }
                 }
 
-                // Zůstatek jako jednoduchý, snadno čitelný údaj
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    modifier = Modifier.padding(end = 1.dp)
+                // Pokladna je zvýrazněná, ale nezabírá zbytečně mnoho místa.
+                Surface(
+                    color = if (state.money >= 0) SignalGreen.copy(alpha = 0.10f)
+                    else SignalRed.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(
-                        text = "POKLADNA",
-                        fontSize = 9.sp,
-                        letterSpacing = 0.7.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "${numberFormat.format(state.money)} Kč",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (state.money >= 0) SignalGreen else SignalRed,
-                        maxLines = 1
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = "POKLADNA",
+                            fontSize = 9.sp,
+                            letterSpacing = 0.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${numberFormat.format(state.money)} Kč",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (state.money >= 0) SignalGreen else SignalRed,
+                            maxLines = 1
+                        )
+                    }
                 }
 
-                IconButton(
-                    onClick = onManualSave,
-                    modifier = Modifier.size(34.dp).testTag("manual_save_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Save,
-                        contentDescription = "Uložit hru ($savedTimeStr)",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onOpenLeaderboard,
-                    modifier = Modifier.size(34.dp).testTag("top_bar_leaderboard_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EmojiEvents,
-                        contentDescription = "Žebříček",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onOpenTutorial,
-                    modifier = Modifier.size(34.dp).testTag("top_bar_tutorial_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                        contentDescription = "Nápověda a tutoriál",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
+                // Méně ikon v hlavičce = přehlednější horní lišta.
                 Box {
                     IconButton(
                         onClick = { showOverflowMenu = true },
-                        modifier = Modifier.size(34.dp).testTag("top_bar_more_button")
+                        modifier = Modifier.size(40.dp).testTag("top_bar_more_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
@@ -214,25 +184,34 @@ fun FinancialTopBar(
                         onDismissRequest = { showOverflowMenu = false }
                     ) {
                         DropdownMenuItem(
+                            text = { Text("Uložit hru · $savedTimeStr") },
+                            onClick = { showOverflowMenu = false; onManualSave() },
+                            leadingIcon = { Icon(Icons.Default.Save, contentDescription = null) },
+                            modifier = Modifier.testTag("manual_save_button")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Žebříček") },
+                            onClick = { showOverflowMenu = false; onOpenLeaderboard() },
+                            leadingIcon = { Icon(Icons.Default.EmojiEvents, contentDescription = null) },
+                            modifier = Modifier.testTag("top_bar_leaderboard_button")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Nápověda a tutoriál") },
+                            onClick = { showOverflowMenu = false; onOpenTutorial() },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null) },
+                            modifier = Modifier.testTag("top_bar_tutorial_button")
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
                             text = { Text("Drážní úřad") },
-                            onClick = {
-                                showOverflowMenu = false
-                                onOpenOffice()
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Default.AccountBalance, contentDescription = null, tint = ModuleOfficeColor)
-                            },
+                            onClick = { showOverflowMenu = false; onOpenOffice() },
+                            leadingIcon = { Icon(Icons.Default.AccountBalance, contentDescription = null, tint = ModuleOfficeColor) },
                             modifier = Modifier.testTag("menu_item_office")
                         )
                         DropdownMenuItem(
                             text = { Text("Zásady soukromí") },
-                            onClick = {
-                                showOverflowMenu = false
-                                onOpenPrivacyPolicy()
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Default.Security, contentDescription = null)
-                            },
+                            onClick = { showOverflowMenu = false; onOpenPrivacyPolicy() },
+                            leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
                             modifier = Modifier.testTag("menu_item_privacy")
                         )
                     }
@@ -249,8 +228,8 @@ fun FinancialTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ResourcePill(
@@ -266,13 +245,6 @@ fun FinancialTopBar(
                     label = "Proud",
                     value = String.format(Locale.US, "%.1f MWh", state.electricityMWh),
                     isWarning = state.electricityMWh < 1.0
-                )
-                ResourcePill(
-                    icon = Icons.Default.Coffee,
-                    iconTint = Color(0xFFD97706),
-                    label = "Káva",
-                    value = "${state.coffeeBags} ks",
-                    isWarning = state.coffeeBags == 0
                 )
                 ResourcePill(
                     icon = Icons.Default.DirectionsTransit,
@@ -304,12 +276,12 @@ private fun ResourcePill(
     val foreground = if (isWarning) SignalRed else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(
                 if (isWarning) SignalRed.copy(alpha = 0.08f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
             )
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
