@@ -77,7 +77,7 @@ fun PrivacyPolicyDialog(
                                 )
                             )
                             Text(
-                                text = "Dopravce v6.0 • Google Play certifikace",
+                                text = "Dopravce • Google Play certifikace",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -144,7 +144,7 @@ fun PrivacyPolicyDialog(
                     PrivacySection(
                         icon = Icons.Default.Storage,
                         title = "3. Lokální ukládání herního postupu",
-                        text = "Herní stav (název dopravce, vlaky, finance, personál a tratě) je uložen výhradně v interní zabezpečené databázi Room/SQLite na vašem telefonu. Žádná herní data se nepřenášejí na externí servery vývojáře."
+                        text = "Herní stav (název dopravce, vlaky, finance, personál a tratě) je bezpečně uložen v chráněném interním úložišti (SharedPreferences) výhradně na vašem zařízení. Žádná herní data se nepřenášejí na externí servery vývojáře."
                     )
 
                     PrivacySection(

@@ -90,6 +90,73 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `repository returns null safely on completely invalid or corrupted JSON`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+
+    prefs.edit().putString("saved_state", "{ broken json: syntax error, unclosed [").apply()
+    val loadedState = repository.loadGameState()
+    org.junit.Assert.assertNull(loadedState)
+  }
+
+  @Test
+  fun `repository safely loads legacy partial save with missing fields and unknown enums`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+
+    // Legacy save with missing newly introduced fields, partial data, and non-existent enums
+    val legacyJson = """
+      {
+        "currentRound": 5,
+        "companyName": "Starý Dopravce a.s.",
+        "money": 850000,
+        "conductors": [
+          {
+            "id": "c_legacy",
+            "name": "Neznámá Role",
+            "role": "NON_EXISTENT_FUTURE_ROLE"
+          }
+        ],
+        "activeServices": [
+          {
+            "typeName": "MYSTERY_SERVICE",
+            "isPermanent": false,
+            "roundsRemaining": 2
+          }
+        ],
+        "lastRoundSummary": {
+          "roundNumber": 4,
+          "ticketRevenue": 150000,
+          "summaryNarrative": "Staré hlášení"
+        }
+      }
+    """.trimIndent()
+
+    prefs.edit().putString("saved_state", legacyJson).apply()
+    val loadedState = repository.loadGameState()
+
+    assertNotNull(loadedState)
+    assertEquals(5, loadedState?.currentRound)
+    assertEquals("Starý Dopravce a.s.", loadedState?.companyName)
+    assertEquals(850000L, loadedState?.money)
+    // Conductor safely fell back to PRUVODCI instead of crashing
+    assertEquals(1, loadedState?.conductors?.size)
+    assertEquals(ConductorRole.PRUVODCI, loadedState?.conductors?.first()?.role)
+    // Unknown service was safely skipped instead of crashing
+    assertEquals(0, loadedState?.activeServices?.size)
+    // Summary was safely parsed despite missing financial fields
+    assertNotNull(loadedState?.lastRoundSummary)
+    assertEquals(4, loadedState?.lastRoundSummary?.roundNumber)
+    assertEquals(150000L, loadedState?.lastRoundSummary?.ticketRevenue)
+    assertEquals(0L, loadedState?.lastRoundSummary?.fuelCost)
+    // New fields safely defaulted
+    assertTrue(loadedState?.unlockedAchievementIds?.isEmpty() == true)
+    assertEquals(38.5, loadedState?.fuelPrices?.dieselPerLiter ?: 0.0, 0.01)
+  }
+
+  @Test
   fun `crew rules correctly evaluate staffing requirements`() {
     // Single motor car: no train crew needed
     val soloCarStatus = CrewRules.evaluateCrew(

@@ -215,12 +215,13 @@ class GameRepository(context: Context) {
                             carIds.add(carsArr.getString(j))
                         }
                     }
-                    val spec = TrainCatalog.getById(o.getString("specId"))
+                    val specId = o.optString("specId")
+                    val spec = TrainCatalog.getById(specId)
                     trains.add(
                         OwnedTrainUnit(
-                            id = o.getString("id"),
-                            specId = o.getString("specId"),
-                            customName = o.getString("customName"),
+                            id = o.optString("id", java.util.UUID.randomUUID().toString()),
+                            specId = specId,
+                            customName = o.optString("customName", spec.modelName),
                             conditionPercent = o.optInt("conditionPercent", 100),
                             assignedRouteId = o.optString("assignedRouteId").takeIf { it.isNotEmpty() },
                             totalKilometers = o.optLong("totalKilometers", 0L),
@@ -258,7 +259,7 @@ class GameRepository(context: Context) {
 
                     contracts.add(
                         ActiveContract(
-                            routeId = o.getString("routeId"),
+                            routeId = o.optString("routeId", RouteCatalog.ROUTE_STARTER.id),
                             assignedTrainUnitIds = unitIds,
                             contractRoundsLeft = o.optInt("contractRoundsLeft", 5),
                             contractedSubsidyPerVlKm = o.optDouble("contractedSubsidyPerVlKm", 85.0),
@@ -277,9 +278,9 @@ class GameRepository(context: Context) {
                     val o = drvArr.getJSONObject(i)
                     drivers.add(
                         TrainDriver(
-                            id = o.getString("id"),
-                            name = o.getString("name"),
-                            licenseNumber = o.getString("licenseNumber"),
+                            id = o.optString("id", java.util.UUID.randomUUID().toString()),
+                            name = o.optString("name", "Strojvedoucí"),
+                            licenseNumber = o.optString("licenseNumber", "CZ-000000"),
                             salaryPerRound = o.optLong("salaryPerRound", 38_000L),
                             assignedTrainUnitId = o.optString("assignedTrainUnitId").takeIf { it.isNotEmpty() },
                             experienceRounds = o.optInt("experienceRounds", 1)
@@ -293,11 +294,11 @@ class GameRepository(context: Context) {
             if (condArr != null) {
                 for (i in 0 until condArr.length()) {
                     val o = condArr.getJSONObject(i)
-                    val role = try { ConductorRole.valueOf(o.getString("role")) } catch (e: Exception) { ConductorRole.PRUVODCI }
+                    val role = try { ConductorRole.valueOf(o.optString("role")) } catch (e: Exception) { ConductorRole.PRUVODCI }
                     conductors.add(
                         TrainConductor(
-                            id = o.getString("id"),
-                            name = o.getString("name"),
+                            id = o.optString("id", java.util.UUID.randomUUID().toString()),
+                            name = o.optString("name", "Průvodčí"),
                             role = role,
                             salaryPerRound = o.optLong("salaryPerRound", 28_000L),
                             assignedRouteId = o.optString("assignedRouteId").takeIf { it.isNotEmpty() }
@@ -311,7 +312,7 @@ class GameRepository(context: Context) {
             if (sArr != null) {
                 for (i in 0 until sArr.length()) {
                     val o = sArr.getJSONObject(i)
-                    val tName = o.getString("typeName")
+                    val tName = o.optString("typeName")
                     val type = try {
                         ComplementaryServiceType.valueOf(tName)
                     } catch (e: Exception) {
@@ -336,11 +337,11 @@ class GameRepository(context: Context) {
                     val o = lArr.getJSONObject(i)
                     loans.add(
                         BankLoan(
-                            id = o.getString("id"),
-                            principal = o.getLong("principal"),
-                            roundRepayment = o.getLong("roundRepayment"),
-                            roundsRemaining = o.getInt("roundsRemaining"),
-                            name = o.getString("name")
+                            id = o.optString("id", java.util.UUID.randomUUID().toString()),
+                            principal = o.optLong("principal", 0L),
+                            roundRepayment = o.optLong("roundRepayment", 0L),
+                            roundsRemaining = o.optInt("roundsRemaining", 0),
+                            name = o.optString("name", "Bankovní úvěr")
                         )
                     )
                 }
@@ -353,9 +354,9 @@ class GameRepository(context: Context) {
                     val o = uMArr.getJSONObject(i)
                     usedListings.add(
                         UsedTrainListing(
-                            id = o.getString("id"),
-                            specId = o.getString("specId"),
-                            customName = o.getString("customName"),
+                            id = o.optString("id", java.util.UUID.randomUUID().toString()),
+                            specId = o.optString("specId", TrainCatalog.SPEC_810.id),
+                            customName = o.optString("customName", "Bazarové vozidlo"),
                             conditionPercent = o.optInt("conditionPercent", 65),
                             purchasePrice = o.optLong("purchasePrice", 200_000L),
                             mileageKm = o.optLong("mileageKm", 400_000L),
@@ -371,20 +372,20 @@ class GameRepository(context: Context) {
             val sumObj = json.optJSONObject("lastRoundSummary")
             if (sumObj != null) {
                 summary = RoundSummary(
-                    roundNumber = sumObj.getInt("roundNumber"),
-                    ticketRevenue = sumObj.getLong("ticketRevenue"),
-                    subsidyRevenue = sumObj.getLong("subsidyRevenue"),
-                    fuelCost = sumObj.getLong("fuelCost"),
-                    szTrackCost = sumObj.getLong("szTrackCost"),
-                    maintenanceCost = sumObj.getLong("maintenanceCost"),
+                    roundNumber = sumObj.optInt("roundNumber", 0),
+                    ticketRevenue = sumObj.optLong("ticketRevenue", 0L),
+                    subsidyRevenue = sumObj.optLong("subsidyRevenue", 0L),
+                    fuelCost = sumObj.optLong("fuelCost", 0L),
+                    szTrackCost = sumObj.optLong("szTrackCost", 0L),
+                    maintenanceCost = sumObj.optLong("maintenanceCost", 0L),
                     personnelCost = sumObj.optLong("personnelCost", 0L),
-                    loanRepayments = sumObj.getLong("loanRepayments"),
-                    penalties = sumObj.getLong("penalties"),
-                    qualityBonuses = sumObj.getLong("qualityBonuses"),
-                    netProfit = sumObj.getLong("netProfit"),
-                    passengersCarried = sumObj.getInt("passengersCarried"),
-                    punctualityPercent = sumObj.getInt("punctualityPercent"),
-                    summaryNarrative = sumObj.getString("summaryNarrative"),
+                    loanRepayments = sumObj.optLong("loanRepayments", 0L),
+                    penalties = sumObj.optLong("penalties", 0L),
+                    qualityBonuses = sumObj.optLong("qualityBonuses", 0L),
+                    netProfit = sumObj.optLong("netProfit", 0L),
+                    passengersCarried = sumObj.optInt("passengersCarried", 0),
+                    punctualityPercent = sumObj.optInt("punctualityPercent", 100),
+                    summaryNarrative = sumObj.optString("summaryNarrative", ""),
                     dieselConsumedLiters = sumObj.optDouble("dieselConsumedLiters", 0.0),
                     electricityConsumedMWh = sumObj.optDouble("electricityConsumedMWh", 0.0),
                     groundedRoutesCount = sumObj.optInt("groundedRoutesCount", 0),
