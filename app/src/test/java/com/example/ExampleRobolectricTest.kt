@@ -34,6 +34,12 @@ class ExampleRobolectricTest {
       money = 1_250_000L,
       hasSafetyCertificate = true,
       hasTransportLicense = true,
+      unlockedAchievementIds = setOf("ach_buy_810", "ach_pass_1k"),
+      hasBought810 = true,
+      hasBoughtElectricTrain = true,
+      fuelPrices = FuelPrices(dieselPerLiter = 41.25, electricityPerMWh = 4550.0, szTrackFeePerVlKm = 24.5),
+      currentActiveEvent = EventCatalog.EVENT_810_BREAKDOWN,
+      lastEventOutcome = "Záložní souprava dorazila.",
       activeContracts = listOf(
         ActiveContract(
           routeId = "route_162",
@@ -69,6 +75,15 @@ class ExampleRobolectricTest {
     assertEquals(1_250_000L, loadedState?.money)
     assertEquals(true, loadedState?.hasSafetyCertificate)
     assertEquals(true, loadedState?.hasTransportLicense)
+    assertEquals(setOf("ach_buy_810", "ach_pass_1k"), loadedState?.unlockedAchievementIds)
+    assertEquals(true, loadedState?.hasBought810)
+    assertEquals(true, loadedState?.hasBoughtElectricTrain)
+    assertEquals(41.25, loadedState?.fuelPrices?.dieselPerLiter ?: 0.0, 0.001)
+    assertEquals(4550.0, loadedState?.fuelPrices?.electricityPerMWh ?: 0.0, 0.001)
+    assertEquals(24.5, loadedState?.fuelPrices?.szTrackFeePerVlKm ?: 0.0, 0.001)
+    assertEquals(EventCatalog.EVENT_810_BREAKDOWN.id, loadedState?.currentActiveEvent?.id)
+    assertEquals(EventCatalog.EVENT_810_BREAKDOWN.options.size, loadedState?.currentActiveEvent?.options?.size)
+    assertEquals("Záložní souprava dorazila.", loadedState?.lastEventOutcome)
     assertEquals(2, loadedState?.activeContracts?.firstOrNull()?.assignedTrainUnitIds?.size)
     assertEquals("Karel Procházka", loadedState?.drivers?.firstOrNull()?.name)
     assertEquals(ConductorRole.VLAKVEDOUCI, loadedState?.conductors?.firstOrNull()?.role)

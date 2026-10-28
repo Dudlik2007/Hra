@@ -32,6 +32,37 @@ class GameRepository(context: Context) {
         json.put("gameModeRounds", state.gameModeRounds)
         json.put("totalPassengersAllTime", state.totalPassengersAllTime)
         json.put("hasSeenTutorial", state.hasSeenTutorial)
+        json.put("unlockedAchievementIds", JSONArray(state.unlockedAchievementIds.toList()))
+        json.put("hasBought810", state.hasBought810)
+        json.put("hasBoughtElectricTrain", state.hasBoughtElectricTrain)
+        json.put("lastEventOutcome", state.lastEventOutcome ?: JSONObject.NULL)
+        json.put("fuelPrices", JSONObject().apply {
+            put("dieselPerLiter", state.fuelPrices.dieselPerLiter)
+            put("electricityPerMWh", state.fuelPrices.electricityPerMWh)
+            put("szTrackFeePerVlKm", state.fuelPrices.szTrackFeePerVlKm)
+        })
+        state.currentActiveEvent?.let { event ->
+            json.put("currentActiveEvent", JSONObject().apply {
+                put("id", event.id)
+                put("title", event.title)
+                put("situation", event.situation)
+                put("location", event.location)
+                put("affectedRouteId", event.affectedRouteId ?: JSONObject.NULL)
+                put("severity", event.severity.name)
+                put("options", JSONArray().apply {
+                    event.options.forEach { option ->
+                        put(JSONObject().apply {
+                            put("optionTitle", option.optionTitle)
+                            put("description", option.description)
+                            put("moneyChange", option.moneyChange)
+                            put("reputationChange", option.reputationChange)
+                            put("satisfactionChange", option.satisfactionChange)
+                            put("resultStoryText", option.resultStoryText)
+                        })
+                    }
+                })
+            })
+        } ?: json.put("currentActiveEvent", JSONObject.NULL)
         json.put("lastSavedTimestamp", System.currentTimeMillis())
 
         // Owned trains
@@ -361,6 +392,48 @@ class GameRepository(context: Context) {
                 )
             }
 
+            val unlockedAchievementIds = mutableSetOf<String>()
+            json.optJSONArray("unlockedAchievementIds")?.let { arr ->
+                for (i in 0 until arr.length()) unlockedAchievementIds.add(arr.getString(i))
+            }
+
+            val fuelPricesJson = json.optJSONObject("fuelPrices")
+            val fuelPrices = FuelPrices(
+                dieselPerLiter = fuelPricesJson?.optDouble("dieselPerLiter", 38.5) ?: 38.5,
+                electricityPerMWh = fuelPricesJson?.optDouble("electricityPerMWh", 4200.0) ?: 4200.0,
+                szTrackFeePerVlKm = fuelPricesJson?.optDouble("szTrackFeePerVlKm", 22.0) ?: 22.0
+            )
+
+            val activeEventJson = json.optJSONObject("currentActiveEvent")
+            val activeEvent = if (activeEventJson != null) {
+                val options = mutableListOf<EventOption>()
+                activeEventJson.optJSONArray("options")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val option = arr.getJSONObject(i)
+                        options.add(EventOption(
+                            optionTitle = option.optString("optionTitle"),
+                            description = option.optString("description"),
+                            moneyChange = option.optLong("moneyChange", 0L),
+                            reputationChange = option.optInt("reputationChange", 0),
+                            satisfactionChange = option.optInt("satisfactionChange", 0),
+                            resultStoryText = option.optString("resultStoryText")
+                        ))
+                    }
+                }
+                val severity = try {
+                    EventSeverity.valueOf(activeEventJson.optString("severity", EventSeverity.WARNING.name))
+                } catch (_: IllegalArgumentException) { EventSeverity.WARNING }
+                GameEvent(
+                    id = activeEventJson.optString("id"),
+                    title = activeEventJson.optString("title"),
+                    situation = activeEventJson.optString("situation"),
+                    location = activeEventJson.optString("location"),
+                    affectedRouteId = activeEventJson.optString("affectedRouteId").takeIf { it.isNotEmpty() && it != "null" },
+                    severity = severity,
+                    options = options
+                )
+            } else null
+
             GameState(
                 currentRound = json.optInt("currentRound", 0),
                 companyName = json.optString("companyName", "RegioBohemia s.r.o."),
@@ -390,6 +463,12 @@ class GameRepository(context: Context) {
                 gameModeRounds = json.optInt("gameModeRounds", 25),
                 totalPassengersAllTime = json.optLong("totalPassengersAllTime", 0L),
                 hasSeenTutorial = json.optBoolean("hasSeenTutorial", false),
+                unlockedAchievementIds = unlockedAchievementIds,
+                hasBought810 = json.optBoolean("hasBought810", false),
+                hasBoughtElectricTrain = json.optBoolean("hasBoughtElectricTrain", false),
+                currentActiveEvent = activeEvent,
+                lastEventOutcome = json.optString("lastEventOutcome").takeIf { it.isNotEmpty() && it != "null" },
+                fuelPrices = fuelPrices,
                 lastSavedTimestamp = json.optLong("lastSavedTimestamp", System.currentTimeMillis())
             )
         } catch (e: Exception) {
