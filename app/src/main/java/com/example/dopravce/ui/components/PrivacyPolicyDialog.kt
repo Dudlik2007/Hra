@@ -77,7 +77,7 @@ fun PrivacyPolicyDialog(
                                 )
                             )
                             Text(
-                                text = "Dopravce v3.0 • Google Play certifikace",
+                                text = "Dopravce v6.0 • Google Play certifikace",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -121,7 +121,7 @@ fun PrivacyPolicyDialog(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Aplikace neshromažďuje, neodesílá ani nesdílí žádné vaše osobní údaje. Hra běží 100% offline na vašem zařízení.",
+                                text = "Aplikace neshromažďuje ani neprodává žádné osobní údaje. Hra běží primárně lokálně s volitelnou synchronizací úspěchů přes Google Play Games.",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -132,42 +132,48 @@ fun PrivacyPolicyDialog(
                     PrivacySection(
                         icon = Icons.Default.PersonOff,
                         title = "1. Žádné osobní identifikační údaje",
-                        text = "Aplikace nevyžaduje žádnou registraci, přihlášení ani uživatelský účet. Neshromažďujeme vaše jméno, e-mail, telefonní číslo, datum narození ani žádné jiné identifikační údaje."
+                        text = "Aplikace nevyžaduje žádnou registraci u vývojáře. Neshromažďujeme vaše jméno, e-mail, telefonní číslo, datum narození ani žádné jiné soukromé identifikační údaje."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.LocationOff,
                         title = "2. Žádný přístup k poloze ani senzorům",
-                        text = "Aplikace nepřistupuje ke GPS poloze, fotoaparátu, mikrofonu, kontaktům ani k médiím v zařízení. Všechny železniční trasy v České republice obsažené ve hře jsou součástí fiktivního herního katalogu."
+                        text = "Aplikace nepřistupuje ke GPS poloze, fotoaparátu, mikrofonu, kontaktům ani k médiím v zařízení. Všechny železniční tratě v ČR jsou součástí fiktivního herního katalogu."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.Storage,
                         title = "3. Lokální ukládání herního postupu",
-                        text = "Herní stav (název dopravce, zakoupené vlaky, finance, najatý personál a provozované linky) je uložen výhradně v interní zabezpečené databázi Room/SQLite na vašem telefonu. Žádná herní data se nepřenášejí na externí servery."
+                        text = "Herní stav (název dopravce, vlaky, finance, personál a tratě) je uložen výhradně v interní zabezpečené databázi Room/SQLite na vašem telefonu. Žádná herní data se nepřenášejí na externí servery vývojáře."
+                    )
+
+                    PrivacySection(
+                        icon = Icons.Default.EmojiEvents,
+                        title = "4. Volitelné Google Play Games Services",
+                        text = "Aplikace obsahuje volitelnou integraci Google Play Games pro synchronizaci herních úspěchů (achievementů). Autentizace a správa herního profilu probíhá přímo přes systémové rozhraní Google. Vývojář nemá přístup k vašemu Google účtu ani heslům. Pokud Play Games nepoužíváte, systém úspěchů funguje plně offline."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.Block,
-                        title = "4. Hra bez reklam a sledování",
-                        text = "Aplikace neobsahuje žádné reklamní SDK třetích stran, reklamní bannery ani analytické nástroje sledující chování uživatelů napříč zařízeními."
+                        title = "5. Hra bez reklam a sledování",
+                        text = "Aplikace neobsahuje žádné reklamní SDK třetích stran, reklamní bannery ani analytické nástroje sledující chování uživatelů napříč aplikacemi."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.FamilyRestroom,
-                        title = "5. Ochrana soukromí dětí (COPPA & GDPR)",
+                        title = "6. Ochrana soukromí dětí (COPPA & GDPR)",
                         text = "Hra je bezpečná a vhodná pro uživatele všech věkových kategorií včetně dětí. Vědomě neshromažďujeme žádné údaje dětí mladších 13 (respektive 16) let."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.DeleteOutline,
-                        title = "6. Správa a okamžitý výmaz dat",
-                        text = "Uživatel má nad daty absolutní kontrolu. Veškerá herní data můžete kdykoliv trvale smazat zahájením nové hry v aplikaci, smazáním dat v systémovém nastavení Androidu nebo odinstalováním aplikace."
+                        title = "7. Správa a okamžitý výmaz dat",
+                        text = "Uživatel má nad daty absolutní kontrolu. Veškerá lokální data můžete kdykoliv trvale smazat zahájením nové hry v aplikaci, smazáním dat v systémovém nastavení Androidu nebo odinstalováním aplikace."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.MailOutline,
-                        title = "7. Kontakt pro dotazy k ochraně soukromí",
+                        title = "8. Kontakt pro dotazy k ochraně soukromí",
                         text = "V případě jakýchkoli dotazů nás můžete kontaktovat na e-mailu: privacy@dopravce-app.cz nebo prostřednictvím vývojářského profilu v Google Play."
                     )
                 }

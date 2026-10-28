@@ -65,6 +65,18 @@ data class OwnedTrainUnit(
     }
 }
 
+data class UsedTrainListing(
+    val id: String,
+    val specId: String,
+    val customName: String,
+    val conditionPercent: Int, // 50..75%
+    val purchasePrice: Long,
+    val mileageKm: Long,
+    val hasEtcs: Boolean = false,
+    val hasWifi: Boolean = false,
+    val sellerNote: String = ""
+)
+
 object TrainCatalog {
     // --- UNITS & MOTOR CARS ---
     val SPEC_810 = TrainSpecification(
@@ -296,4 +308,47 @@ object TrainCatalog {
 
     fun getById(id: String): TrainSpecification =
         allSpecs.find { it.id == id } ?: SPEC_810
+
+    fun generateUsedMarketListings(seed: Int): List<UsedTrainListing> {
+        val random = java.util.Random((seed * 7919 + 42).toLong())
+        return listOf(
+            UsedTrainListing(
+                id = "used_${seed}_1",
+                specId = SPEC_810.id,
+                customName = "810 ${random.nextInt(100, 700)}-${random.nextInt(1, 9)} (Bazar)",
+                conditionPercent = random.nextInt(54, 72),
+                purchasePrice = (SPEC_810.purchaseCost * (random.nextInt(48, 62) / 100.0)).toLong(),
+                mileageKm = random.nextInt(320_000, 780_000).toLong(),
+                sellerNote = "Pojízdný motorový vůz z lokálky, spolehlivý motor LIAZ ML634, interiér původní."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_2",
+                specId = SPEC_810.id,
+                customName = "810 ${random.nextInt(100, 700)}-${random.nextInt(1, 9)} (Depo výprodej)",
+                conditionPercent = random.nextInt(62, 78),
+                purchasePrice = (SPEC_810.purchaseCost * (random.nextInt(56, 70) / 100.0)).toLong(),
+                mileageKm = random.nextInt(250_000, 550_000).toLong(),
+                sellerNote = "Po lehké dílenské údržbě, zachovalé čalounění, vhodné k okamžitému nasazení."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_3",
+                specId = SPEC_BTAX.id,
+                customName = "010 / Btax (Přívěs)",
+                conditionPercent = random.nextInt(50, 72),
+                purchasePrice = (SPEC_BTAX.purchaseCost * 0.52).toLong(),
+                mileageKm = random.nextInt(380_000, 850_000).toLong(),
+                sellerNote = "Přípojný vůz pro posílení kapacity motoráku 810 na frekventovaných spojích."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_4",
+                specId = SPEC_814.id,
+                customName = "814/914 Regionova (Vyřazená z kraje)",
+                conditionPercent = random.nextInt(58, 74),
+                purchasePrice = (SPEC_814.purchaseCost * 0.55).toLong(),
+                mileageKm = random.nextInt(500_000, 950_000).toLong(),
+                hasWifi = random.nextBoolean(),
+                sellerNote = "Dvouvozová jednotka s nízkopodlažním oddílem a vakuovým WC, nutno seřídit kompresor."
+            )
+        )
+    }
 }

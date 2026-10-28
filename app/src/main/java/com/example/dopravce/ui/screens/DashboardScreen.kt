@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.dopravce.model.AchievementCatalog
 import com.example.dopravce.model.GameState
 import com.example.dopravce.model.RouteCatalog
 import com.example.dopravce.model.TrainCatalog
@@ -53,31 +54,28 @@ fun DashboardScreen(
     val requiredDrivers = totalAssignedUnits.coerceAtLeast(1)
     val isCrewOk = if (totalAssignedUnits == 0) true else state.drivers.size >= requiredDrivers
 
-    var requiredDieselLiters = 0.0
-    var requiredElectricMWh = 0.0
-    state.activeContracts.forEach { contract ->
-        val route = RouteCatalog.getById(contract.routeId)
-        val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
-        assignedTrains.forEach { train ->
-            val spec = TrainCatalog.getById(train.specId)
-            var trainFuelPer100 = spec.fuelPer100Km
-            train.attachedCarIds.forEach { carId ->
-                val car = state.ownedTrains.find { it.id == carId }
-                if (car != null) {
-                    val carSpec = TrainCatalog.getById(car.specId)
-                    trainFuelPer100 += carSpec.fuelPer100Km
-                }
-            }
-            val needed = (route.roundVlKm / 100.0) * trainFuelPer100
-            if (spec.traction == TractionType.DIESEL) {
-                requiredDieselLiters += needed
-            } else {
-                requiredElectricMWh += (needed / 1000.0)
-            }
+    val fuelReq = state.calculateFuelRequirement()
+    val isFuelOk = fuelReq.isSufficient
+    val requiredDieselLiters = fuelReq.requiredDieselLiters
+    val requiredElectricMWh = fuelReq.requiredElectricityMWh
+    val isAllReady = isLicenseOk && isFleetAssignedOk && isCrewOk && isFuelOk
+
+    val fuelDetail = when {
+        isFuelOk -> if (requiredDieselLiters > 0 || requiredElectricMWh > 0) {
+            "Dostatek (${numberFormat.format(state.dieselLiters.toInt())} l / ${String.format(Locale.US, "%.1f", state.electricityMWh)} MWh)"
+        } else {
+            "Dostatečné zásoby"
+        }
+        fuelReq.missingDieselLiters > 0 && fuelReq.missingElectricityMWh > 0 -> {
+            "Chybí nafta i proud"
+        }
+        fuelReq.missingDieselLiters > 0 -> {
+            "Chybí ${numberFormat.format(fuelReq.missingDieselLiters.toInt())} l"
+        }
+        else -> {
+            "Chybí ${String.format(Locale.US, "%.1f", fuelReq.missingElectricityMWh)} MWh"
         }
     }
-    val isFuelOk = state.dieselLiters >= requiredDieselLiters && state.electricityMWh >= requiredElectricMWh
-    val isAllReady = isLicenseOk && isFleetAssignedOk && isCrewOk && isFuelOk
 
     // Card expansion states (collapsible so data is not all dumped in one place)
     var isSemaforExpanded by remember { mutableStateOf(!isAllReady) }
@@ -111,7 +109,8 @@ fun DashboardScreen(
                     CockpitHeaderCard(
                         state = state,
                         numberFormat = numberFormat,
-                        isNarrowPhone = false
+                        isNarrowPhone = false,
+                        onNavigateAchievements = { onNavigate(AppScreen.ACHIEVEMENTS) }
                     )
 
                     MainRunRoundButton(
@@ -133,6 +132,7 @@ fun DashboardScreen(
                         isFleetAssignedOk = isFleetAssignedOk,
                         isCrewOk = isCrewOk,
                         isFuelOk = isFuelOk,
+                        fuelDetail = fuelDetail,
                         hasActiveRoutes = hasActiveRoutes,
                         activeContractsCount = state.activeContracts.size,
                         assignedContractsCount = state.activeContracts.count { it.assignedTrainUnitIds.isNotEmpty() },
@@ -194,7 +194,8 @@ fun DashboardScreen(
                 CockpitHeaderCard(
                     state = state,
                     numberFormat = numberFormat,
-                    isNarrowPhone = isNarrowPhone
+                    isNarrowPhone = isNarrowPhone,
+                    onNavigateAchievements = { onNavigate(AppScreen.ACHIEVEMENTS) }
                 )
 
                 // 2. Main CTA Button
@@ -219,6 +220,7 @@ fun DashboardScreen(
                     isFleetAssignedOk = isFleetAssignedOk,
                     isCrewOk = isCrewOk,
                     isFuelOk = isFuelOk,
+                    fuelDetail = fuelDetail,
                     hasActiveRoutes = hasActiveRoutes,
                     activeContractsCount = state.activeContracts.size,
                     assignedContractsCount = state.activeContracts.count { it.assignedTrainUnitIds.isNotEmpty() },
@@ -272,8 +274,12 @@ fun DashboardScreen(
 private fun CockpitHeaderCard(
     state: GameState,
     numberFormat: NumberFormat,
-    isNarrowPhone: Boolean
+    isNarrowPhone: Boolean,
+    onNavigateAchievements: () -> Unit = {}
 ) {
+    val unlockedCount = state.unlockedAchievementIds.size
+    val totalAchievements = AchievementCatalog.allAchievements.size
+
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -371,8 +377,38 @@ private fun CockpitHeaderCard(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                // Tier 3: Přepraveno cestujících & Úspěchy
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1.1f)) {
+                        MetricChip(
+                            label = "Přepraveno celkem",
+                            value = "${numberFormat.format(state.totalPassengersAllTime)} osob",
+                            icon = Icons.Default.Groups,
+                            iconTint = ModuleRoutesColor,
+                            isNarrow = false
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onNavigateAchievements() }
+                    ) {
+                        MetricChip(
+                            label = "Úspěchy & trofeje",
+                            value = "$unlockedCount / $totalAchievements",
+                            icon = Icons.Default.EmojiEvents,
+                            iconTint = ModuleLeaderboardColor,
+                            isNarrow = false
+                        )
+                    }
+                }
             } else {
-                // 3 Key metrics in horizontal row for wider screens
+                // 4 Key metrics for wider screens
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -401,6 +437,29 @@ private fun CockpitHeaderCard(
                             value = "${state.ownedTrains.size} souprav",
                             icon = Icons.Default.DirectionsTransit,
                             iconTint = ModuleDepotColor,
+                            isNarrow = false
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1.1f)) {
+                        MetricChip(
+                            label = "Přepraveno",
+                            value = "${numberFormat.format(state.totalPassengersAllTime)} osob",
+                            icon = Icons.Default.Groups,
+                            iconTint = ModuleRoutesColor,
+                            isNarrow = false
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onNavigateAchievements() }
+                    ) {
+                        MetricChip(
+                            label = "Úspěchy",
+                            value = "$unlockedCount / $totalAchievements",
+                            icon = Icons.Default.EmojiEvents,
+                            iconTint = ModuleLeaderboardColor,
                             isNarrow = false
                         )
                     }
@@ -539,6 +598,7 @@ private fun ExpandableSemaforCard(
     isFleetAssignedOk: Boolean,
     isCrewOk: Boolean,
     isFuelOk: Boolean,
+    fuelDetail: String = if (isFuelOk) "Dostatečné zásoby" else "Nutno doplnit naftu/proud",
     hasActiveRoutes: Boolean,
     activeContractsCount: Int,
     assignedContractsCount: Int,
@@ -668,7 +728,7 @@ private fun ExpandableSemaforCard(
                             SemaforPill(
                                 label = "Palivo a elektřina",
                                 isOk = isFuelOk,
-                                detail = if (isFuelOk) "Dostatečné zásoby" else "Nutno doplnit naftu/proud",
+                                detail = fuelDetail,
                                 icon = Icons.Default.LocalGasStation,
                                 moduleColor = ModuleFinanceColor,
                                 onClick = { onNavigate(AppScreen.FINANCE) }
@@ -716,7 +776,7 @@ private fun ExpandableSemaforCard(
                             SemaforPill(
                                 label = "Palivo & Energie",
                                 isOk = isFuelOk,
-                                detail = if (isFuelOk) "Dostatek zásob" else "Dokupte palivo",
+                                detail = fuelDetail,
                                 icon = Icons.Default.LocalGasStation,
                                 moduleColor = ModuleFinanceColor,
                                 modifier = Modifier.weight(1f),
@@ -1043,25 +1103,59 @@ private fun ExpandableEnergyCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val isDieselSufficient = state.dieselLiters + 0.05 >= requiredDiesel
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                             shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isDieselSufficient) SignalGreen.copy(alpha = 0.3f) else SignalRed.copy(alpha = 0.5f)
+                            ),
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
-                                Text("Motorová nafta", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Motorová nafta", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = if (isDieselSufficient) "Dostatek" else "Chybí!",
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDieselSufficient) SignalGreen else SignalRed
+                                    )
+                                }
                                 Text("${numberFormat.format(state.dieselLiters.toInt())} l", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ModuleFinanceColor)
                                 Text("Spotřeba v kole: ~${numberFormat.format(requiredDiesel.toInt())} l", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
+                        val isElecSufficient = state.electricityMWh + 0.005 >= requiredElectricity
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                             shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isElecSufficient) SignalGreen.copy(alpha = 0.3f) else SignalRed.copy(alpha = 0.5f)
+                            ),
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
-                                Text("Trakční elektřina", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Trakční proud", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = if (isElecSufficient) "Dostatek" else "Chybí!",
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isElecSufficient) SignalGreen else SignalRed
+                                    )
+                                }
                                 Text(String.format(Locale.US, "%.1f MWh", state.electricityMWh), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ModuleDepotColor)
                                 Text("Spotřeba v kole: ~${String.format(Locale.US, "%.1f", requiredElectricity)} MWh", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -1173,6 +1267,20 @@ private fun ModulesNavigationSection(
                 onClick = { onNavigate(AppScreen.LEADERBOARD) }
             )
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Row 4: Úspěchy a trofeje
+        ModuleNavCard(
+            title = "Úspěchy a trofeje",
+            subtitle = "${state.unlockedAchievementIds.size} z ${AchievementCatalog.allAchievements.size} splněno • Hry Play",
+            icon = Icons.Default.WorkspacePremium,
+            brandColor = ModuleLeaderboardColor,
+            testTag = "nav_card_achievements",
+            modifier = Modifier.fillMaxWidth(),
+            isNarrow = isNarrowPhone,
+            onClick = { onNavigate(AppScreen.ACHIEVEMENTS) }
+        )
     }
 }
 

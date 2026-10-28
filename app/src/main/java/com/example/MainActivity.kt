@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.example.dopravce.games.PlayGamesManager.initialize(applicationContext)
+        com.example.dopravce.games.PlayGamesManager.checkAuthentication(this)
         setContent {
             DopravceTheme {
                 MainAppContent(viewModel = viewModel)
@@ -216,7 +218,8 @@ fun MainAppContent(viewModel: GameViewModel) {
                         onOpenPrivacyPolicy = { showPrivacyDialog = true },
                         onOpenLeaderboard = { viewModel.navigateTo(AppScreen.LEADERBOARD) },
                         onOpenTutorial = { showTutorialDialog = true },
-                        onOpenOffice = { viewModel.navigateTo(AppScreen.STORY_OFFICE) }
+                        onOpenOffice = { viewModel.navigateTo(AppScreen.STORY_OFFICE) },
+                        onOpenAchievements = { viewModel.navigateTo(AppScreen.ACHIEVEMENTS) }
                     )
                 }
             },
@@ -361,12 +364,15 @@ fun MainAppContent(viewModel: GameViewModel) {
                             DepotScreen(
                                 state = state,
                                 onBuyTrain = { viewModel.buyTrain(it) },
+                                onBuyUsedTrain = { viewModel.buyUsedTrain(it) },
+                                onRefreshMarket = { viewModel.refreshUsedMarket() },
                                 onSellTrain = { viewModel.sellTrain(it) },
                                 onRepairTrain = { viewModel.repairTrain(it) },
                                 onAttachCar = { leadId, carId -> viewModel.attachCarToTrain(leadId, carId) },
                                 onDetachCar = { leadId, carId -> viewModel.detachCarFromTrain(leadId, carId) },
                                 onRetrofitEtcs = { viewModel.retrofitTrainEtcs(it) },
-                                onRetrofitWifi = { viewModel.retrofitTrainWifi(it) }
+                                onRetrofitWifi = { viewModel.retrofitTrainWifi(it) },
+                                onRenameTrain = { unit, newName -> viewModel.renameTrain(unit.id, newName) }
                             )
                         }
 
@@ -396,7 +402,8 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 onBuyCoffee = { viewModel.buyCoffeeBags(it) },
                                 onActivateService = { service, perm -> viewModel.activateService(service, perm) },
                                 onTakeLoan = { principal, repayment, rounds, name -> viewModel.takeBankLoan(principal, repayment, rounds, name) },
-                                onRepayLoan = { viewModel.repayLoanEarly(it) }
+                                onRepayLoan = { viewModel.repayLoanEarly(it) },
+                                onRefuelMissing = { viewModel.quickRefuelMissingFuel() }
                             )
                         }
 
@@ -408,6 +415,13 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 hallOfFameRecords = hallOfFame,
                                 onBack = { viewModel.navigateTo(AppScreen.DASHBOARD) },
                                 onFinishEndlessMode = { viewModel.finishEndlessModeManually() }
+                            )
+                        }
+
+                        AppScreen.ACHIEVEMENTS -> {
+                            AchievementsScreen(
+                                state = state,
+                                onBack = { viewModel.navigateTo(AppScreen.DASHBOARD) }
                             )
                         }
 

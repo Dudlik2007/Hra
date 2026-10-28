@@ -201,19 +201,23 @@ fun RoutesScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
 
                                         Surface(
-                                            color = if (assignedTrains.isNotEmpty() && crewStatus.isCrewComplete) SignalGreen.copy(alpha = 0.15f)
-                                            else if (assignedTrains.isEmpty()) SignalRed.copy(alpha = 0.15f)
-                                            else SignalAmber.copy(alpha = 0.15f),
+                                            color = when {
+                                                assignedTrains.isEmpty() -> SignalRed.copy(alpha = 0.15f)
+                                                crewStatus.driversAssigned < crewStatus.driversNeeded -> SignalRed.copy(alpha = 0.15f)
+                                                !crewStatus.isCrewComplete -> SignalAmber.copy(alpha = 0.15f)
+                                                else -> SignalGreen.copy(alpha = 0.15f)
+                                            },
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
                                                 text = when {
                                                     assignedTrains.isEmpty() -> "Nevypraveno!"
-                                                    !crewStatus.isCrewComplete -> "Chybí četa!"
+                                                    crewStatus.driversAssigned < crewStatus.driversNeeded -> "⛔ Chybí strojvedoucí! Vlak nevyjede"
+                                                    !crewStatus.isCrewComplete -> "⚠️ Chybí průvodčí"
                                                     else -> "OK (${assignedTrains.size} sp., $totalCars v.)"
                                                 },
                                                 color = when {
-                                                    assignedTrains.isEmpty() -> SignalRed
+                                                    assignedTrains.isEmpty() || crewStatus.driversAssigned < crewStatus.driversNeeded -> SignalRed
                                                     !crewStatus.isCrewComplete -> SignalAmber
                                                     else -> SignalGreen
                                                 },
@@ -233,6 +237,28 @@ fun RoutesScreen(
                                         text = "${route.fromStation} ↔ ${route.toStation} • ${route.distanceKm} km",
                                         style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     )
+
+                                    if (assignedTrains.isNotEmpty() && crewStatus.driversAssigned < crewStatus.driversNeeded) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Card(
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = CardDefaults.cardColors(containerColor = SignalRed.copy(alpha = 0.12f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Default.Warning, contentDescription = null, tint = SignalRed, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Bez strojvedoucího vlak nesmí vyjet! Při spuštění kola neodveze žádné cestující a kraj udělí smluvní pokutu za neodjeté spoje.",
+                                                    fontSize = 10.5.sp,
+                                                    color = SignalRed,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
 
                                     Spacer(modifier = Modifier.height(8.dp))
 

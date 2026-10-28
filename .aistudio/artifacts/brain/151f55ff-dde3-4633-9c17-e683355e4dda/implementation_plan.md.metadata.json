@@ -1,6 +1,6 @@
 {
-  "summary":  "Plán konfigurace pro vyřešení upozornění Google Play Console:\n1. Aktivace optimalizace kódu R8/ProGuard (isMinifyEnabled = true) v release sestavení s automatickým generováním a zahrnutím deobfuskačního souboru mapping.txt do App Bundle.\n2. Nastavení balení ladicích symbolů nativních knihoven (ndk.debugSymbolLevel = \"SYMBOL_TABLE\") v release buildu.\n3. Doplnění bezpečnostních pravidel v proguard-rules.pro pro zachování entit Room databáze, modelů herního stavu a Moshi serializace, aby R8 nezpůsobil pád aplikace za běhu.",
-  "updatedAt":  "2026-10-23T09:58:50.177441690Z",
+  "summary":  "Plán implementace pro přejmenování vlaků v Depu a kompletní vizuální redesign obrazovky Vyhodnocení kola (SummaryScreen) podle poskytnutého grafického návrhu (hero karta s vlakem, ziskový/ztrátový odznak, 3-sloupcové provozní ukazatele, strukturované boxy pro Příjmy a Výdaje a zvýrazněný výsledek hospodaření).",
+  "updatedAt":  "2026-10-28T14:39:27.254482032Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

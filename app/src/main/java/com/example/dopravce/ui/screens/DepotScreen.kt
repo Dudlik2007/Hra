@@ -30,17 +30,22 @@ import java.util.Locale
 fun DepotScreen(
     state: GameState,
     onBuyTrain: (TrainSpecification) -> Unit,
+    onBuyUsedTrain: (UsedTrainListing) -> Unit = {},
+    onRefreshMarket: () -> Unit = {},
     onSellTrain: (OwnedTrainUnit) -> Unit,
     onRepairTrain: (OwnedTrainUnit) -> Unit,
     onAttachCar: (leadUnitId: String, carUnitId: String) -> Unit = { _, _ -> },
     onDetachCar: (leadUnitId: String, carUnitId: String) -> Unit = { _, _ -> },
     onRetrofitEtcs: (OwnedTrainUnit) -> Unit = {},
-    onRetrofitWifi: (OwnedTrainUnit) -> Unit = {}
+    onRetrofitWifi: (OwnedTrainUnit) -> Unit = {},
+    onRenameTrain: (OwnedTrainUnit, String) -> Unit = { _, _ -> }
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     var selectedTab by remember { mutableStateOf(0) }
     var catalogFilter by remember { mutableStateOf<VehicleKind?>(null) }
     var trainToSell by remember { mutableStateOf<OwnedTrainUnit?>(null) }
+    var trainToRename by remember { mutableStateOf<OwnedTrainUnit?>(null) }
+    var renameInputText by remember { mutableStateOf("") }
     var leadUnitToAttachCar by remember { mutableStateOf<OwnedTrainUnit?>(null) }
 
     Box(
@@ -101,14 +106,20 @@ fun DepotScreen(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Moje soupravy (${state.ownedTrains.size})") },
+                    text = { Text("Moje soupravy (${state.ownedTrains.size})", fontSize = 11.5.sp) },
                     modifier = Modifier.testTag("tab_my_trains")
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Nákup vozidel (${TrainCatalog.allSpecs.size})") },
+                    text = { Text("Nová vozidla (${TrainCatalog.allSpecs.size})", fontSize = 11.5.sp) },
                     modifier = Modifier.testTag("tab_catalog_trains")
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = { Text("Bazar ojetin (${state.usedMarketListings.size})", fontSize = 11.5.sp) },
+                    modifier = Modifier.testTag("tab_used_trains")
                 )
             }
 
@@ -178,10 +189,32 @@ fun DepotScreen(
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = unit.customName,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(bottom = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = unit.customName,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        IconButton(
+                                            onClick = {
+                                                trainToRename = unit
+                                                renameInputText = unit.customName
+                                            },
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .testTag("rename_button_${unit.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Přejmenovat ${unit.customName}",
+                                                tint = ModuleDepotColor,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = "${spec.modelName} • „${spec.nickname}“",
                                         style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -548,7 +581,29 @@ fun DepotScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = car.customName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(bottom = 2.dp)
+                                    ) {
+                                        Text(text = car.customName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        IconButton(
+                                            onClick = {
+                                                trainToRename = car
+                                                renameInputText = car.customName
+                                            },
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .testTag("rename_button_${car.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Přejmenovat ${car.customName}",
+                                                tint = ModuleDepotColor,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = "${carSpec.modelName} • ${carSpec.seats} míst • Stav: ${car.conditionPercent} %",
                                         fontSize = 11.sp,
@@ -571,7 +626,7 @@ fun DepotScreen(
                     }
                 }
             }
-        } else {
+        } else if (selectedTab == 1) {
             // Catalog List
             Column(modifier = Modifier.fillMaxSize()) {
                 // Filter chips (horizontally scrollable on narrow screens)
@@ -743,6 +798,251 @@ fun DepotScreen(
                     }
                 }
             }
+        } else {
+            // Tab 2: Bazar ojetých vozidel
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Info banner
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = SignalAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Bazar ojetých vozidel a výprodeje dep",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "Ojetá vozidla jsou levnější, ale mají opotřebení. Pokud stav klesne pod 60 %, hrozí na trati technická porucha. Po nákupu je doporučeno provést dílenskou opravu!",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                if (state.usedMarketListings.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                Icons.Default.Storefront,
+                                contentDescription = null,
+                                modifier = Modifier.size(48.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                "Aktuálně nejsou v bazaru žádné nabídky.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = onRefreshMarket,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Obnovit nabídky")
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(state.usedMarketListings, key = { it.id }) { listing ->
+                            val spec = TrainCatalog.getById(listing.specId)
+                            val canAfford = state.money >= listing.purchasePrice
+                            val discountPercent = (((spec.purchaseCost - listing.purchasePrice).toDouble() / spec.purchaseCost) * 100).toInt()
+
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = listing.customName,
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Surface(
+                                                    color = SignalGreen.copy(alpha = 0.15f),
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "-$discountPercent %",
+                                                        color = SignalGreen,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 11.sp,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "${spec.modelName} • ${spec.kind.displayName} • ${spec.traction.displayName}",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+
+                                        // Condition badge
+                                        val conditionColor = when {
+                                            listing.conditionPercent >= 70 -> SignalGreen
+                                            listing.conditionPercent >= 60 -> SignalAmber
+                                            else -> SignalRed
+                                        }
+                                        Surface(
+                                            color = conditionColor.copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (listing.conditionPercent < 60) Icons.Default.Warning else Icons.Default.Build,
+                                                    contentDescription = null,
+                                                    tint = conditionColor,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = "Stav: ${listing.conditionPercent} %",
+                                                    color = conditionColor,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Vehicle preview banner
+                                    VehicleImage(
+                                        spec = spec,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(90.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Seller note
+                                    if (listing.sellerNote.isNotEmpty()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "\"${listing.sellerNote}\"",
+                                                fontSize = 11.sp,
+                                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(8.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+
+                                    // Metrics row
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            MetricBadge("Kapacita", "${spec.seats} míst")
+                                        }
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            MetricBadge("Najeto", "${numberFormat.format(listing.mileageKm)} km")
+                                        }
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            MetricBadge("Nízkopodlažnost", if (spec.isLowFloor) "Ano ✓" else "Ne")
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    // Price & Buy button
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = "Cena v bazaru (nový: ${numberFormat.format(spec.purchaseCost)} Kč):",
+                                                fontSize = 10.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = "${numberFormat.format(listing.purchasePrice)} Kč",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (canAfford) SignalGreen else SignalRed
+                                                )
+                                            )
+                                        }
+
+                                        Button(
+                                            onClick = { onBuyUsedTrain(listing) },
+                                            enabled = canAfford,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = SignalAmber),
+                                            modifier = Modifier.testTag("buy_used_${listing.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ShoppingCart,
+                                                contentDescription = null,
+                                                tint = Color.Black,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Koupit ojetinu", color = Color.Black, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -837,6 +1137,64 @@ fun DepotScreen(
             },
             dismissButton = {
                 TextButton(onClick = { trainToSell = null }) {
+                    Text("Zrušit")
+                }
+            }
+        )
+    }
+
+    // Modal dialog for renaming train / vehicle
+    trainToRename?.let { unit ->
+        AlertDialog(
+            onDismissRequest = { trainToRename = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Edit, contentDescription = null, tint = ModuleDepotColor, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Přejmenovat vozidlo", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Zadejte nové označení nebo jméno soupravy:",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = renameInputText,
+                        onValueChange = { renameInputText = it },
+                        singleLine = true,
+                        label = { Text("Název vozidla") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("rename_train_input"),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = renameInputText.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onRenameTrain(unit, trimmed)
+                        }
+                        trainToRename = null
+                    },
+                    enabled = renameInputText.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = ModuleDepotColor),
+                    modifier = Modifier.testTag("rename_train_confirm_button")
+                ) {
+                    Text("Uložit", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { trainToRename = null },
+                    modifier = Modifier.testTag("rename_train_cancel_button")
+                ) {
                     Text("Zrušit")
                 }
             }

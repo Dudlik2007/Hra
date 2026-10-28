@@ -32,7 +32,7 @@ object DrazniUradScript {
             id = "entry",
             speaker = "Ing. Jaroslav Votruba",
             speakerTitle = "Vrchní rada Drážního úřadu, odbor licencí a bezpečnosti",
-            dialogueText = "Dobrý den. Vítejte na Drážním úřadě v Praze na Wilsonově ulici. Vidím ve spisu, že zakládáte nového nezávislého železničního dopravce. Máte základní kapitál 1 000 000 Kč a dva motoráky řady 810 v depu v Rakovníku. To je pěkný začátek! Ale na koleje vás bez řádných dokumentů pustit nemohu. Co potřebujeme vyřídit nejdříve?",
+            dialogueText = "Dobrý den. Vítejte na Drážním úřadě v Praze na Wilsonově ulici. Vidím ve spisu, že zakládáte nového nezávislého železničního dopravce. Začínáte s čistým štítem a základním kapitálem 1 500 000 Kč na účtu. Žádné darované vlaky ani přidělené linky od státu nečekejte – vše si na trhu musíte zařídit a vybudovat sami! Ale nejdříve musíme vyřídit zákonná oprávnění. Co potřebujeme vyřídit jako první?",
             options = listOf(
                 StoryDialogOption(
                     text = "Dobrý den, pane rado! Chci podat žádost a vyplnit formulář Jednotného osvědčení o bezpečnosti (JOB).",
@@ -119,11 +119,11 @@ object DrazniUradScript {
             id = "license_success_with_coffee",
             speaker = "Ing. Jaroslav Votruba",
             speakerTitle = "Vrchní rada Drážního úřadu",
-            dialogueText = "Vy jste hotový poklad! Ta výběrová káva voní až na chodbu. Zde je vaše oficiální Licence k provozování drážní dopravy v ČR, vyřízená okamžitě bez čekání! A protože máte osvědčení JOB i licenci kompletní, Drážní úřad a Středočeský kraj vám přidělují první pilotní linku osobní dopravy: Trať 162 Rakovník – Kralovice u Rakovníka!",
+            dialogueText = "Vy jste hotový poklad! Ta výběrová káva voní až na chodbu. Zde je vaše oficiální Licence k provozování drážní dopravy v ČR, vyřízená okamžitě bez čekání! Máte osvědčení JOB i licenci kompletní. Nyní zamiřte do Depa nebo Bazaru pořídit první vozidla, najměte personál a získejte v krajských tendrech svou první linku!",
             options = listOf(
                 StoryDialogOption(
-                    text = "Děkuji mockrát, pane rado! Jdeme hned připravit naše motoráky 810 na trať!",
-                    nextNodeId = "starter_route_assigned",
+                    text = "Děkuji mockrát, pane rado! Jdeme zahájit budování naší železniční firmy!",
+                    nextNodeId = "completed",
                     completesRound0 = true
                 )
             )
@@ -133,25 +133,12 @@ object DrazniUradScript {
             id = "license_success_plain",
             speaker = "Ing. Jaroslav Votruba",
             speakerTitle = "Vrchní rada Drážního úřadu",
-            dialogueText = "Tak, po 20 sekundách v kartotéce jsem našel pečetidlo a vše je podepsáno. Poplatek 20 000 Kč byl připsán do státního rozpočtu. Zde je vaše platná Licence k provozování drážní dopravy v ČR. Dle pravidel vám přidělujeme pilotní linku: Trať 162 Rakovník – Kralovice u Rakovníka.",
+            dialogueText = "Tak, po 20 sekundách v kartotéce jsem našel pečetidlo a vše je podepsáno. Poplatek 20 000 Kč byl připsán do státního rozpočtu. Zde je vaše platná Licence k provozování drážní dopravy v ČR. Nyní zamiřte do Depa či Bazaru, najměte personál a vyhrajte v soutěžích první trať!",
             options = listOf(
                 StoryDialogOption(
-                    text = "Děkuji, pane rado. Vyrážíme do provozu!",
-                    nextNodeId = "starter_route_assigned",
+                    text = "Děkuji, pane rado. Vyrážíme budovat dopravce od nuly!",
+                    nextNodeId = "completed",
                     completesRound0 = true
-                )
-            )
-        ),
-
-        "starter_route_assigned" to StoryDialogNode(
-            id = "starter_route_assigned",
-            speaker = "Dispečink společnosti",
-            speakerTitle = "Váš provozní dispečer",
-            dialogueText = "Všechna povolení máme v kapse! Osvědčení JOB i Licence jsou platné. V depu v Rakovníku máme 2 motorové vozy 810 a 2 licencované strojvedoucí. Trať 162 měří 27 km. K zakázce můžete přiřadit jeden motorák nebo klidně oba spojené do soupravy pro vyšší kapacitu. Vyrazme na první jízdu!",
-            options = listOf(
-                StoryDialogOption(
-                    text = "Vypravit vlak na Trať 162 a zahájit provoz v Kole 1!",
-                    nextNodeId = "completed"
                 )
             )
         )

@@ -14,55 +14,30 @@ data class RoundSummary(
     val netProfit: Long,
     val passengersCarried: Int,
     val punctualityPercent: Int,
-    val summaryNarrative: String
+    val summaryNarrative: String,
+    val dieselConsumedLiters: Double = 0.0,
+    val electricityConsumedMWh: Double = 0.0,
+    val groundedRoutesCount: Int = 0,
+    val breakdownsCount: Int = 0
 )
 
 data class GameState(
     val currentRound: Int = 0,
     val companyName: String = "RegioBohemia s.r.o.",
     val hasChosenInitialName: Boolean = false,
-    val money: Long = 1_000_000L,
-    val dieselLiters: Double = 1_500.0,
+    val money: Long = 1_500_000L,
+    val dieselLiters: Double = 0.0,
     val electricityMWh: Double = 0.0,
     val coffeeBags: Int = 5,
     val reputation: Int = 60, // 0..100
     val passengerSatisfaction: Int = 75, // 0..100
     val hasSafetyCertificate: Boolean = false, // JOB (Jednotné osvědčení o bezpečnosti)
     val hasTransportLicense: Boolean = false, // Licence k provozování drážní dopravy
-    val ownedTrains: List<OwnedTrainUnit> = listOf(
-        OwnedTrainUnit(
-            id = "unit_810_1",
-            specId = TrainCatalog.SPEC_810.id,
-            customName = "810 141-8 (Rakovník)",
-            conditionPercent = 85
-        ),
-        OwnedTrainUnit(
-            id = "unit_810_2",
-            specId = TrainCatalog.SPEC_810.id,
-            customName = "810 280-4 (Kralovice)",
-            conditionPercent = 90
-        )
-    ),
-    val activeContracts: List<ActiveContract> = emptyList(),
-    val drivers: List<TrainDriver> = listOf(
-        TrainDriver(
-            id = "driver_1",
-            name = "Karel Procházka",
-            licenseNumber = "CZ/DU-2018/01942",
-            salaryPerRound = 38_000L,
-            assignedTrainUnitId = "unit_810_1",
-            experienceRounds = 5
-        ),
-        TrainDriver(
-            id = "driver_2",
-            name = "Miroslav Novotný",
-            licenseNumber = "CZ/DU-2020/03108",
-            salaryPerRound = 38_000L,
-            assignedTrainUnitId = "unit_810_2",
-            experienceRounds = 3
-        )
-    ),
+    val ownedTrains: List<OwnedTrainUnit> = emptyList(), // Začátek s 0 vlaky na přání uživatele
+    val activeContracts: List<ActiveContract> = emptyList(), // Začátek s 0 linkami
+    val drivers: List<TrainDriver> = emptyList(), // Začátek s 0 strojvedoucími
     val conductors: List<TrainConductor> = emptyList(),
+    val usedMarketListings: List<UsedTrainListing> = emptyList(), // Bazar ojetých vozidel
     val activeServices: List<ActiveService> = emptyList(),
     val activeLoans: List<BankLoan> = emptyList(),
     val currentDialogNodeId: String = "entry",
@@ -78,6 +53,9 @@ data class GameState(
     val gameModeRounds: Int = 25,
     val totalPassengersAllTime: Long = 0L,
     val hasSeenTutorial: Boolean = false,
+    val unlockedAchievementIds: Set<String> = emptySet(),
+    val hasBought810: Boolean = false,
+    val hasBoughtElectricTrain: Boolean = false,
     val lastSavedTimestamp: Long = System.currentTimeMillis()
 ) {
     val totalFleetValue: Long
@@ -114,6 +92,67 @@ data class GameState(
             driversCount = if (assignedDrivers > 0) assignedDrivers else drivers.size.coerceAtMost(assignedUnits.size),
             vlakvedouciCount = if (assignedVlakvedouci > 0) assignedVlakvedouci else conductors.count { it.role == ConductorRole.VLAKVEDOUCI },
             pruvodciCount = if (assignedPruvodci > 0) assignedPruvodci else conductors.count { it.role == ConductorRole.PRUVODCI }
+        )
+    }
+
+    /**
+     * Jednotná centrální kalkulace potřeby paliva a trakční energie pro všechny naplánované spoje.
+     * Zajišťuje přesnou toleranci proti plovoucí řádové čárce (epsilon).
+     */
+    fun calculateFuelRequirement(): FuelRequirement {
+        var totalDieselNeeded = 0.0
+        var totalElecNeeded = 0.0
+
+        activeContracts.forEach { contract ->
+            val route = RouteCatalog.getById(contract.routeId)
+            val assignedUnits = ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+            val totalKm = route.roundVlKm
+
+            assignedUnits.forEach { unit ->
+                val spec = TrainCatalog.getById(unit.specId)
+                var trainFuelPer100 = spec.fuelPer100Km
+                unit.attachedCarIds.forEach { carId ->
+                    val car = ownedTrains.find { it.id == carId }
+                    if (car != null) {
+                        val carSpec = TrainCatalog.getById(car.specId)
+                        trainFuelPer100 += carSpec.fuelPer100Km
+                    }
+                }
+
+                if (spec.traction == TractionType.DIESEL) {
+                    totalDieselNeeded += (totalKm / 100.0) * trainFuelPer100
+                } else {
+                    totalElecNeeded += ((totalKm / 100.0) * trainFuelPer100) / 1000.0
+                }
+            }
+        }
+
+        val missingDieselRaw = (totalDieselNeeded - dieselLiters).coerceAtLeast(0.0)
+        val missingElecRaw = (totalElecNeeded - electricityMWh).coerceAtLeast(0.0)
+
+        // Robustní epsilon tolerance: rozdíl menší než 0.05 l nebo 0.005 MWh se považuje za dostatečný
+        val isDieselSufficient = missingDieselRaw <= 0.05
+        val isElecSufficient = missingElecRaw <= 0.005
+
+        val missingDiesel = if (isDieselSufficient) 0.0 else missingDieselRaw
+        val missingElec = if (isElecSufficient) 0.0 else missingElecRaw
+
+        val costDiesel = if (missingDiesel > 0.0) {
+            (kotlin.math.ceil(missingDiesel) * fuelPrices.dieselPerLiter).toLong().coerceAtLeast(1L)
+        } else 0L
+
+        val costElec = if (missingElec > 0.0) {
+            val roundedMWh = kotlin.math.ceil(missingElec * 100.0) / 100.0
+            (roundedMWh * fuelPrices.electricityPerMWh).toLong().coerceAtLeast(1L)
+        } else 0L
+
+        return FuelRequirement(
+            requiredDieselLiters = totalDieselNeeded,
+            requiredElectricityMWh = totalElecNeeded,
+            missingDieselLiters = missingDiesel,
+            missingElectricityMWh = missingElec,
+            costToRefuelMissing = costDiesel + costElec,
+            isSufficient = isDieselSufficient && isElecSufficient
         )
     }
 }

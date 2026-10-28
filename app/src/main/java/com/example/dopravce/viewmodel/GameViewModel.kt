@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.UUID
 import kotlin.random.Random
 
@@ -22,6 +23,7 @@ enum class AppScreen(val title: String) {
     ROUTES("Linky a soutěže"),
     FINANCE("Finance a služby"),
     LEADERBOARD("Žebříček dopravců"),
+    ACHIEVEMENTS("Úspěchy a trofeje"),
     SUMMARY("Vyhodnocení"),
     GAME_OVER("Konec hry")
 }
@@ -49,10 +51,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _hallOfFame.value = repository.getHallOfFameRecords()
         val saved = repository.loadGameState()
         if (saved != null) {
-            _gameState.value = saved
-            if (saved.isGameOver) {
+            val verified = checkAchievements(saved)
+            _gameState.value = verified
+            if (verified.isGameOver) {
                 _currentScreen.value = AppScreen.GAME_OVER
-            } else if (saved.currentRound == 0 && !saved.hasTransportLicense) {
+            } else if (verified.currentRound == 0 && !verified.hasTransportLicense) {
                 _currentScreen.value = AppScreen.STORY_OFFICE
             } else {
                 _currentScreen.value = AppScreen.DASHBOARD
@@ -60,6 +63,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             // First time launching - automatically guide into Kolo 0 Drážní úřad
             _currentScreen.value = AppScreen.STORY_OFFICE
+        }
+
+        if (_gameState.value.usedMarketListings.isEmpty()) {
+            _gameState.value = _gameState.value.copy(
+                usedMarketListings = TrainCatalog.generateUsedMarketListings(1)
+            )
         }
     }
 
@@ -179,6 +188,92 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _userMessage.value = "Hra byla úspěšně uložena."
     }
 
+    fun checkAchievements(state: GameState): GameState {
+        var updatedState = state
+        val currentlyUnlocked = updatedState.unlockedAchievementIds.toMutableSet()
+        val newlyUnlocked = mutableListOf<Achievement>()
+        var satisfactionBonusTotal = 0
+
+        fun unlock(ach: Achievement) {
+            if (!currentlyUnlocked.contains(ach.id)) {
+                currentlyUnlocked.add(ach.id)
+                newlyUnlocked.add(ach)
+                if (ach.rewardSatisfactionBonus > 0) {
+                    satisfactionBonusTotal += ach.rewardSatisfactionBonus
+                }
+            }
+        }
+
+        // 1. ACH_BUY_810: Jen aktivní nákup v depu (ne startovní soupravy)
+        if (updatedState.hasBought810) {
+            unlock(AchievementCatalog.ACH_BUY_810)
+        }
+
+        // 2. Cestující
+        if (updatedState.totalPassengersAllTime >= 1000L) {
+            unlock(AchievementCatalog.ACH_PASS_1K)
+        }
+        if (updatedState.totalPassengersAllTime >= 10000L) {
+            unlock(AchievementCatalog.ACH_PASS_10K)
+        }
+        if (updatedState.totalPassengersAllTime >= 100000L) {
+            unlock(AchievementCatalog.ACH_PASS_100K)
+        }
+
+        // 3. Finance & Zisk
+        if ((updatedState.lastRoundSummary?.netProfit ?: 0L) >= 100000L) {
+            unlock(AchievementCatalog.ACH_UNREACHABLE_PROFIT)
+        }
+        if (updatedState.totalCompanyWealth >= 2000000L) {
+            unlock(AchievementCatalog.ACH_MILLIONAIRES_CLUB)
+        }
+
+        // 4. Vozový park
+        if (updatedState.hasBoughtElectricTrain || updatedState.ownedTrains.any { TrainCatalog.getById(it.specId).traction == TractionType.ELECTRIC }) {
+            unlock(AchievementCatalog.ACH_ELECTRIC)
+        }
+
+        // 5. ETCS & Wi-Fi
+        if (updatedState.etcsUnitsCount > 0) {
+            unlock(AchievementCatalog.ACH_ETCS)
+        }
+        if (updatedState.wifiUnitsCount > 0) {
+            unlock(AchievementCatalog.ACH_WIFI)
+        }
+
+        // 6. Tendr & Posádka & Veterán
+        if (updatedState.activeContracts.isNotEmpty()) {
+            unlock(AchievementCatalog.ACH_ROUTE_TENDER)
+        }
+        val hasDriver = updatedState.drivers.isNotEmpty()
+        val hasConductor = updatedState.conductors.isNotEmpty()
+        if (hasDriver && hasConductor) {
+            unlock(AchievementCatalog.ACH_TRAIN_CREW)
+        }
+        if (updatedState.currentRound > 25 && !updatedState.isGameOver && updatedState.money >= 0) {
+            unlock(AchievementCatalog.ACH_VETERAN)
+        }
+
+        if (newlyUnlocked.isNotEmpty()) {
+            val newSatisfaction = (updatedState.passengerSatisfaction + satisfactionBonusTotal).coerceAtMost(100)
+            val titlesStr = newlyUnlocked.joinToString(", ") { it.title }
+            val msg = if (satisfactionBonusTotal > 0) {
+                "🏆 Odemčen úspěch: $titlesStr (+${satisfactionBonusTotal} % ke spokojenosti)!"
+            } else {
+                "🏆 Odemčen prestižní úspěch: $titlesStr!"
+            }
+            _userMessage.value = msg
+            updatedState = updatedState.copy(
+                unlockedAchievementIds = currentlyUnlocked,
+                passengerSatisfaction = newSatisfaction
+            )
+        } else if (currentlyUnlocked != updatedState.unlockedAchievementIds) {
+            updatedState = updatedState.copy(unlockedAchievementIds = currentlyUnlocked)
+        }
+
+        return updatedState
+    }
+
     // --- STORY & KOLO 0 ---
     fun advanceStory(option: StoryDialogOption) {
         val state = _gameState.value
@@ -218,59 +313,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         if (option.completesRound0) {
-            // Complete round 0: assign starter Route 162 with unit 1
-            val starterRoute = RouteCatalog.ROUTE_STARTER
-            val starterUnit = updatedState.ownedTrains.firstOrNull()
-
-            val contract = ActiveContract(
-                routeId = starterRoute.id,
-                assignedTrainUnitIds = if (starterUnit != null) listOf(starterUnit.id) else emptyList(),
-                contractRoundsLeft = 6,
-                contractedSubsidyPerVlKm = starterRoute.subsidyPerVlKm
-            )
-
-            val updatedTrains = updatedState.ownedTrains.map {
-                if (it.id == starterUnit?.id) it.copy(assignedRouteId = starterRoute.id) else it
-            }
-
-            // Simulate round 0 test trip with the starter route
-            val testKm = starterRoute.roundVlKm
-            val ticketIncome = (starterRoute.avgPassengerDemand * starterRoute.ticketPrice * starterRoute.totalRoundTrips).toLong()
-            val subsidyIncome = (testKm * starterRoute.subsidyPerVlKm).toLong()
-            val fuelLitersNeeded = (testKm / 100.0) * 36.0
-            val trackCost = (testKm * updatedState.fuelPrices.szTrackFeePerVlKm).toLong()
-            val maintCost = (testKm * 14.0).toLong()
-            val personnelCost = 38_000L
-            val roundNet = ticketIncome + subsidyIncome - trackCost - maintCost - personnelCost
-
-            val summary = RoundSummary(
-                roundNumber = 0,
-                ticketRevenue = ticketIncome,
-                subsidyRevenue = subsidyIncome,
-                fuelCost = (fuelLitersNeeded * updatedState.fuelPrices.dieselPerLiter).toLong(),
-                szTrackCost = trackCost,
-                maintenanceCost = maintCost,
-                personnelCost = personnelCost,
-                loanRepayments = 0L,
-                penalties = 0L,
-                qualityBonuses = 5000L,
-                netProfit = roundNet,
-                passengersCarried = starterRoute.avgPassengerDemand * starterRoute.totalRoundTrips,
-                punctualityPercent = 98,
-                summaryNarrative = "Kolo 0 úspěšně dokončeno! Získali jste osvědčení JOB i Licenci u Drážního úřadu. Váš motorák 810 úspěšně vyjel na Trať 162 Rakovník – Kralovice u Rakovníka!"
-            )
-
-            _gameState.value = updatedState.copy(
+            // Player completes round 0: clean start with 0 trains, 0 drivers, 0 routes!
+            val stateAfterRound0 = updatedState.copy(
                 currentRound = 1,
-                money = updatedState.money + roundNet,
-                dieselLiters = (updatedState.dieselLiters - fuelLitersNeeded).coerceAtLeast(0.0),
-                ownedTrains = updatedTrains,
-                activeContracts = listOf(contract),
-                lastRoundSummary = summary,
+                currentDialogNodeId = "completed",
                 lastSavedTimestamp = System.currentTimeMillis()
             )
-            _currentScreen.value = AppScreen.SUMMARY
-            _userMessage.value = "Gratulujeme! Získali jste licenci a zahájili provoz v Kole 1."
+            val checked = checkAchievements(stateAfterRound0)
+            _gameState.value = checked
+            _currentScreen.value = AppScreen.DASHBOARD
+            _userMessage.value = "Kolo 0 dokončeno! Získali jste licenci od Drážního úřadu. Nyní pořiďte první vlak v Depu/Bazaru, najměte strojvedoucího a vyhrajte trať v tendru!"
         } else {
             _gameState.value = updatedState.copy(lastSavedTimestamp = System.currentTimeMillis())
         }
@@ -295,12 +347,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             experienceRounds = 1
         )
 
-        _gameState.value = state.copy(
+        val updatedState = state.copy(
             money = state.money - fee,
             drivers = state.drivers + newDriver,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Drážní úřad schválil žádost a vydal licenci ${newDriver.licenseNumber} pro ${newDriver.name}!"
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Drážní úřad schválil žádost a vydal licenci ${newDriver.licenseNumber} pro ${newDriver.name}!"
+        }
         persist()
     }
 
@@ -323,11 +379,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             role = role,
             salaryPerRound = salary
         )
-        _gameState.value = state.copy(
+        val updatedState = state.copy(
             conductors = state.conductors + newConductor,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Přijat nový zaměstnanec: ${role.displayName} ${name}."
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Přijat nový zaměstnanec: ${role.displayName} ${name}."
+        }
         persist()
     }
 
@@ -357,12 +417,93 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             hasWifi = false
         )
 
-        _gameState.value = state.copy(
+        val bought810 = state.hasBought810 || (spec.id == TrainCatalog.SPEC_810.id)
+        val boughtElectric = state.hasBoughtElectricTrain || (spec.traction == TractionType.ELECTRIC)
+
+        val updatedState = state.copy(
             money = state.money - spec.purchaseCost,
             ownedTrains = state.ownedTrains + newUnit,
+            hasBought810 = bought810,
+            hasBoughtElectricTrain = boughtElectric,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Úspěšně pořízeno vozidlo ${spec.modelName} (${spec.nickname})!"
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Úspěšně pořízeno vozidlo ${spec.modelName} (${spec.nickname})!"
+        }
+        persist()
+    }
+
+    fun buyUsedTrain(listing: UsedTrainListing) {
+        val state = _gameState.value
+        if (state.money < listing.purchasePrice) {
+            _userMessage.value = "Nedostatek financí na koupi ojetého vozidla (${listing.purchasePrice} Kč)!"
+            return
+        }
+
+        val spec = TrainCatalog.getById(listing.specId)
+        val newUnit = OwnedTrainUnit(
+            id = "unit_" + UUID.randomUUID().toString().take(6),
+            specId = listing.specId,
+            customName = listing.customName,
+            conditionPercent = listing.conditionPercent,
+            totalKilometers = listing.mileageKm,
+            hasEtcs = listing.hasEtcs || spec.hasEtcsDefault,
+            hasWifi = listing.hasWifi
+        )
+
+        val bought810 = state.hasBought810 || (spec.id == TrainCatalog.SPEC_810.id)
+        val boughtElectric = state.hasBoughtElectricTrain || (spec.traction == TractionType.ELECTRIC)
+
+        val updatedState = state.copy(
+            money = state.money - listing.purchasePrice,
+            ownedTrains = state.ownedTrains + newUnit,
+            usedMarketListings = state.usedMarketListings.filter { it.id != listing.id },
+            hasBought810 = bought810,
+            hasBoughtElectricTrain = boughtElectric,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Koupeno ojeté vozidlo ${newUnit.customName} z bazaru (technický stav ${newUnit.conditionPercent} %)!"
+        }
+        persist()
+    }
+
+    fun repairTrainUnit(unit: OwnedTrainUnit) {
+        val state = _gameState.value
+        if (unit.conditionPercent >= 100) {
+            _userMessage.value = "Vozidlo ${unit.customName} je již ve 100% technickém stavu."
+            return
+        }
+        val repairCost = ((100 - unit.conditionPercent) * 3_500L)
+        if (state.money < repairCost) {
+            _userMessage.value = "Nedostatek financí na generální revizi (${repairCost} Kč)!"
+            return
+        }
+
+        val updatedTrains = state.ownedTrains.map { t ->
+            if (t.id == unit.id) t.copy(conditionPercent = 100) else t
+        }
+        _gameState.value = state.copy(
+            money = state.money - repairCost,
+            ownedTrains = updatedTrains,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Generální revize vozidla ${unit.customName} dokončena! Stav obnoven na 100 %."
+        persist()
+    }
+
+    fun refreshUsedMarket() {
+        val state = _gameState.value
+        val newSeed = state.currentRound + 1
+        _gameState.value = state.copy(
+            usedMarketListings = TrainCatalog.generateUsedMarketListings(newSeed),
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Nabídka bazaru byla aktualizována novými ojetými soupravami!"
         persist()
     }
 
@@ -388,12 +529,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (t.id == unit.id) t.copy(hasEtcs = true) else t
         }
 
-        _gameState.value = state.copy(
+        val updatedState = state.copy(
             money = state.money - retrofitCost,
             ownedTrains = updatedTrains,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Vozidlo ${unit.customName} bylo úspěšně dovybaveno mobilní částí ETCS Level 2!"
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Vozidlo ${unit.customName} bylo úspěšně dovybaveno mobilní částí ETCS Level 2!"
+        }
         persist()
     }
 
@@ -414,12 +559,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (t.id == unit.id) t.copy(hasWifi = true) else t
         }
 
-        _gameState.value = state.copy(
+        val updatedState = state.copy(
             money = state.money - wifiCost,
             ownedTrains = updatedTrains,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Vozidlo ${unit.customName} bylo dovybaveno palubním Wi-Fi (+5 % tržby z jízdného)!"
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Vozidlo ${unit.customName} bylo dovybaveno palubním Wi-Fi (+5 % tržby z jízdného)!"
+        }
         persist()
     }
 
@@ -447,6 +596,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             lastSavedTimestamp = System.currentTimeMillis()
         )
         _userMessage.value = "Vozidlo ${unit.customName} prodáno za ${resalePrice} Kč."
+        persist()
+    }
+
+    fun renameTrain(unitId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        val state = _gameState.value
+        val targetTrain = state.ownedTrains.find { it.id == unitId } ?: return
+        val oldName = targetTrain.customName
+        val updatedTrains = state.ownedTrains.map { t ->
+            if (t.id == unitId) t.copy(customName = trimmed) else t
+        }
+        _gameState.value = state.copy(
+            ownedTrains = updatedTrains,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Vlak \"$oldName\" byl přejmenován na \"$trimmed\"."
         persist()
     }
 
@@ -578,22 +744,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             contractedSubsidyPerVlKm = route.subsidyPerVlKm
         )
 
-        _gameState.value = state.copy(
+        val updatedState = state.copy(
             money = state.money - bidCost,
             activeContracts = state.activeContracts + newContract,
             reputation = (state.reputation + 4).coerceAtMost(100),
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Zvítězili jste ve výběrovém řízení na linku ${route.name}!"
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Zvítězili jste ve výběrovém řízení na linku ${route.name}!"
+        }
         persist()
     }
 
     // --- FUEL & ENERGY ---
-    fun buyDiesel(liters: Int) {
+    fun buyDiesel(liters: Double) {
+        if (liters <= 0.0) return
         val state = _gameState.value
-        val cost = (liters * state.fuelPrices.dieselPerLiter).toLong()
+        val cost = (liters * state.fuelPrices.dieselPerLiter).toLong().coerceAtLeast(1L)
         if (state.money < cost) {
-            _userMessage.value = "Nedostatek financí na nákup ${liters} l nafty (${cost} Kč)!"
+            _userMessage.value = "Nedostatek financí na nákup ${liters.toInt()} l nafty (${cost} Kč)!"
             return
         }
 
@@ -602,15 +773,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             dieselLiters = state.dieselLiters + liters,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Zakoupeno ${liters} litrů motorové nafty."
+        _userMessage.value = "Zakoupeno ${liters.toInt()} litrů motorové nafty za ${cost} Kč."
         persist()
     }
 
+    fun buyDiesel(liters: Int) = buyDiesel(liters.toDouble())
+
     fun buyElectricity(mwh: Double) {
+        if (mwh <= 0.0) return
         val state = _gameState.value
-        val cost = (mwh * state.fuelPrices.electricityPerMWh).toLong()
+        val cost = (mwh * state.fuelPrices.electricityPerMWh).toLong().coerceAtLeast(1L)
         if (state.money < cost) {
-            _userMessage.value = "Nedostatek financí na nákup ${mwh} MWh elektřiny (${cost} Kč)!"
+            _userMessage.value = "Nedostatek financí na nákup ${String.format(Locale.US, "%.1f", mwh)} MWh elektřiny (${cost} Kč)!"
             return
         }
 
@@ -619,7 +793,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             electricityMWh = state.electricityMWh + mwh,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Zakoupeno ${mwh} MWh trakční elektřiny."
+        _userMessage.value = "Zakoupeno ${String.format(Locale.US, "%.1f", mwh)} MWh trakční elektřiny za ${cost} Kč."
         persist()
     }
 
@@ -739,53 +913,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         persist()
     }
 
-    fun calculateFuelRequirement(): FuelRequirement {
+    fun calculateFuelRequirement(): FuelRequirement = _gameState.value.calculateFuelRequirement()
+
+    fun quickRefuelMissingFuel(req: FuelRequirement = calculateFuelRequirement()): Boolean {
         val state = _gameState.value
-        var totalDieselNeeded = 0.0
-        var totalElecNeeded = 0.0
-
-        state.activeContracts.forEach { contract ->
-            val route = RouteCatalog.getById(contract.routeId)
-            val assignedUnits = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
-            val totalKm = route.roundVlKm
-
-            assignedUnits.forEach { unit ->
-                val spec = TrainCatalog.getById(unit.specId)
-                var trainFuelPer100 = spec.fuelPer100Km
-                unit.attachedCarIds.forEach { carId ->
-                    val car = state.ownedTrains.find { it.id == carId }
-                    if (car != null) {
-                        val carSpec = TrainCatalog.getById(car.specId)
-                        trainFuelPer100 += carSpec.fuelPer100Km
-                    }
-                }
-
-                if (spec.traction == TractionType.DIESEL) {
-                    totalDieselNeeded += (totalKm / 100.0) * trainFuelPer100
-                } else {
-                    totalElecNeeded += ((totalKm / 100.0) * trainFuelPer100) / 1000.0
-                }
-            }
+        if (req.isSufficient) {
+            _userMessage.value = "Zásoby paliva a elektřiny jsou již dostatečné."
+            return true
         }
 
-        val missingDiesel = (totalDieselNeeded - state.dieselLiters).coerceAtLeast(0.0)
-        val missingElec = (totalElecNeeded - state.electricityMWh).coerceAtLeast(0.0)
-        val costDiesel = (kotlin.math.ceil(missingDiesel) * state.fuelPrices.dieselPerLiter).toLong()
-        val costElec = (missingElec * state.fuelPrices.electricityPerMWh).toLong()
-        val totalCost = costDiesel + costElec
-
-        return FuelRequirement(
-            requiredDieselLiters = totalDieselNeeded,
-            requiredElectricityMWh = totalElecNeeded,
-            missingDieselLiters = missingDiesel,
-            missingElectricityMWh = missingElec,
-            costToRefuelMissing = totalCost,
-            isSufficient = missingDiesel <= 0.001 && missingElec <= 0.0001
-        )
-    }
-
-    fun quickRefuelMissingFuel(req: FuelRequirement): Boolean {
-        val state = _gameState.value
         val cost = req.costToRefuelMissing
         if (state.money < cost) {
             _userMessage.value = "Nemáte dostatek financí na dokoupení paliva (${cost} Kč)!"
@@ -793,7 +929,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val newDiesel = state.dieselLiters + kotlin.math.ceil(req.missingDieselLiters)
-        val newElec = state.electricityMWh + req.missingElectricityMWh
+        val newElec = state.electricityMWh + (kotlin.math.ceil(req.missingElectricityMWh * 100.0) / 100.0)
 
         _gameState.value = state.copy(
             money = state.money - cost,
@@ -826,6 +962,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var totalPassengers = 0
         var totalRuns = 0
         var onTimeRuns = 0
+
+        var dieselConsumedTotal = 0.0
+        var electricityConsumedTotal = 0.0
+        var groundedRoutesCount = 0
+        var breakdownsCount = 0
+        var satisfactionPenalty = 0
+        val groundedNarratives = mutableListOf<String>()
+        val breakdownNarratives = mutableListOf<String>()
 
         var currentDiesel = state.dieselLiters
         var currentElec = state.electricityMWh
@@ -864,156 +1008,156 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val crewNeededPruvodci = if (totalCarCount >= 6) 1 else 0
 
                 val hasDriver = (availableDrivers - usedDrivers) >= crewNeededDrivers
-                val hasVlakvedouci = (availableVlakvedouci - usedVlakvedouci) >= crewNeededVlakvedouci
-                val hasPruvodci = (availablePruvodci - usedPruvodci) >= crewNeededPruvodci
 
-                if (hasDriver) usedDrivers += crewNeededDrivers
-                if (hasVlakvedouci) usedVlakvedouci += crewNeededVlakvedouci
-                if (hasPruvodci) usedPruvodci += crewNeededPruvodci
-
-                val crewComplete = hasDriver && hasVlakvedouci && hasPruvodci
-
-                if (!crewComplete) {
-                    totalPenalties += 25_000L
-                }
-
-                // Passengers calculation
-                val effectiveDemand = (route.avgPassengerDemand * (1.0 + (state.passengerSatisfaction + serviceSatisfactionBonus - 50) / 100.0)).toInt()
-                val actualPassengersPerTrip = effectiveDemand.coerceAtMost(combinedSeats)
-                val roundPassengers = actualPassengersPerTrip * route.totalRoundTrips
-                totalPassengers += roundPassengers
-
-                // Revenues
-                val ticketRev = (roundPassengers * route.ticketPrice * (1.0 + serviceBonusPercent / 100.0)).toLong()
-                val subsidyRev = (totalKm * contract.contractedSubsidyPerVlKm).toLong()
-                totalTicketRev += ticketRev
-                totalSubsidyRev += subsidyRev
-
-                // SŽ track fee
-                val trackRate = if (route.trackRentalCost > 0.0) route.trackRentalCost else state.fuelPrices.szTrackFeePerVlKm
-                val trackFee = (totalKm * trackRate).toLong()
-                totalTrackCost += trackFee
-
-                // ETCS compliance check
-                if (route.requiresEtcs && assignedUnits.none { it.hasEtcs }) {
-                    totalPenalties += 45_000L // Sankce SŽ za jízdu na trati pod výhradním provozem ETCS bez palubní jednotky
-                }
-
-                // Wi-Fi equipment bonus
-                if (assignedUnits.any { it.hasWifi }) {
-                    totalBonuses += (ticketRev * 0.05).toLong()
-                }
-
-                // Standards compliance bonus (capacity, lowFloor, ETCS)
-                val meetsCapacity = combinedSeats >= route.requiredCapacity
-                val meetsLowFloor = !route.requiresLowFloor || assignedUnits.any { it.isLowFloorComposition(state.ownedTrains) }
-                val meetsEtcs = !route.requiresEtcs || assignedUnits.any { it.hasEtcs }
-                if (meetsCapacity && meetsLowFloor && meetsEtcs && crewComplete) {
-                    val standardBonus = when (route.category) {
-                        RouteCategory.EXPRESS -> 100_000L
-                        RouteCategory.FAST -> 50_000L
-                        RouteCategory.SUBURBAN -> 30_000L
-                    }
-                    totalBonuses += standardBonus
-                }
-
-                // Maintenance & Fuel for assigned lead units and their attached cars
-                assignedUnits.forEach { unit ->
-                    val spec = TrainCatalog.getById(unit.specId)
-                    totalMaintCost += (totalKm * spec.maintenancePerKm).toLong()
-
-                    var trainFuelPer100 = spec.fuelPer100Km
-                    unit.attachedCarIds.forEach { carId ->
-                        val car = state.ownedTrains.find { it.id == carId }
-                        if (car != null) {
-                            val carSpec = TrainCatalog.getById(car.specId)
-                            trainFuelPer100 += carSpec.fuelPer100Km
-                            totalMaintCost += (totalKm * carSpec.maintenancePerKm).toLong()
-                        }
-                    }
-
-                    if (spec.traction == TractionType.DIESEL) {
-                        val neededLiters = (totalKm / 100.0) * trainFuelPer100
-                        if (currentDiesel >= neededLiters) {
-                            currentDiesel -= neededLiters
-                            totalFuelAccountingCost += (neededLiters * state.fuelPrices.dieselPerLiter).toLong()
-                        } else {
-                            val missing = neededLiters - currentDiesel
-                            val servedRatio = if (neededLiters > 0.0) (currentDiesel / neededLiters).coerceIn(0.0, 1.0) else 0.0
-                            currentDiesel = 0.0
-                            if (allowFuelShortage) {
-                                hadFuelShortage = true
-                                val cancelledTrips = ((1.0 - servedRatio) * route.totalRoundTrips).toInt().coerceAtLeast(1)
-                                totalPenalties += (cancelledTrips * 25_000L) // Smluvní pokuta od kraje za neodjeté vlaky
-                                totalRuns += (route.totalRoundTrips - cancelledTrips).coerceAtLeast(0)
-                                totalFuelAccountingCost += ((neededLiters - missing) * state.fuelPrices.dieselPerLiter).toLong()
-                            } else {
-                                emergencyFuelCashCost += (missing * state.fuelPrices.dieselPerLiter * 1.15).toLong()
-                                totalFuelAccountingCost += (neededLiters * state.fuelPrices.dieselPerLiter).toLong()
-                            }
-                        }
-                    } else {
-                        val neededMWh = ((totalKm / 100.0) * trainFuelPer100) / 1000.0
-                        if (currentElec >= neededMWh) {
-                            currentElec -= neededMWh
-                            totalFuelAccountingCost += (neededMWh * state.fuelPrices.electricityPerMWh).toLong()
-                        } else {
-                            val missing = neededMWh - currentElec
-                            val servedRatio = if (neededMWh > 0.0) (currentElec / neededMWh).coerceIn(0.0, 1.0) else 0.0
-                            currentElec = 0.0
-                            if (allowFuelShortage) {
-                                hadFuelShortage = true
-                                val cancelledTrips = ((1.0 - servedRatio) * route.totalRoundTrips).toInt().coerceAtLeast(1)
-                                totalPenalties += (cancelledTrips * 25_000L)
-                                totalRuns += (route.totalRoundTrips - cancelledTrips).coerceAtLeast(0)
-                                totalFuelAccountingCost += ((neededMWh - missing) * state.fuelPrices.electricityPerMWh).toLong()
-                            } else {
-                                emergencyFuelCashCost += (missing * state.fuelPrices.electricityPerMWh * 1.15).toLong()
-                                totalFuelAccountingCost += (neededMWh * state.fuelPrices.electricityPerMWh).toLong()
-                            }
-                        }
-                    }
-
-                    // Wear and tear on lead unit
-                    val unitIndex = updatedTrains.indexOfFirst { it.id == unit.id }
-                    if (unitIndex != -1) {
-                        val newCondition = (unit.conditionPercent - Random.nextInt(2, 4)).coerceAtLeast(10)
-                        updatedTrains[unitIndex] = unit.copy(
-                            conditionPercent = newCondition,
-                            totalKilometers = unit.totalKilometers + totalKm
-                        )
-                    }
-
-                    // Wear and tear on attached cars
-                    unit.attachedCarIds.forEach { carId ->
-                        val carIndex = updatedTrains.indexOfFirst { it.id == carId }
-                        if (carIndex != -1) {
-                            val c = updatedTrains[carIndex]
-                            val newCarCond = (c.conditionPercent - Random.nextInt(1, 3)).coerceAtLeast(10)
-                            updatedTrains[carIndex] = c.copy(
-                                conditionPercent = newCarCond,
-                                totalKilometers = c.totalKilometers + totalKm
-                            )
-                        }
-                    }
-                }
-
-                // Punctuality & reliability
-                val avgReliability = assignedUnits.map {
-                    val s = TrainCatalog.getById(it.specId)
-                    (s.baseReliability * (it.conditionPercent / 100.0)).toInt()
-                }.average().toInt()
-
-                val roll = Random.nextInt(100)
-                totalRuns += route.totalRoundTrips
-
-                if (roll <= avgReliability && crewComplete) {
-                    onTimeRuns += route.totalRoundTrips
-                    totalBonuses += (totalKm * 6L)
+                if (!hasDriver) {
+                    // GROUNDED! Vlak bez strojvedoucího nevyjede na trať!
+                    groundedRoutesCount++
+                    val penalty = (totalKm * 45L).coerceAtLeast(60_000L)
+                    totalPenalties += penalty
+                    satisfactionPenalty += 8
+                    groundedNarratives.add("Linka ${route.code} (${route.name}): Vlak nevyjel pro nedostatek strojvedoucích! Pokuta ${penalty} Kč.")
                 } else {
-                    val delayedTrips = Random.nextInt(1, (route.totalRoundTrips / 3).coerceAtLeast(2))
-                    onTimeRuns += (route.totalRoundTrips - delayedTrips)
-                    totalPenalties += (delayedTrips * 8_000L)
+                    usedDrivers += crewNeededDrivers
+                    val hasVlakvedouci = (availableVlakvedouci - usedVlakvedouci) >= crewNeededVlakvedouci
+                    val hasPruvodci = (availablePruvodci - usedPruvodci) >= crewNeededPruvodci
+
+                    if (hasVlakvedouci) usedVlakvedouci += crewNeededVlakvedouci
+                    if (hasPruvodci) usedPruvodci += crewNeededPruvodci
+
+                    val crewComplete = hasVlakvedouci && hasPruvodci
+
+                    if (!crewComplete) {
+                        totalPenalties += 20_000L
+                    }
+
+                    // Passengers calculation
+                    val effectiveDemand = (route.avgPassengerDemand * (1.0 + (state.passengerSatisfaction + serviceSatisfactionBonus - 50) / 100.0)).toInt()
+                    val actualPassengersPerTrip = effectiveDemand.coerceAtMost(combinedSeats)
+                    val roundPassengers = actualPassengersPerTrip * route.totalRoundTrips
+                    totalPassengers += roundPassengers
+
+                    // Revenues (Realistic margin targeting 2-7%)
+                    val ticketRev = (roundPassengers * route.ticketPrice * (1.0 + serviceBonusPercent / 100.0)).toLong()
+                    val subsidyRev = (totalKm * contract.contractedSubsidyPerVlKm).toLong()
+                    totalTicketRev += ticketRev
+                    totalSubsidyRev += subsidyRev
+
+                    // SŽ track fee
+                    val trackRate = if (route.trackRentalCost > 0.0) route.trackRentalCost else state.fuelPrices.szTrackFeePerVlKm
+                    val trackFee = (totalKm * trackRate).toLong()
+                    totalTrackCost += trackFee
+
+                    // ETCS compliance check
+                    if (route.requiresEtcs && assignedUnits.none { it.hasEtcs }) {
+                        totalPenalties += 45_000L
+                    }
+
+                    // Wi-Fi equipment bonus
+                    if (assignedUnits.any { it.hasWifi }) {
+                        totalBonuses += (ticketRev * 0.04).toLong()
+                    }
+
+                    // Standards compliance bonus (capacity, lowFloor, ETCS)
+                    val meetsCapacity = combinedSeats >= route.requiredCapacity
+                    val meetsLowFloor = !route.requiresLowFloor || assignedUnits.any { it.isLowFloorComposition(state.ownedTrains) }
+                    val meetsEtcs = !route.requiresEtcs || assignedUnits.any { it.hasEtcs }
+                    if (meetsCapacity && meetsLowFloor && meetsEtcs && crewComplete) {
+                        val standardBonus = when (route.category) {
+                            RouteCategory.EXPRESS -> 25_000L
+                            RouteCategory.FAST -> 15_000L
+                            RouteCategory.SUBURBAN -> 8_000L
+                        }
+                        totalBonuses += standardBonus
+                    }
+
+                    // Maintenance & Fuel for assigned lead units and their attached cars
+                    assignedUnits.forEach { unit ->
+                        val spec = TrainCatalog.getById(unit.specId)
+                        totalMaintCost += (totalKm * spec.maintenancePerKm).toLong()
+
+                        var trainFuelPer100 = spec.fuelPer100Km
+                        unit.attachedCarIds.forEach { carId ->
+                            val car = state.ownedTrains.find { it.id == carId }
+                            if (car != null) {
+                                val carSpec = TrainCatalog.getById(car.specId)
+                                trainFuelPer100 += carSpec.fuelPer100Km
+                                totalMaintCost += (totalKm * carSpec.maintenancePerKm).toLong()
+                            }
+                        }
+
+                        if (spec.traction == TractionType.DIESEL) {
+                            val neededLiters = (totalKm / 100.0) * trainFuelPer100
+                            dieselConsumedTotal += neededLiters
+                            if (currentDiesel + 0.05 >= neededLiters) {
+                                currentDiesel = (currentDiesel - neededLiters).coerceAtLeast(0.0)
+                            } else {
+                                val missing = neededLiters - currentDiesel
+                                currentDiesel = 0.0
+                                emergencyFuelCashCost += (missing * state.fuelPrices.dieselPerLiter * 1.25).toLong().coerceAtLeast(1L)
+                            }
+                        } else {
+                            val neededMWh = ((totalKm / 100.0) * trainFuelPer100) / 1000.0
+                            electricityConsumedTotal += neededMWh
+                            if (currentElec + 0.005 >= neededMWh) {
+                                currentElec = (currentElec - neededMWh).coerceAtLeast(0.0)
+                            } else {
+                                val missing = neededMWh - currentElec
+                                currentElec = 0.0
+                                emergencyFuelCashCost += (missing * state.fuelPrices.electricityPerMWh * 1.25).toLong().coerceAtLeast(1L)
+                            }
+                        }
+
+                        // Wear and tear on lead unit
+                        val wearDrop = ((totalKm / 400.0).toInt()).coerceIn(1, 4)
+                        val unitIndex = updatedTrains.indexOfFirst { it.id == unit.id }
+                        if (unitIndex != -1) {
+                            val newCondition = (unit.conditionPercent - wearDrop).coerceAtLeast(10)
+                            updatedTrains[unitIndex] = unit.copy(
+                                conditionPercent = newCondition,
+                                totalKilometers = unit.totalKilometers + totalKm
+                            )
+                            if (newCondition < 60) {
+                                val breakdownRisk = (60 - newCondition) * 2
+                                if (Random.nextInt(100) < breakdownRisk) {
+                                    breakdownsCount++
+                                    totalPenalties += 25_000L
+                                    breakdownNarratives.add("Závada na soupravě ${unit.customName} (stav ${newCondition} %)! Zpoždění a oprava.")
+                                    onTimeRuns -= 2
+                                }
+                            }
+                        }
+
+                        // Wear and tear on attached cars
+                        unit.attachedCarIds.forEach { carId ->
+                            val carIndex = updatedTrains.indexOfFirst { it.id == carId }
+                            if (carIndex != -1) {
+                                val c = updatedTrains[carIndex]
+                                val newCarCond = (c.conditionPercent - 1).coerceAtLeast(10)
+                                updatedTrains[carIndex] = c.copy(
+                                    conditionPercent = newCarCond,
+                                    totalKilometers = c.totalKilometers + totalKm
+                                )
+                            }
+                        }
+                    }
+
+                    // Punctuality & reliability
+                    val avgReliability = assignedUnits.map {
+                        val s = TrainCatalog.getById(it.specId)
+                        (s.baseReliability * (it.conditionPercent / 100.0)).toInt()
+                    }.average().toInt()
+
+                    val roll = Random.nextInt(100)
+                    totalRuns += route.totalRoundTrips
+
+                    if (roll <= avgReliability && crewComplete) {
+                        onTimeRuns += route.totalRoundTrips
+                        totalBonuses += (totalKm * 4L)
+                    } else {
+                        val delayedTrips = Random.nextInt(1, (route.totalRoundTrips / 3).coerceAtLeast(2))
+                        onTimeRuns += (route.totalRoundTrips - delayedTrips)
+                        totalPenalties += (delayedTrips * 8_000L)
+                    }
                 }
             } else {
                 totalPenalties += (route.roundVlKm * 30L)
@@ -1049,19 +1193,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val narrative = if (hadFuelShortage) {
-            "V Kole ${state.currentRound} došlo k výpadku spojů kvůli vyčerpání paliva! Kraj udělil sankce celkem ${totalPenalties} Kč a cestující byli nespokojeni. Čistý výsledek: ${netProfit} Kč."
-        } else if (netProfit >= 0) {
+        val narrativeParts = mutableListOf<String>()
+        if (groundedRoutesCount > 0) {
+            narrativeParts.add("⚠️ ZÁKAZ VÝJEZDU: $groundedRoutesCount linka/linky nevyjely z důvodu absence strojvedoucího! Objednatel udělil sankce.")
+        }
+        if (breakdownsCount > 0) {
+            narrativeParts.add("🔧 TECHNICKÉ ZÁVADY: $breakdownsCount technická/ých porucha/poruch na starších soupravách způsobilo zpoždění spojů.")
+        }
+        if (emergencyFuelCashCost > 0) {
+            narrativeParts.add("⛽ NOUZOVÝ NÁKUP: Vyčerpali jste zásoby paliva! Dokoupeno na spotovém trhu se sankční přirážkou za ${emergencyFuelCashCost} Kč.")
+        }
+
+        val baseNarrative = if (netProfit >= 0) {
             "Kolo ${state.currentRound} skončilo se ziskem ${netProfit} Kč! Přepraveno ${totalPassengers} cestujících s dochvilností ${punctuality} %."
         } else {
-            "Kolo ${state.currentRound} vykázalo ztrátu ${-netProfit} Kč. Zkontrolujte vytížení souprav, personál a pokuty SŽ."
+            "Kolo ${state.currentRound} vykázalo ztrátu ${-netProfit} Kč. Zkontrolujte personální obsazení, stav souprav a pokuty."
         }
+        narrativeParts.add(0, baseNarrative)
+        val narrative = narrativeParts.joinToString("\n")
 
         val summary = RoundSummary(
             roundNumber = state.currentRound,
             ticketRevenue = totalTicketRev,
             subsidyRevenue = totalSubsidyRev,
-            fuelCost = totalFuelAccountingCost,
+            fuelCost = emergencyFuelCashCost,
             szTrackCost = totalTrackCost,
             maintenanceCost = totalMaintCost,
             personnelCost = totalPersonnelCost,
@@ -1071,14 +1226,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             netProfit = netProfit,
             passengersCarried = totalPassengers,
             punctualityPercent = punctuality,
-            summaryNarrative = narrative
+            summaryNarrative = narrative,
+            dieselConsumedLiters = dieselConsumedTotal,
+            electricityConsumedMWh = electricityConsumedTotal,
+            groundedRoutesCount = groundedRoutesCount,
+            breakdownsCount = breakdownsCount
         )
 
         val newMoney = state.money + netProfit
         val newRound = state.currentRound + 1
         val updatedPassengersAllTime = state.totalPassengersAllTime + totalPassengers
-        val newSatisfaction = if (hadFuelShortage) (state.passengerSatisfaction - 15).coerceIn(10, 100) else state.passengerSatisfaction
-        val newReputation = if (hadFuelShortage) (state.reputation - 6).coerceIn(10, 100) else state.reputation
+        val newSatisfaction = (state.passengerSatisfaction - satisfactionPenalty + if (punctuality >= 92 && groundedRoutesCount == 0) 1 else 0).coerceIn(10, 100)
+        val newReputation = (state.reputation - (groundedRoutesCount * 4)).coerceIn(10, 100)
 
         var isOver = false
         var overTitle: String? = null
@@ -1105,6 +1264,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             activeContracts = updatedContracts,
             activeLoans = updatedLoans,
             activeServices = updatedServices,
+            usedMarketListings = TrainCatalog.generateUsedMarketListings(newRound),
             lastRoundSummary = summary,
             isGameOver = isOver,
             gameOverTitle = overTitle,
@@ -1112,10 +1272,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             totalPassengersAllTime = updatedPassengersAllTime,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _gameState.value = updatedState
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
 
         if (isOver && newMoney >= 0) {
-            saveCurrentMilestoneToHallOfFame(updatedState)
+            saveCurrentMilestoneToHallOfFame(checkedState)
         }
 
         if (isOver) {
@@ -1128,7 +1289,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetGame() {
         repository.clearSavedGame()
-        _gameState.value = GameState(hasChosenInitialName = false)
+        _gameState.value = GameState(
+            hasChosenInitialName = false,
+            usedMarketListings = TrainCatalog.generateUsedMarketListings(1)
+        )
         _hallOfFame.value = repository.getHallOfFameRecords()
         _currentScreen.value = AppScreen.STORY_OFFICE
         _userMessage.value = "Nová kariéra zahájena! Začínáte Kolo 0 na Drážním úřadě."

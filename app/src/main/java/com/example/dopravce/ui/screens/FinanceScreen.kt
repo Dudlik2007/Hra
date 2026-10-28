@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.*
@@ -24,12 +26,13 @@ import java.util.Locale
 @Composable
 fun FinanceScreen(
     state: GameState,
-    onBuyDiesel: (Int) -> Unit,
+    onBuyDiesel: (Double) -> Unit,
     onBuyElectricity: (Double) -> Unit,
     onBuyCoffee: (Int) -> Unit,
     onActivateService: (ComplementaryServiceType, Boolean) -> Unit,
     onTakeLoan: (principal: Long, repayment: Long, rounds: Int, name: String) -> Unit,
-    onRepayLoan: (BankLoan) -> Unit
+    onRepayLoan: (BankLoan) -> Unit,
+    onRefuelMissing: () -> Unit = {}
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
 
@@ -64,12 +67,126 @@ fun FinanceScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+        val fuelReq = remember(state.ownedTrains, state.activeContracts, state.dieselLiters, state.electricityMWh) {
+            state.calculateFuelRequirement()
+        }
+        var customDieselInput by remember { mutableStateOf("") }
+        var customElecInput by remember { mutableStateOf("") }
+
         // Section 1: Fuel & Energy Purchases
         Text(
             text = "1. Nákup pohonných hmot a energií",
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
         )
         Spacer(modifier = Modifier.height(8.dp))
+
+        // Readiness & Fuel Shortage Overview Card
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (fuelReq.isSufficient) SignalGreen.copy(alpha = 0.08f) else SignalAmber.copy(alpha = 0.12f)
+            ),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (fuelReq.isSufficient) SignalGreen.copy(alpha = 0.4f) else SignalAmber.copy(alpha = 0.5f)
+            ),
+            modifier = Modifier.fillMaxWidth().testTag("fuel_readiness_card")
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (fuelReq.isSufficient) Icons.Default.CheckCircle else Icons.Default.WarningAmber,
+                        contentDescription = null,
+                        tint = if (fuelReq.isSufficient) SignalGreen else SignalAmber,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (fuelReq.isSufficient) "Zásoby paliv a elektřiny jsou zajištěny" else "Pozor: Nedostatek paliva pro příští kolo!",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (state.activeContracts.isEmpty()) {
+                                "Zatím nemáte v provozu žádné linky, spotřeba paliva je 0."
+                            } else {
+                                "Plánovaná spotřeba: ${numberFormat.format(fuelReq.requiredDieselLiters.toInt())} l nafty • ${String.format(Locale.US, "%.1f", fuelReq.requiredElectricityMWh)} MWh"
+                            },
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (!fuelReq.isSufficient) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (fuelReq.missingDieselLiters > 0.0) {
+                            Surface(
+                                color = SignalAmber.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "Chybí nafta: -${numberFormat.format(fuelReq.missingDieselLiters.toInt())} l",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (fuelReq.missingElectricityMWh > 0.0) {
+                            Surface(
+                                color = SignalAmber.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "Chybí proud: -${String.format(Locale.US, "%.2f", fuelReq.missingElectricityMWh)} MWh",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val canAffordRefuel = state.money >= fuelReq.costToRefuelMissing
+                    Button(
+                        onClick = onRefuelMissing,
+                        enabled = canAffordRefuel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .testTag("finance_refuel_missing_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = SignalAmber),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.ShoppingCart, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (canAffordRefuel) "Doplnit chybějící palivo (${numberFormat.format(fuelReq.costToRefuelMissing)} Kč)" else "Nedostatek hotovosti na doplnění (${numberFormat.format(fuelReq.costToRefuelMissing)} Kč)",
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -88,33 +205,81 @@ fun FinanceScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text("Motorová nafta (Diesel)", fontWeight = FontWeight.Bold)
-                            Text("Skladem: ${numberFormat.format(state.dieselLiters.toInt())} l • ${state.fuelPrices.dieselPerLiter} Kč/l", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "Skladem: ${numberFormat.format(state.dieselLiters.toInt())} l • ${state.fuelPrices.dieselPerLiter} Kč/l",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { onBuyDiesel(500) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("+500 l", fontSize = 11.sp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Quick Packages for Diesel
+                val dieselPackages = listOf(250, 500, 1500, 3000)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    dieselPackages.forEach { liters ->
+                        val cost = (liters * state.fuelPrices.dieselPerLiter).toLong()
+                        val canAfford = state.money >= cost
+                        OutlinedButton(
+                            onClick = { onBuyDiesel(liters.toDouble()) },
+                            enabled = canAfford,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("+${numberFormat.format(liters)} l", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("${numberFormat.format(cost)} Kč", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { onBuyDiesel(1500) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("+1 500 l", fontSize = 11.sp)
-                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Custom Liters Input
+                val customDieselLiters = customDieselInput.toDoubleOrNull() ?: 0.0
+                val customDieselCost = (customDieselLiters * state.fuelPrices.dieselPerLiter).toLong()
+                val canAffordCustomDiesel = customDieselLiters > 0.0 && state.money >= customDieselCost
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customDieselInput,
+                        onValueChange = { input ->
+                            customDieselInput = input.filter { it.isDigit() }.take(6)
+                        },
+                        label = { Text("Vlastní počet litrů", fontSize = 11.sp) },
+                        placeholder = { Text("např. 100", fontSize = 11.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f).testTag("custom_diesel_input")
+                    )
+
                     Button(
-                        onClick = { onBuyDiesel(3000) },
-                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (canAffordCustomDiesel) {
+                                onBuyDiesel(customDieselLiters)
+                                customDieselInput = ""
+                            }
+                        },
+                        enabled = canAffordCustomDiesel,
                         shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ModuleFinanceColor)
+                        modifier = Modifier.height(52.dp).testTag("buy_custom_diesel_button")
                     ) {
-                        Text("+3 000 l", fontSize = 11.sp)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Koupit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            if (customDieselCost > 0) {
+                                Text("${numberFormat.format(customDieselCost)} Kč", fontSize = 9.sp)
+                            }
+                        }
                     }
                 }
 
@@ -141,29 +306,73 @@ fun FinanceScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { onBuyElectricity(5.0) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("+5 MWh", fontSize = 11.sp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Quick Packages for Electricity
+                val elecPackages = listOf(2.0, 5.0, 15.0, 30.0)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    elecPackages.forEach { mwh ->
+                        val cost = (mwh * state.fuelPrices.electricityPerMWh).toLong()
+                        val canAfford = state.money >= cost
+                        OutlinedButton(
+                            onClick = { onBuyElectricity(mwh) },
+                            enabled = canAfford,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("+${mwh.toInt()} MWh", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("${numberFormat.format(cost)} Kč", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { onBuyElectricity(15.0) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("+15 MWh", fontSize = 11.sp)
-                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Custom Electricity Input
+                val customElecMWh = customElecInput.replace(',', '.').toDoubleOrNull() ?: 0.0
+                val customElecCost = (customElecMWh * state.fuelPrices.electricityPerMWh).toLong()
+                val canAffordCustomElec = customElecMWh > 0.0 && state.money >= customElecCost
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customElecInput,
+                        onValueChange = { input ->
+                            customElecInput = input.filter { it.isDigit() || it == '.' || it == ',' }.take(6)
+                        },
+                        label = { Text("Vlastní množství MWh", fontSize = 11.sp) },
+                        placeholder = { Text("např. 2.5", fontSize = 11.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f).testTag("custom_electricity_input")
+                    )
+
                     Button(
-                        onClick = { onBuyElectricity(30.0) },
-                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (canAffordCustomElec) {
+                                onBuyElectricity(customElecMWh)
+                                customElecInput = ""
+                            }
+                        },
+                        enabled = canAffordCustomElec,
                         shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                        modifier = Modifier.height(52.dp).testTag("buy_custom_electricity_button")
                     ) {
-                        Text("+30 MWh", fontSize = 11.sp)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Koupit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            if (customElecCost > 0) {
+                                Text("${numberFormat.format(customElecCost)} Kč", fontSize = 9.sp)
+                            }
+                        }
                     }
                 }
 

@@ -123,6 +123,23 @@ class GameRepository(context: Context) {
         }
         json.put("activeLoans", loansArray)
 
+        // Used market listings
+        val usedMarketArr = JSONArray()
+        state.usedMarketListings.forEach { u ->
+            val o = JSONObject()
+            o.put("id", u.id)
+            o.put("specId", u.specId)
+            o.put("customName", u.customName)
+            o.put("conditionPercent", u.conditionPercent)
+            o.put("purchasePrice", u.purchasePrice)
+            o.put("mileageKm", u.mileageKm)
+            o.put("hasEtcs", u.hasEtcs)
+            o.put("hasWifi", u.hasWifi)
+            o.put("sellerNote", u.sellerNote)
+            usedMarketArr.put(o)
+        }
+        json.put("usedMarketListings", usedMarketArr)
+
         // Last round summary if exists
         state.lastRoundSummary?.let { s ->
             val sum = JSONObject()
@@ -140,6 +157,10 @@ class GameRepository(context: Context) {
             sum.put("passengersCarried", s.passengersCarried)
             sum.put("punctualityPercent", s.punctualityPercent)
             sum.put("summaryNarrative", s.summaryNarrative)
+            sum.put("dieselConsumedLiters", s.dieselConsumedLiters)
+            sum.put("electricityConsumedMWh", s.electricityConsumedMWh)
+            sum.put("groundedRoutesCount", s.groundedRoutesCount)
+            sum.put("breakdownsCount", s.breakdownsCount)
             json.put("lastRoundSummary", sum)
         }
 
@@ -294,6 +315,27 @@ class GameRepository(context: Context) {
                 }
             }
 
+            val usedListings = mutableListOf<UsedTrainListing>()
+            val uMArr = json.optJSONArray("usedMarketListings")
+            if (uMArr != null) {
+                for (i in 0 until uMArr.length()) {
+                    val o = uMArr.getJSONObject(i)
+                    usedListings.add(
+                        UsedTrainListing(
+                            id = o.getString("id"),
+                            specId = o.getString("specId"),
+                            customName = o.getString("customName"),
+                            conditionPercent = o.optInt("conditionPercent", 65),
+                            purchasePrice = o.optLong("purchasePrice", 200_000L),
+                            mileageKm = o.optLong("mileageKm", 400_000L),
+                            hasEtcs = o.optBoolean("hasEtcs", false),
+                            hasWifi = o.optBoolean("hasWifi", false),
+                            sellerNote = o.optString("sellerNote", "")
+                        )
+                    )
+                }
+            }
+
             var summary: RoundSummary? = null
             val sumObj = json.optJSONObject("lastRoundSummary")
             if (sumObj != null) {
@@ -311,7 +353,11 @@ class GameRepository(context: Context) {
                     netProfit = sumObj.getLong("netProfit"),
                     passengersCarried = sumObj.getInt("passengersCarried"),
                     punctualityPercent = sumObj.getInt("punctualityPercent"),
-                    summaryNarrative = sumObj.getString("summaryNarrative")
+                    summaryNarrative = sumObj.getString("summaryNarrative"),
+                    dieselConsumedLiters = sumObj.optDouble("dieselConsumedLiters", 0.0),
+                    electricityConsumedMWh = sumObj.optDouble("electricityConsumedMWh", 0.0),
+                    groundedRoutesCount = sumObj.optInt("groundedRoutesCount", 0),
+                    breakdownsCount = sumObj.optInt("breakdownsCount", 0)
                 )
             }
 
@@ -319,18 +365,19 @@ class GameRepository(context: Context) {
                 currentRound = json.optInt("currentRound", 0),
                 companyName = json.optString("companyName", "RegioBohemia s.r.o."),
                 hasChosenInitialName = json.optBoolean("hasChosenInitialName", false),
-                money = json.optLong("money", 1_000_000L),
-                dieselLiters = json.optDouble("dieselLiters", 1500.0),
+                money = json.optLong("money", 1_500_000L),
+                dieselLiters = json.optDouble("dieselLiters", 0.0),
                 electricityMWh = json.optDouble("electricityMWh", 0.0),
                 coffeeBags = json.optInt("coffeeBags", 5),
                 reputation = json.optInt("reputation", 60),
                 passengerSatisfaction = json.optInt("passengerSatisfaction", 75),
                 hasSafetyCertificate = json.optBoolean("hasSafetyCertificate", false),
                 hasTransportLicense = json.optBoolean("hasTransportLicense", false),
-                ownedTrains = if (trains.isNotEmpty()) trains else GameState().ownedTrains,
+                ownedTrains = trains,
                 activeContracts = contracts,
-                drivers = if (drivers.isNotEmpty()) drivers else GameState().drivers,
+                drivers = drivers,
                 conductors = conductors,
+                usedMarketListings = usedListings,
                 activeServices = services,
                 activeLoans = loans,
                 currentDialogNodeId = json.optString("currentDialogNodeId", "entry"),

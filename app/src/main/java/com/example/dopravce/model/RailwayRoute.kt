@@ -62,13 +62,13 @@ object RouteCatalog {
         requiredCapacity = 45,
         requiresLowFloor = false,
         requiresEtcs = false,
-        trackRentalCost = 4.50,
-        subsidyPerVlKm = 88.0,
-        ticketPrice = 46.0,
-        description = "Klidná regionální lokálka v západních Čechách. Ideální pro motoráky řady 810. Přidělena Drážním úřadem do začátku.",
+        trackRentalCost = 14.50,
+        subsidyPerVlKm = 48.0,
+        ticketPrice = 42.0,
+        description = "Klidná regionální lokálka v západních Čechách. Ideální pro motoráky řady 810. Vhodná vstupní linka pro začínajícího dopravce ve výběrovém řízení.",
         isStarterRoute = true,
         difficulty = "Snadná",
-        availableFromRound = 0
+        availableFromRound = 1
     )
 
     // =========================================================================

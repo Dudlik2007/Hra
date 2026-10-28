@@ -44,7 +44,8 @@ fun FinancialTopBar(
     onOpenPrivacyPolicy: () -> Unit = {},
     onOpenLeaderboard: () -> Unit = {},
     onOpenTutorial: () -> Unit = {},
-    onOpenOffice: () -> Unit = {}
+    onOpenOffice: () -> Unit = {},
+    onOpenAchievements: () -> Unit = {}
 ) {
     val numberFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("cs-CZ")) }
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.forLanguageTag("cs-CZ")) }
@@ -194,6 +195,12 @@ fun FinancialTopBar(
                             onClick = { showOverflowMenu = false; onOpenLeaderboard() },
                             leadingIcon = { Icon(Icons.Default.EmojiEvents, contentDescription = null) },
                             modifier = Modifier.testTag("top_bar_leaderboard_button")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Úspěchy a trofeje") },
+                            onClick = { showOverflowMenu = false; onOpenAchievements() },
+                            leadingIcon = { Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = ModuleLeaderboardColor) },
+                            modifier = Modifier.testTag("top_bar_achievements_button")
                         )
                         DropdownMenuItem(
                             text = { Text("Nápověda a tutoriál") },

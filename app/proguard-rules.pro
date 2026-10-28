@@ -20,5 +20,8 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
+# Google Play Games Services
+-keep class com.google.android.gms.games.** { *; }
+
 # Suppress annotations warnings
 -dontwarn javax.annotation.**

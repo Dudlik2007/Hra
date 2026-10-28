@@ -183,19 +183,45 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `clean start initializes with zero trains, zero drivers, zero routes, and 1_500_000 Kc`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
+    val state = vm.gameState.value
+
+    assertEquals(0, state.currentRound)
+    assertEquals(1_500_000L, state.money)
+    assertEquals(0, state.ownedTrains.size)
+    assertEquals(0, state.drivers.size)
+    assertEquals(0, state.activeContracts.size)
+    assertTrue(state.usedMarketListings.isNotEmpty())
+  }
+
+  @Test
   fun `fuel calculation detects shortage and allows quick refuel`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
 
-    // Complete round 0 or set active contract
     val starter = RouteCatalog.ROUTE_STARTER
+    val testTrain = OwnedTrainUnit(
+      id = "test_810",
+      specId = TrainCatalog.SPEC_810.id,
+      customName = "810 141-8"
+    )
+    val testDriver = TrainDriver(
+      id = "driver_1",
+      name = "Karel Procházka",
+      licenseNumber = "CZ/DU-2026/04111",
+      salaryPerRound = 38_000L
+    )
     val state = vm.gameState.value.copy(
       dieselLiters = 10.0, // Insufficient for route
       electricityMWh = 0.0,
+      ownedTrains = listOf(testTrain),
+      drivers = listOf(testDriver),
       activeContracts = listOf(
         ActiveContract(
           routeId = starter.id,
-          assignedTrainUnitIds = listOf(vm.gameState.value.ownedTrains.first().id),
+          assignedTrainUnitIds = listOf(testTrain.id),
           contractRoundsLeft = 5,
           contractedSubsidyPerVlKm = starter.subsidyPerVlKm
         )
@@ -216,6 +242,172 @@ class ExampleRobolectricTest {
 
     val afterReq = vm.calculateFuelRequirement()
     assertTrue(afterReq.isSufficient)
+  }
+
+  @Test
+  fun `operating a route without a driver grounds the train and incurs contract penalties`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
+
+    val starter = RouteCatalog.ROUTE_STARTER
+    val testTrain = OwnedTrainUnit(
+      id = "test_810",
+      specId = TrainCatalog.SPEC_810.id,
+      customName = "810 141-8"
+    )
+
+    // Route is assigned a train, has sufficient fuel, but has ZERO drivers!
+    val state = vm.gameState.value.copy(
+      currentRound = 1,
+      money = 1_000_000L,
+      dieselLiters = 2000.0,
+      ownedTrains = listOf(testTrain),
+      drivers = emptyList(), // No driver!
+      activeContracts = listOf(
+        ActiveContract(
+          routeId = starter.id,
+          assignedTrainUnitIds = listOf(testTrain.id),
+          contractRoundsLeft = 5,
+          contractedSubsidyPerVlKm = starter.subsidyPerVlKm
+        )
+      )
+    )
+    val field = vm.javaClass.getDeclaredField("_gameState")
+    field.isAccessible = true
+    val flow = field.get(vm) as kotlinx.coroutines.flow.MutableStateFlow<GameState>
+    flow.value = state
+
+    vm.executeRound()
+
+    val updatedState = vm.gameState.value
+    val summary = updatedState.lastRoundSummary
+    assertNotNull(summary)
+    assertEquals(1, summary?.groundedRoutesCount)
+    assertEquals(0, summary?.passengersCarried)
+    assertEquals(0L, summary?.ticketRevenue)
+    assertEquals(0L, summary?.subsidyRevenue)
+    assertTrue(summary!!.penalties >= 60_000L)
+  }
+
+  @Test
+  fun `purchasing a used train from bazar adds worn unit to fleet and removes listing`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
+
+    val listing = vm.gameState.value.usedMarketListings.first()
+    val initialMoney = vm.gameState.value.money
+
+    vm.buyUsedTrain(listing)
+
+    val updatedState = vm.gameState.value
+    assertEquals(1, updatedState.ownedTrains.size)
+    val boughtUnit = updatedState.ownedTrains.first()
+    assertEquals(listing.conditionPercent, boughtUnit.conditionPercent)
+    assertEquals(initialMoney - listing.purchasePrice, updatedState.money)
+    assertEquals(false, updatedState.usedMarketListings.any { it.id == listing.id })
+  }
+
+  @Test
+  fun `achievements are not unlocked for starter 810s but unlock on active 810 purchase`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
+
+    // Initially starting with zero 810s, ACH_BUY_810 must NOT be unlocked
+    val initialState = vm.gameState.value
+    assertEquals(false, initialState.unlockedAchievementIds.contains(AchievementCatalog.ACH_BUY_810.id))
+
+    // Set enough money to buy an 810 without triggering ACH_MILLIONAIRES_CLUB (which requires 2M wealth)
+    val field = vm.javaClass.getDeclaredField("_gameState")
+    field.isAccessible = true
+    @Suppress("UNCHECKED_CAST")
+    val flow = field.get(vm) as kotlinx.coroutines.flow.MutableStateFlow<GameState>
+    flow.value = initialState.copy(
+      money = 860_000L,
+      ownedTrains = emptyList()
+    )
+
+    val baseSatisfaction = flow.value.passengerSatisfaction
+
+    // Actively buy an 810 (costs 350_000L)
+    vm.buyTrain(TrainCatalog.SPEC_810)
+
+    val updatedState = vm.gameState.value
+    assertTrue(updatedState.hasBought810)
+    assertTrue(updatedState.unlockedAchievementIds.contains(AchievementCatalog.ACH_BUY_810.id))
+    assertEquals(baseSatisfaction + 3, updatedState.passengerSatisfaction)
+  }
+
+  @Test
+  fun `passenger milestones and unreachable profit trigger achievements with correct bonuses`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
+
+    val baseState = GameState(
+      passengerSatisfaction = 70,
+      totalPassengersAllTime = 1200L,
+      lastRoundSummary = RoundSummary(
+        roundNumber = 2,
+        ticketRevenue = 250000L,
+        subsidyRevenue = 150000L,
+        fuelCost = 50000L,
+        szTrackCost = 30000L,
+        maintenanceCost = 20000L,
+        personnelCost = 50000L,
+        loanRepayments = 0L,
+        penalties = 0L,
+        qualityBonuses = 10000L,
+        netProfit = 120000L, // >= 100 000 -> ACH_UNREACHABLE_PROFIT
+        passengersCarried = 1200,
+        punctualityPercent = 99,
+        summaryNarrative = "Super"
+      )
+    )
+
+    val evaluated = vm.checkAchievements(baseState)
+    assertTrue(evaluated.unlockedAchievementIds.contains(AchievementCatalog.ACH_PASS_1K.id))
+    assertTrue(evaluated.unlockedAchievementIds.contains(AchievementCatalog.ACH_UNREACHABLE_PROFIT.id))
+    // 70 + 3 (pass 1k) + 4 (profit 100k) = 77
+    assertEquals(77, evaluated.passengerSatisfaction)
+  }
+
+  @Test
+  fun `custom fuel and electricity purchasing and validation work correctly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
+
+    val initialMoney = vm.gameState.value.money
+    val initialDiesel = vm.gameState.value.dieselLiters
+    val initialElec = vm.gameState.value.electricityMWh
+
+    // Test buying custom diesel
+    vm.buyDiesel(350.0)
+    assertEquals(initialDiesel + 350.0, vm.gameState.value.dieselLiters, 0.01)
+    val expectedDieselCost = (350.0 * vm.gameState.value.fuelPrices.dieselPerLiter).toLong()
+    assertEquals(initialMoney - expectedDieselCost, vm.gameState.value.money)
+
+    // Test buying custom electricity
+    val moneyAfterDiesel = vm.gameState.value.money
+    vm.buyElectricity(7.5)
+    assertEquals(initialElec + 7.5, vm.gameState.value.electricityMWh, 0.01)
+    val expectedElecCost = (7.5 * vm.gameState.value.fuelPrices.electricityPerMWh).toLong()
+    assertEquals(moneyAfterDiesel - expectedElecCost, vm.gameState.value.money)
+  }
+
+  @Test
+  fun `renameTrain updates customName and persists state`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
+
+    val trainSpec = TrainCatalog.SPEC_810
+    vm.buyTrain(trainSpec)
+
+    val ownedTrain = vm.gameState.value.ownedTrains.last()
+    val newName = "Šukafon S60 Expres"
+    vm.renameTrain(ownedTrain.id, newName)
+
+    val renamedTrain = vm.gameState.value.ownedTrains.find { it.id == ownedTrain.id }
+    assertNotNull(renamedTrain)
+    assertEquals(newName, renamedTrain?.customName)
   }
 }
 
