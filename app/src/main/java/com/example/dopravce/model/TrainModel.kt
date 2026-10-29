@@ -63,6 +63,12 @@ data class OwnedTrainUnit(
             car != null && TrainCatalog.getById(car.specId).isLowFloor
         }
     }
+
+    fun calculateRepairCost(spec: TrainSpecification): Long {
+        if (conditionPercent >= 100) return 0L
+        val perPercent = (spec.purchaseCost / 250.0).toLong().coerceAtLeast(1_000L)
+        return ((100 - conditionPercent) * perPercent).coerceAtLeast(5_000L)
+    }
 }
 
 data class UsedTrainListing(

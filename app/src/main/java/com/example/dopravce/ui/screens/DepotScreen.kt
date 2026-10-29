@@ -523,7 +523,7 @@ fun DepotScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 if (unit.conditionPercent < 100) {
-                                    val repairCost = ((100 - unit.conditionPercent) * 1200L).coerceAtLeast(5000L)
+                                    val repairCost = unit.calculateRepairCost(spec)
                                     Button(
                                         onClick = { onRepairTrain(unit) },
                                         modifier = Modifier.weight(1f),

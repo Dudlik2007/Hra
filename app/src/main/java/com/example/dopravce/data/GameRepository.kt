@@ -11,195 +11,222 @@ class GameRepository(context: Context) {
         context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
 
     fun saveGameState(state: GameState) {
-        val json = JSONObject()
-        json.put("currentRound", state.currentRound)
-        json.put("companyName", state.companyName)
-        json.put("hasChosenInitialName", state.hasChosenInitialName)
-        json.put("money", state.money)
-        json.put("dieselLiters", state.dieselLiters)
-        json.put("electricityMWh", state.electricityMWh)
-        json.put("coffeeBags", state.coffeeBags)
-        json.put("reputation", state.reputation)
-        json.put("passengerSatisfaction", state.passengerSatisfaction)
-        json.put("hasSafetyCertificate", state.hasSafetyCertificate)
-        json.put("hasTransportLicense", state.hasTransportLicense)
-        json.put("currentDialogNodeId", state.currentDialogNodeId)
-        json.put("isGameOver", state.isGameOver)
-        json.put("gameOverTitle", state.gameOverTitle ?: "")
-        json.put("gameOverMessage", state.gameOverMessage ?: "")
-        json.put("maxRounds", state.maxRounds)
-        json.put("isEndlessMode", state.isEndlessMode)
-        json.put("gameModeRounds", state.gameModeRounds)
-        json.put("totalPassengersAllTime", state.totalPassengersAllTime)
-        json.put("hasSeenTutorial", state.hasSeenTutorial)
-        json.put("unlockedAchievementIds", JSONArray(state.unlockedAchievementIds.toList()))
-        json.put("hasBought810", state.hasBought810)
-        json.put("hasBoughtElectricTrain", state.hasBoughtElectricTrain)
-        json.put("lastEventOutcome", state.lastEventOutcome ?: JSONObject.NULL)
-        json.put("fuelPrices", JSONObject().apply {
-            put("dieselPerLiter", state.fuelPrices.dieselPerLiter)
-            put("electricityPerMWh", state.fuelPrices.electricityPerMWh)
-            put("szTrackFeePerVlKm", state.fuelPrices.szTrackFeePerVlKm)
-        })
-        state.currentActiveEvent?.let { event ->
-            json.put("currentActiveEvent", JSONObject().apply {
-                put("id", event.id)
-                put("title", event.title)
-                put("situation", event.situation)
-                put("location", event.location)
-                put("affectedRouteId", event.affectedRouteId ?: JSONObject.NULL)
-                put("severity", event.severity.name)
-                put("options", JSONArray().apply {
-                    event.options.forEach { option ->
-                        put(JSONObject().apply {
-                            put("optionTitle", option.optionTitle)
-                            put("description", option.description)
-                            put("moneyChange", option.moneyChange)
-                            put("reputationChange", option.reputationChange)
-                            put("satisfactionChange", option.satisfactionChange)
-                            put("resultStoryText", option.resultStoryText)
-                        })
-                    }
-                })
+        try {
+            val existing = prefs.getString("saved_state", null)
+            if (!existing.isNullOrBlank()) {
+                prefs.edit().putString("saved_state_backup", existing).apply()
+            }
+
+            val json = JSONObject()
+            json.put("currentRound", state.currentRound)
+            json.put("companyName", state.companyName)
+            json.put("hasChosenInitialName", state.hasChosenInitialName)
+            json.put("money", state.money)
+            json.put("dieselLiters", state.dieselLiters.coerceAtLeast(0.0))
+            json.put("electricityMWh", state.electricityMWh.coerceAtLeast(0.0))
+            json.put("coffeeBags", state.coffeeBags.coerceAtLeast(0))
+            json.put("reputation", state.reputation.coerceIn(0, 100))
+            json.put("passengerSatisfaction", state.passengerSatisfaction.coerceIn(0, 100))
+            json.put("hasSafetyCertificate", state.hasSafetyCertificate)
+            json.put("hasTransportLicense", state.hasTransportLicense)
+            json.put("currentDialogNodeId", state.currentDialogNodeId)
+            json.put("isGameOver", state.isGameOver)
+            json.put("gameOverTitle", state.gameOverTitle ?: "")
+            json.put("gameOverMessage", state.gameOverMessage ?: "")
+            json.put("maxRounds", state.maxRounds)
+            json.put("isEndlessMode", state.isEndlessMode)
+            json.put("gameModeRounds", state.gameModeRounds)
+            json.put("totalPassengersAllTime", state.totalPassengersAllTime.coerceAtLeast(0L))
+            json.put("hasSeenTutorial", state.hasSeenTutorial)
+            json.put("unlockedAchievementIds", JSONArray(state.unlockedAchievementIds.toList()))
+            json.put("hasBought810", state.hasBought810)
+            json.put("hasBoughtElectricTrain", state.hasBoughtElectricTrain)
+            json.put("lastEventOutcome", state.lastEventOutcome ?: JSONObject.NULL)
+            json.put("fuelPrices", JSONObject().apply {
+                put("dieselPerLiter", state.fuelPrices.dieselPerLiter)
+                put("electricityPerMWh", state.fuelPrices.electricityPerMWh)
+                put("szTrackFeePerVlKm", state.fuelPrices.szTrackFeePerVlKm)
             })
-        } ?: json.put("currentActiveEvent", JSONObject.NULL)
-        json.put("lastSavedTimestamp", System.currentTimeMillis())
+            state.currentActiveEvent?.let { event ->
+                json.put("currentActiveEvent", JSONObject().apply {
+                    put("id", event.id)
+                    put("title", event.title)
+                    put("situation", event.situation)
+                    put("location", event.location)
+                    put("affectedRouteId", event.affectedRouteId ?: JSONObject.NULL)
+                    put("severity", event.severity.name)
+                    put("options", JSONArray().apply {
+                        event.options.forEach { option ->
+                            put(JSONObject().apply {
+                                put("optionTitle", option.optionTitle)
+                                put("description", option.description)
+                                put("moneyChange", option.moneyChange)
+                                put("reputationChange", option.reputationChange)
+                                put("satisfactionChange", option.satisfactionChange)
+                                put("resultStoryText", option.resultStoryText)
+                            })
+                        }
+                    })
+                })
+            } ?: json.put("currentActiveEvent", JSONObject.NULL)
+            json.put("lastSavedTimestamp", System.currentTimeMillis())
 
-        // Owned trains
-        val trainsArray = JSONArray()
-        state.ownedTrains.forEach { t ->
-            val o = JSONObject()
-            o.put("id", t.id)
-            o.put("specId", t.specId)
-            o.put("customName", t.customName)
-            o.put("conditionPercent", t.conditionPercent)
-            o.put("assignedRouteId", t.assignedRouteId ?: "")
-            o.put("totalKilometers", t.totalKilometers)
-            o.put("hasEtcs", t.hasEtcs)
-            o.put("hasWifi", t.hasWifi)
-            val carsArr = JSONArray()
-            t.attachedCarIds.forEach { carsArr.put(it) }
-            o.put("attachedCarIds", carsArr)
-            trainsArray.put(o)
+            // Owned trains
+            val trainsArray = JSONArray()
+            state.ownedTrains.forEach { t ->
+                val o = JSONObject()
+                o.put("id", t.id)
+                o.put("specId", t.specId)
+                o.put("customName", t.customName)
+                o.put("conditionPercent", t.conditionPercent.coerceIn(0, 100))
+                o.put("assignedRouteId", t.assignedRouteId ?: "")
+                o.put("totalKilometers", t.totalKilometers.coerceAtLeast(0L))
+                o.put("hasEtcs", t.hasEtcs)
+                o.put("hasWifi", t.hasWifi)
+                val carsArr = JSONArray()
+                t.attachedCarIds.forEach { carsArr.put(it) }
+                o.put("attachedCarIds", carsArr)
+                trainsArray.put(o)
+            }
+            json.put("ownedTrains", trainsArray)
+
+            // Active contracts (with multiple vehicle support)
+            val contractsArray = JSONArray()
+            state.activeContracts.forEach { c ->
+                val o = JSONObject()
+                o.put("routeId", c.routeId)
+                val unitsArr = JSONArray()
+                c.assignedTrainUnitIds.forEach { unitsArr.put(it) }
+                o.put("assignedTrainUnitIds", unitsArr)
+                val condArr = JSONArray()
+                c.assignedConductorIds.forEach { condArr.put(it) }
+                o.put("assignedConductorIds", condArr)
+                o.put("contractRoundsLeft", c.contractRoundsLeft)
+                o.put("contractedSubsidyPerVlKm", c.contractedSubsidyPerVlKm)
+                o.put("qualityBonusPercent", c.qualityBonusPercent)
+                o.put("penaltyDeduction", c.penaltyDeduction)
+                contractsArray.put(o)
+            }
+            json.put("activeContracts", contractsArray)
+
+            // Drivers (Lokomotivní čety)
+            val driversArray = JSONArray()
+            state.drivers.forEach { d ->
+                val o = JSONObject()
+                o.put("id", d.id)
+                o.put("name", d.name)
+                o.put("licenseNumber", d.licenseNumber)
+                o.put("salaryPerRound", d.salaryPerRound)
+                o.put("assignedTrainUnitId", d.assignedTrainUnitId ?: "")
+                o.put("experienceRounds", d.experienceRounds)
+                driversArray.put(o)
+            }
+            json.put("drivers", driversArray)
+
+            // Conductors (Vlakové čety)
+            val conductorsArray = JSONArray()
+            state.conductors.forEach { c ->
+                val o = JSONObject()
+                o.put("id", c.id)
+                o.put("name", c.name)
+                o.put("role", c.role.name)
+                o.put("salaryPerRound", c.salaryPerRound)
+                o.put("assignedRouteId", c.assignedRouteId ?: "")
+                conductorsArray.put(o)
+            }
+            json.put("conductors", conductorsArray)
+
+            // Active services
+            val servicesArray = JSONArray()
+            state.activeServices.forEach { s ->
+                val o = JSONObject()
+                o.put("typeName", s.type.name)
+                o.put("isPermanent", s.isPermanent)
+                o.put("roundsRemaining", s.roundsRemaining)
+                servicesArray.put(o)
+            }
+            json.put("activeServices", servicesArray)
+
+            // Active loans
+            val loansArray = JSONArray()
+            state.activeLoans.forEach { l ->
+                val o = JSONObject()
+                o.put("id", l.id)
+                o.put("principal", l.principal)
+                o.put("roundRepayment", l.roundRepayment)
+                o.put("roundsRemaining", l.roundsRemaining)
+                o.put("name", l.name)
+                loansArray.put(o)
+            }
+            json.put("activeLoans", loansArray)
+
+            // Used market listings
+            val usedMarketArr = JSONArray()
+            state.usedMarketListings.forEach { u ->
+                val o = JSONObject()
+                o.put("id", u.id)
+                o.put("specId", u.specId)
+                o.put("customName", u.customName)
+                o.put("conditionPercent", u.conditionPercent)
+                o.put("purchasePrice", u.purchasePrice)
+                o.put("mileageKm", u.mileageKm)
+                o.put("hasEtcs", u.hasEtcs)
+                o.put("hasWifi", u.hasWifi)
+                o.put("sellerNote", u.sellerNote)
+                usedMarketArr.put(o)
+            }
+            json.put("usedMarketListings", usedMarketArr)
+
+            // Last round summary if exists
+            state.lastRoundSummary?.let { s ->
+                val sum = JSONObject()
+                sum.put("roundNumber", s.roundNumber)
+                sum.put("ticketRevenue", s.ticketRevenue)
+                sum.put("subsidyRevenue", s.subsidyRevenue)
+                sum.put("fuelCost", s.fuelCost)
+                sum.put("szTrackCost", s.szTrackCost)
+                sum.put("maintenanceCost", s.maintenanceCost)
+                sum.put("personnelCost", s.personnelCost)
+                sum.put("loanRepayments", s.loanRepayments)
+                sum.put("penalties", s.penalties)
+                sum.put("qualityBonuses", s.qualityBonuses)
+                sum.put("netProfit", s.netProfit)
+                sum.put("passengersCarried", s.passengersCarried)
+                sum.put("punctualityPercent", s.punctualityPercent)
+                sum.put("summaryNarrative", s.summaryNarrative)
+                sum.put("dieselConsumedLiters", s.dieselConsumedLiters)
+                sum.put("electricityConsumedMWh", s.electricityConsumedMWh)
+                sum.put("groundedRoutesCount", s.groundedRoutesCount)
+                sum.put("breakdownsCount", s.breakdownsCount)
+                json.put("lastRoundSummary", sum)
+            }
+
+            prefs.edit().putString("saved_state", json.toString()).apply()
+        } catch (_: Exception) {
+            // Safe fallback to prevent crash on serialization
         }
-        json.put("ownedTrains", trainsArray)
-
-        // Active contracts (with multiple vehicle support)
-        val contractsArray = JSONArray()
-        state.activeContracts.forEach { c ->
-            val o = JSONObject()
-            o.put("routeId", c.routeId)
-            val unitsArr = JSONArray()
-            c.assignedTrainUnitIds.forEach { unitsArr.put(it) }
-            o.put("assignedTrainUnitIds", unitsArr)
-            val condArr = JSONArray()
-            c.assignedConductorIds.forEach { condArr.put(it) }
-            o.put("assignedConductorIds", condArr)
-            o.put("contractRoundsLeft", c.contractRoundsLeft)
-            o.put("contractedSubsidyPerVlKm", c.contractedSubsidyPerVlKm)
-            o.put("qualityBonusPercent", c.qualityBonusPercent)
-            o.put("penaltyDeduction", c.penaltyDeduction)
-            contractsArray.put(o)
-        }
-        json.put("activeContracts", contractsArray)
-
-        // Drivers (Lokomotivní čety)
-        val driversArray = JSONArray()
-        state.drivers.forEach { d ->
-            val o = JSONObject()
-            o.put("id", d.id)
-            o.put("name", d.name)
-            o.put("licenseNumber", d.licenseNumber)
-            o.put("salaryPerRound", d.salaryPerRound)
-            o.put("assignedTrainUnitId", d.assignedTrainUnitId ?: "")
-            o.put("experienceRounds", d.experienceRounds)
-            driversArray.put(o)
-        }
-        json.put("drivers", driversArray)
-
-        // Conductors (Vlakové čety)
-        val conductorsArray = JSONArray()
-        state.conductors.forEach { c ->
-            val o = JSONObject()
-            o.put("id", c.id)
-            o.put("name", c.name)
-            o.put("role", c.role.name)
-            o.put("salaryPerRound", c.salaryPerRound)
-            o.put("assignedRouteId", c.assignedRouteId ?: "")
-            conductorsArray.put(o)
-        }
-        json.put("conductors", conductorsArray)
-
-        // Active services
-        val servicesArray = JSONArray()
-        state.activeServices.forEach { s ->
-            val o = JSONObject()
-            o.put("typeName", s.type.name)
-            o.put("isPermanent", s.isPermanent)
-            o.put("roundsRemaining", s.roundsRemaining)
-            servicesArray.put(o)
-        }
-        json.put("activeServices", servicesArray)
-
-        // Active loans
-        val loansArray = JSONArray()
-        state.activeLoans.forEach { l ->
-            val o = JSONObject()
-            o.put("id", l.id)
-            o.put("principal", l.principal)
-            o.put("roundRepayment", l.roundRepayment)
-            o.put("roundsRemaining", l.roundsRemaining)
-            o.put("name", l.name)
-            loansArray.put(o)
-        }
-        json.put("activeLoans", loansArray)
-
-        // Used market listings
-        val usedMarketArr = JSONArray()
-        state.usedMarketListings.forEach { u ->
-            val o = JSONObject()
-            o.put("id", u.id)
-            o.put("specId", u.specId)
-            o.put("customName", u.customName)
-            o.put("conditionPercent", u.conditionPercent)
-            o.put("purchasePrice", u.purchasePrice)
-            o.put("mileageKm", u.mileageKm)
-            o.put("hasEtcs", u.hasEtcs)
-            o.put("hasWifi", u.hasWifi)
-            o.put("sellerNote", u.sellerNote)
-            usedMarketArr.put(o)
-        }
-        json.put("usedMarketListings", usedMarketArr)
-
-        // Last round summary if exists
-        state.lastRoundSummary?.let { s ->
-            val sum = JSONObject()
-            sum.put("roundNumber", s.roundNumber)
-            sum.put("ticketRevenue", s.ticketRevenue)
-            sum.put("subsidyRevenue", s.subsidyRevenue)
-            sum.put("fuelCost", s.fuelCost)
-            sum.put("szTrackCost", s.szTrackCost)
-            sum.put("maintenanceCost", s.maintenanceCost)
-            sum.put("personnelCost", s.personnelCost)
-            sum.put("loanRepayments", s.loanRepayments)
-            sum.put("penalties", s.penalties)
-            sum.put("qualityBonuses", s.qualityBonuses)
-            sum.put("netProfit", s.netProfit)
-            sum.put("passengersCarried", s.passengersCarried)
-            sum.put("punctualityPercent", s.punctualityPercent)
-            sum.put("summaryNarrative", s.summaryNarrative)
-            sum.put("dieselConsumedLiters", s.dieselConsumedLiters)
-            sum.put("electricityConsumedMWh", s.electricityConsumedMWh)
-            sum.put("groundedRoutesCount", s.groundedRoutesCount)
-            sum.put("breakdownsCount", s.breakdownsCount)
-            json.put("lastRoundSummary", sum)
-        }
-
-        prefs.edit().putString("saved_state", json.toString()).apply()
     }
 
     fun loadGameState(): GameState? {
-        val str = prefs.getString("saved_state", null) ?: return null
+        val primary = prefs.getString("saved_state", null)
+        if (primary != null) {
+            val parsed = parseGameStateJson(primary)
+            if (parsed != null) return parsed
+            // Preserve corrupted string in a dedicated key for forensic recovery
+            prefs.edit().putString("saved_state_corrupted", primary).apply()
+        }
+
+        // Attempt recovery from backup if primary was corrupt or missing
+        val backup = prefs.getString("saved_state_backup", null)
+        if (backup != null) {
+            val parsedBackup = parseGameStateJson(backup)
+            if (parsedBackup != null) return parsedBackup
+        }
+
+        return null
+    }
+
+    private fun parseGameStateJson(str: String): GameState? {
         return try {
             val json = JSONObject(str)
 
@@ -207,24 +234,24 @@ class GameRepository(context: Context) {
             val tArr = json.optJSONArray("ownedTrains")
             if (tArr != null) {
                 for (i in 0 until tArr.length()) {
-                    val o = tArr.getJSONObject(i)
+                    val o = tArr.optJSONObject(i) ?: continue
                     val carIds = mutableListOf<String>()
                     val carsArr = o.optJSONArray("attachedCarIds")
                     if (carsArr != null) {
                         for (j in 0 until carsArr.length()) {
-                            carIds.add(carsArr.getString(j))
+                            carIds.add(carsArr.optString(j))
                         }
                     }
-                    val specId = o.optString("specId")
+                    val specId = o.optString("specId", TrainCatalog.SPEC_810.id)
                     val spec = TrainCatalog.getById(specId)
                     trains.add(
                         OwnedTrainUnit(
                             id = o.optString("id", java.util.UUID.randomUUID().toString()),
                             specId = specId,
                             customName = o.optString("customName", spec.modelName),
-                            conditionPercent = o.optInt("conditionPercent", 100),
+                            conditionPercent = o.optInt("conditionPercent", 100).coerceIn(0, 100),
                             assignedRouteId = o.optString("assignedRouteId").takeIf { it.isNotEmpty() },
-                            totalKilometers = o.optLong("totalKilometers", 0L),
+                            totalKilometers = o.optLong("totalKilometers", 0L).coerceAtLeast(0L),
                             attachedCarIds = carIds,
                             hasEtcs = o.optBoolean("hasEtcs", spec.hasEtcsDefault),
                             hasWifi = o.optBoolean("hasWifi", false)
@@ -510,17 +537,17 @@ class GameRepository(context: Context) {
             val arr = JSONArray(str)
             val list = mutableListOf<HallOfFameRecord>()
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
+                val o = arr.optJSONObject(i) ?: continue
                 list.add(
                     HallOfFameRecord(
-                        id = o.getString("id"),
-                        companyName = o.getString("companyName"),
-                        roundsCompleted = o.getInt("roundsCompleted"),
+                        id = o.optString("id", java.util.UUID.randomUUID().toString()),
+                        companyName = o.optString("companyName", "Neznámý dopravce"),
+                        roundsCompleted = o.optInt("roundsCompleted", 0),
                         isEndless = o.optBoolean("isEndless", false),
-                        finalWealth = o.getLong("finalWealth"),
-                        fleetSize = o.getInt("fleetSize"),
+                        finalWealth = o.optLong("finalWealth", 0L),
+                        fleetSize = o.optInt("fleetSize", 0),
                         routesCount = o.optInt("routesCount", 1),
-                        totalScore = o.getLong("totalScore"),
+                        totalScore = o.optLong("totalScore", 0L),
                         achievedAtTimestamp = o.optLong("achievedAtTimestamp", System.currentTimeMillis())
                     )
                 )

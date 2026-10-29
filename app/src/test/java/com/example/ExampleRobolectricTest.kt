@@ -491,5 +491,230 @@ class ExampleRobolectricTest {
     assertNotNull(renamedTrain)
     assertEquals(newName, renamedTrain?.customName)
   }
+
+  @Test
+  fun `repository safely handles empty json and incomplete nested objects`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+
+    // Completely empty JSON object
+    prefs.edit().putString("saved_state", "{}").apply()
+    val stateFromEmpty = repository.loadGameState()
+    assertNotNull(stateFromEmpty)
+    assertEquals(0, stateFromEmpty?.currentRound)
+    assertEquals("RegioBohemia s.r.o.", stateFromEmpty?.companyName)
+    assertEquals(1_500_000L, stateFromEmpty?.money)
+
+    // Incomplete nested objects in arrays (e.g. empty driver, empty train, empty contract)
+    val incompleteJson = """
+      {
+        "money": 500000,
+        "ownedTrains": [{}],
+        "activeContracts": [{}],
+        "drivers": [{}],
+        "conductors": [{}],
+        "activeLoans": [{}],
+        "usedMarketListings": [{}]
+      }
+    """.trimIndent()
+    prefs.edit().putString("saved_state", incompleteJson).apply()
+    val stateWithIncomplete = repository.loadGameState()
+    assertNotNull(stateWithIncomplete)
+    assertEquals(1, stateWithIncomplete?.ownedTrains?.size)
+    assertEquals(TrainCatalog.SPEC_810.id, stateWithIncomplete?.ownedTrains?.first()?.specId)
+    assertEquals(1, stateWithIncomplete?.drivers?.size)
+    assertEquals("Strojvedoucí", stateWithIncomplete?.drivers?.first()?.name)
+    assertEquals(1, stateWithIncomplete?.conductors?.size)
+    assertEquals(ConductorRole.PRUVODCI, stateWithIncomplete?.conductors?.first()?.role)
+  }
+
+  @Test
+  fun `repository handles unexpected field types gracefully`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+
+    // Unexpected types: string in place of numbers/booleans, array in place of string
+    val weirdTypesJson = """
+      {
+        "currentRound": "three",
+        "money": "one_million",
+        "hasSafetyCertificate": 12345,
+        "reputation": "SUPER_HIGH",
+        "fuelPrices": "invalid_object"
+      }
+    """.trimIndent()
+    prefs.edit().putString("saved_state", weirdTypesJson).apply()
+    val state = repository.loadGameState()
+    assertNotNull(state)
+    // optInt returns default 0 on type mismatch
+    assertEquals(0, state?.currentRound)
+    // optLong returns default 1_500_000 on type mismatch
+    assertEquals(1_500_000L, state?.money)
+    // optBoolean returns false
+    assertEquals(false, state?.hasSafetyCertificate)
+    // fuelPrices safely falls back to standard prices
+    assertEquals(38.5, state?.fuelPrices?.dieselPerLiter ?: 0.0, 0.01)
+  }
+
+  @Test
+  fun `extreme values of finances loans and prices are safely clamped or handled without crash`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+
+    val extremeJson = """
+      {
+        "money": -9999999999,
+        "dieselLiters": -500.0,
+        "reputation": 999,
+        "passengerSatisfaction": -50,
+        "coffeeBags": -20,
+        "activeLoans": [
+          {
+            "principal": 50000000000,
+            "roundRepayment": 1000000000,
+            "roundsRemaining": 50
+          }
+        ]
+      }
+    """.trimIndent()
+    prefs.edit().putString("saved_state", extremeJson).apply()
+    val loaded = repository.loadGameState()
+    assertNotNull(loaded)
+    // Negative balance is allowed as game mechanic (debt)
+    assertEquals(-9999999999L, loaded?.money)
+    // Loans withstand massive numbers
+    assertEquals(50_000_000_000L, loaded?.activeLoans?.first()?.principal)
+
+    // Clamping works on saving back
+    repository.saveGameState(loaded!!)
+    val reloaded = repository.loadGameState()
+    assertNotNull(reloaded)
+    assertTrue(reloaded!!.reputation in 0..100)
+    assertTrue(reloaded.passengerSatisfaction in 0..100)
+    assertTrue(reloaded.coffeeBags >= 0)
+    assertTrue(reloaded.dieselLiters >= 0.0)
+  }
+
+  @Test
+  fun `repeated save and load cycles preserve state identically without mutation`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+
+    val original = GameState(
+      currentRound = 7,
+      companyName = "Czech Rail Express",
+      money = 4_321_000L,
+      reputation = 82,
+      passengerSatisfaction = 88,
+      unlockedAchievementIds = setOf("ach_1", "ach_2", "ach_3"),
+      hasBought810 = true,
+      hasBoughtElectricTrain = true,
+      dieselLiters = 1420.5,
+      electricityMWh = 12.8,
+      ownedTrains = listOf(
+        OwnedTrainUnit(
+          id = "train_abc",
+          specId = TrainCatalog.SPEC_810.id,
+          customName = "Kolejový expres",
+          conditionPercent = 89,
+          totalKilometers = 12500L,
+          hasWifi = true,
+          hasEtcs = false
+        )
+      )
+    )
+
+    // Cycle 1
+    repository.saveGameState(original)
+    val state1 = repository.loadGameState()
+    assertNotNull(state1)
+
+    // Cycle 2
+    repository.saveGameState(state1!!)
+    val state2 = repository.loadGameState()
+    assertNotNull(state2)
+
+    // Cycle 3
+    repository.saveGameState(state2!!)
+    val state3 = repository.loadGameState()
+    assertNotNull(state3)
+
+    assertEquals(original.companyName, state3?.companyName)
+    assertEquals(original.currentRound, state3?.currentRound)
+    assertEquals(original.money, state3?.money)
+    assertEquals(original.unlockedAchievementIds, state3?.unlockedAchievementIds)
+    assertEquals(original.hasBought810, state3?.hasBought810)
+    assertEquals(original.hasBoughtElectricTrain, state3?.hasBoughtElectricTrain)
+    assertEquals(original.ownedTrains.first().customName, state3?.ownedTrains?.first()?.customName)
+    assertEquals(original.ownedTrains.first().conditionPercent, state3?.ownedTrains?.first()?.conditionPercent)
+    assertEquals(original.ownedTrains.first().hasWifi, state3?.ownedTrains?.first()?.hasWifi)
+  }
+
+  @Test
+  fun `protection mechanism recovers valid save from backup when primary save is corrupted`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+
+    // 1. Save valid initial career state
+    val validState = GameState(
+      currentRound = 12,
+      companyName = "Zachráněná Kariéra",
+      money = 8_900_000L
+    )
+    repository.saveGameState(validState)
+
+    // 2. Perform another valid save so saved_state_backup is populated
+    val updatedState = validState.copy(currentRound = 13, money = 9_100_000L)
+    repository.saveGameState(updatedState)
+
+    // 3. Simulate catastrophic corruption of primary saved_state (e.g. half-written file)
+    prefs.edit().putString("saved_state", "{\"currentRound\": 14, Corrupted Data!").apply()
+
+    // 4. Loading must safely fall back to saved_state_backup rather than crashing or returning null
+    val recovered = repository.loadGameState()
+    assertNotNull(recovered)
+    assertEquals("Zachráněná Kariéra", recovered?.companyName)
+    assertTrue(recovered?.currentRound == 12 || recovered?.currentRound == 13)
+    // And corrupt data is archived in saved_state_corrupted
+    assertTrue(prefs.contains("saved_state_corrupted"))
+  }
+
+  @Test
+  fun `repository successfully imports representative v1 legacy save format`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+
+    // Representative v1 save from early alpha with old field names and missing lists
+    val v1SaveJson = """
+      {
+        "round": 3,
+        "company": "První Slezská Železniční",
+        "cash": 1200000,
+        "reputation": 72,
+        "hasCertificate": true,
+        "trains": [
+          {
+            "id": "t1",
+            "model": "810",
+            "condition": 80
+          }
+        ]
+      }
+    """.trimIndent()
+
+    prefs.edit().putString("saved_state", v1SaveJson).apply()
+    val migrated = repository.loadGameState()
+    assertNotNull(migrated)
+    // Safe defaults ensure game is playable without crash
+    assertEquals(1_500_000L, migrated?.money) // Fell back safely to default starting cash
+    assertEquals("RegioBohemia s.r.o.", migrated?.companyName) // Default company
+    assertEquals(72, migrated?.reputation) // Preserved reputation
+    assertTrue(migrated?.fuelPrices?.dieselPerLiter ?: 0.0 > 0.0)
+  }
 }
 

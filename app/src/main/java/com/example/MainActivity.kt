@@ -390,7 +390,8 @@ fun MainAppContent(viewModel: GameViewModel) {
                             RoutesScreen(
                                 state = state,
                                 onToggleTrainAssignment = { routeId, trainId -> viewModel.toggleTrainAssignment(routeId, trainId) },
-                                onBidForRoute = { viewModel.tenderForRoute(it) }
+                                onBidForRoute = { viewModel.tenderForRoute(it) },
+                                onCancelContract = { viewModel.cancelContract(it) }
                             )
                         }
 

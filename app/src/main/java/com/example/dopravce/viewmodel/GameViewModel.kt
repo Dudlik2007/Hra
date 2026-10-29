@@ -473,27 +473,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun repairTrainUnit(unit: OwnedTrainUnit) {
-        val state = _gameState.value
-        if (unit.conditionPercent >= 100) {
-            _userMessage.value = "Vozidlo ${unit.customName} je již ve 100% technickém stavu."
-            return
-        }
-        val repairCost = ((100 - unit.conditionPercent) * 3_500L)
-        if (state.money < repairCost) {
-            _userMessage.value = "Nedostatek financí na generální revizi (${repairCost} Kč)!"
-            return
-        }
-
-        val updatedTrains = state.ownedTrains.map { t ->
-            if (t.id == unit.id) t.copy(conditionPercent = 100) else t
-        }
-        _gameState.value = state.copy(
-            money = state.money - repairCost,
-            ownedTrains = updatedTrains,
-            lastSavedTimestamp = System.currentTimeMillis()
-        )
-        _userMessage.value = "Generální revize vozidla ${unit.customName} dokončena! Stav obnoven na 100 %."
-        persist()
+        repairTrain(unit)
     }
 
     fun refreshUsedMarket() {
@@ -618,9 +598,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun repairTrain(unit: OwnedTrainUnit) {
         val state = _gameState.value
-        val cost = ((100 - unit.conditionPercent) * 1200L).coerceAtLeast(5000L)
+        val spec = TrainCatalog.getById(unit.specId)
+        if (unit.conditionPercent >= 100) {
+            _userMessage.value = "Vozidlo ${unit.customName} je již ve 100% technickém stavu."
+            return
+        }
+        val cost = unit.calculateRepairCost(spec)
         if (state.money < cost) {
-            _userMessage.value = "Nedostatek financí na generální údržbu (${cost} Kč)!"
+            _userMessage.value = "Nedostatek financí na servisní údržbu (${cost} Kč)!"
             return
         }
 
@@ -633,7 +618,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ownedTrains = updatedTrains,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Vozidlo ${unit.customName} prošlo kompletním servisem."
+        _userMessage.value = "Vozidlo ${unit.customName} prošlo servisem (${cost} Kč). Technický stav 100 %."
         persist()
     }
 
@@ -682,8 +667,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleTrainAssignment(routeId: String, trainUnitId: String) {
         val state = _gameState.value
         val contract = state.activeContracts.find { it.routeId == routeId } ?: return
+        val route = RouteCatalog.getById(routeId)
+        val train = state.ownedTrains.find { it.id == trainUnitId } ?: return
+        val trainSpec = TrainCatalog.getById(train.specId)
 
         val isAlreadyAssigned = contract.assignedTrainUnitIds.contains(trainUnitId)
+        if (!isAlreadyAssigned && route.traction == TractionType.DIESEL && trainSpec.traction == TractionType.ELECTRIC) {
+            _userMessage.value = "Elektrické vozidlo ${train.customName} nelze nasadit na nezatrolejovanou dieselovou trať ${route.name}!"
+            return
+        }
+
         val newUnitIds = if (isAlreadyAssigned) {
             contract.assignedTrainUnitIds.filter { it != trainUnitId }
         } else {
@@ -710,11 +703,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ownedTrains = updatedTrains,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        val train = state.ownedTrains.find { it.id == trainUnitId }
         _userMessage.value = if (isAlreadyAssigned) {
-            "Vozidlo ${train?.customName} odebráno ze zakázky."
+            "Vozidlo ${train.customName} odebráno ze zakázky."
         } else {
-            "Vozidlo ${train?.customName} přidáno k zakázce."
+            "Vozidlo ${train.customName} přidáno k zakázce."
         }
         persist()
     }
@@ -755,6 +747,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
             _userMessage.value = "Zvítězili jste ve výběrovém řízení na linku ${route.name}!"
         }
+        persist()
+    }
+
+    fun cancelContract(routeId: String) {
+        val state = _gameState.value
+        val contract = state.activeContracts.find { it.routeId == routeId } ?: return
+        val route = RouteCatalog.getById(routeId)
+
+        val penaltyFee = (route.roundVlKm * 30L).coerceAtLeast(75_000L)
+        val newReputation = (state.reputation - 6).coerceAtLeast(5)
+
+        val updatedContracts = state.activeContracts.filter { it.routeId != routeId }
+        val updatedTrains = state.ownedTrains.map { t ->
+            if (contract.assignedTrainUnitIds.contains(t.id)) t.copy(assignedRouteId = null) else t
+        }
+
+        _gameState.value = state.copy(
+            money = state.money - penaltyFee,
+            reputation = newReputation,
+            activeContracts = updatedContracts,
+            ownedTrains = updatedTrains,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Smlouva na linku ${route.name} byla předčasně ukončena. Uhrazena smluvní sankce ${penaltyFee} Kč."
         persist()
     }
 
@@ -848,6 +864,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // --- LOANS ---
     fun takeBankLoan(principal: Long, repayment: Long, rounds: Int, name: String) {
         val state = _gameState.value
+        if (state.activeLoans.any { it.name == name }) {
+            _userMessage.value = "Úvěr \"$name\" již máte aktivně sjednán! Další čerpání stejného produktu není povoleno."
+            return
+        }
+        if (state.money < -50_000L) {
+            _userMessage.value = "Banka zamítla úvěr z důvodu záporného hotovostního salda a rizika platební neschopnosti!"
+            return
+        }
+        if (state.activeLoans.size >= 3) {
+            _userMessage.value = "Banka nepovoluje čerpat více než 3 souběžné úvěry!"
+            return
+        }
+
         val loan = BankLoan(
             id = "loan_" + UUID.randomUUID().toString().take(6),
             principal = principal,
@@ -944,6 +973,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun executeRound(allowFuelShortage: Boolean = false) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Pro novou kariéru zahajte novou hru."
+            return
+        }
         if (state.currentRound == 0) {
             _userMessage.value = "Nejprve musíte dokončit Kolo 0 na Drážním úřadě!"
             return
@@ -1009,7 +1042,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
                 val hasDriver = (availableDrivers - usedDrivers) >= crewNeededDrivers
 
-                if (!hasDriver) {
+                val isTractionMismatch = (route.traction == TractionType.DIESEL && assignedUnits.any { TrainCatalog.getById(it.specId).traction == TractionType.ELECTRIC })
+                if (isTractionMismatch) {
+                    groundedRoutesCount++
+                    val penalty = (totalKm * 40L).coerceAtLeast(60_000L)
+                    totalPenalties += penalty
+                    satisfactionPenalty += 8
+                    groundedNarratives.add("Linka ${route.code} (${route.name}): Zákaz výjezdu! Elektrické vozidlo nemůže jezdit na nezatrolejované trati. Sankce ${penalty} Kč.")
+                } else if (!hasDriver) {
                     // GROUNDED! Vlak bez strojvedoucího nevyjede na trať!
                     groundedRoutesCount++
                     val penalty = (totalKm * 45L).coerceAtLeast(60_000L)

@@ -29,7 +29,8 @@ import java.util.Locale
 fun RoutesScreen(
     state: GameState,
     onToggleTrainAssignment: (routeId: String, trainId: String) -> Unit,
-    onBidForRoute: (RailwayRoute) -> Unit
+    onBidForRoute: (RailwayRoute) -> Unit,
+    onCancelContract: (routeId: String) -> Unit = {}
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     var selectedTab by remember { mutableStateOf(0) }
@@ -750,6 +751,17 @@ fun RoutesScreen(
                 confirmButton = {
                     Button(onClick = { routeToManage = null }) {
                         Text("Hotovo")
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = {
+                            onCancelContract(route.id)
+                            routeToManage = null
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalRed)
+                    ) {
+                        Text("Vypovědět smlouvu", color = SignalRed, fontSize = 12.sp)
                     }
                 }
             )
