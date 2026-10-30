@@ -207,6 +207,14 @@ class GameRepository(context: Context) {
         }
     }
 
+    fun clearGameState() {
+        prefs.edit()
+            .remove("saved_state")
+            .remove("saved_state_backup")
+            .remove("saved_state_corrupted")
+            .apply()
+    }
+
     fun loadGameState(): GameState? {
         val primary = prefs.getString("saved_state", null)
         if (primary != null) {
@@ -505,7 +513,7 @@ class GameRepository(context: Context) {
     }
 
     fun clearSavedGame() {
-        prefs.edit().remove("saved_state").apply()
+        clearGameState()
     }
 
     fun saveHallOfFameRecord(record: HallOfFameRecord) {

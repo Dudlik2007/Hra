@@ -65,9 +65,10 @@ data class OwnedTrainUnit(
     }
 
     fun calculateRepairCost(spec: TrainSpecification): Long {
-        if (conditionPercent >= 100) return 0L
+        val clampedCondition = conditionPercent.coerceIn(0, 100)
+        if (clampedCondition >= 100) return 0L
         val perPercent = (spec.purchaseCost / 250.0).toLong().coerceAtLeast(1_000L)
-        return ((100 - conditionPercent) * perPercent).coerceAtLeast(5_000L)
+        return ((100 - clampedCondition) * perPercent).coerceAtLeast(5_000L)
     }
 }
 

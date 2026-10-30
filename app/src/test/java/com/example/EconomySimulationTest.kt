@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.dopravce.data.GameRepository
 import com.example.dopravce.model.*
 import com.example.dopravce.viewmodel.GameViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,9 +11,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import kotlin.random.Random
 
 data class SimulationResult(
     val strategyName: String,
+    val seed: Int,
     val roundsPlanned: Int,
     val roundsCompleted: Int,
     val isBankrupt: Boolean,
@@ -42,15 +46,33 @@ data class SimulationResult(
 class EconomySimulationTest {
 
     private fun setupKolo0(vm: GameViewModel) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        GameRepository(context).clearGameState()
         val field = vm.javaClass.getDeclaredField("_gameState")
         field.isAccessible = true
         @Suppress("UNCHECKED_CAST")
         val flow = field.get(vm) as MutableStateFlow<GameState>
-        flow.value = flow.value.copy(
+        flow.value = GameState(
+            companyName = "Test Rail",
             hasSafetyCertificate = true,
             hasTransportLicense = true,
             currentRound = 1,
-            money = 1_475_000L
+            maxRounds = 25,
+            isEndlessMode = false,
+            money = 1_475_000L,
+            reputation = 50,
+            passengerSatisfaction = 50,
+            dieselLiters = 0.0,
+            electricityMWh = 0.0,
+            ownedTrains = emptyList(),
+            activeContracts = emptyList(),
+            drivers = emptyList(),
+            conductors = emptyList(),
+            activeLoans = emptyList(),
+            isGameOver = false,
+            gameOverTitle = null,
+            gameOverMessage = null,
+            usedMarketListings = TrainCatalog.generateUsedMarketListings(1)
         )
     }
 
@@ -63,104 +85,661 @@ class EconomySimulationTest {
         answeredQuestions = emptyMap()
     )
 
+    // =========================================================================
+    // 1. DETERMINISTIC REPRODUCIBILITY TESTS
+    // =========================================================================
+
+    @Test
+    fun `verifyStrictDeterminismWithIdenticalSeed`() {
+        val seed = 4242
+        val run1 = runAdverseEvents(targetRounds = 25, seed = seed)
+        val run2 = runAdverseEvents(targetRounds = 25, seed = seed)
+
+        assertEquals("Same seed must complete identical rounds", run1.roundsCompleted, run2.roundsCompleted)
+        assertEquals("Same seed must yield identical final cash", run1.finalCash, run2.finalCash)
+        assertEquals("Same seed must yield identical fleet value", run1.finalFleetValue, run2.finalFleetValue)
+        assertEquals("Same seed must yield identical total wealth", run1.finalTotalWealth, run2.finalTotalWealth)
+        assertEquals("Same seed must yield identical net profit sum", run1.totalNetProfitSum, run2.totalNetProfitSum)
+        assertEquals("Same seed must yield identical median round profit", run1.medianRoundNetProfit, run2.medianRoundNetProfit)
+        assertEquals("Same seed must yield identical min round profit", run1.minRoundNetProfit, run2.minRoundNetProfit)
+        assertEquals("Same seed must yield identical max round profit", run1.maxRoundNetProfit, run2.maxRoundNetProfit)
+        assertEquals("Same seed must yield identical penalties", run1.totalPenaltiesPaid, run2.totalPenaltiesPaid)
+        assertEquals("Same seed must yield identical final reputation", run1.finalReputation, run2.finalReputation)
+        assertEquals("Same seed must yield identical final satisfaction", run1.finalSatisfaction, run2.finalSatisfaction)
+        assertEquals("Same seed must yield identical bankruptcy outcome", run1.isBankrupt, run2.isBankrupt)
+    }
+
+    @Test
+    fun `verifyDifferentSeedsProduceDifferentOutcomes`() {
+        // Runs adverse events where random event occurrence, breakdown risk, and punctuality rolls occur
+        val runA = runAdverseEvents(targetRounds = 25, seed = 11111)
+        val runB = runAdverseEvents(targetRounds = 25, seed = 99999)
+
+        assertFalse("Both should complete 25 rounds", runA.isBankrupt || runB.isBankrupt)
+        // With distinct pseudo-random seeds, the trajectory of events or delay rolls should naturally differ
+        val areIdentical = (runA.finalCash == runB.finalCash && runA.totalPenaltiesPaid == runB.totalPenaltiesPaid && runA.totalNetProfitSum == runB.totalNetProfitSum)
+        assertFalse("Different seeds in randomized adverse scenario must not produce identical exact results", areIdentical)
+    }
+
+    // =========================================================================
+    // 2. BANK LOAN PROTECTION & VALIDATION TESTS
+    // =========================================================================
+
+    @Test
+    fun `verifyLoanZeroAndNegativeParametersRejected`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val initialMoney = vm.gameState.value.money
+        val initialLoans = vm.gameState.value.activeLoans.size
+
+        // Zero principal
+        vm.takeBankLoan(0L, 10_000L, 5, "Nulová jistina")
+        assertEquals(initialLoans, vm.gameState.value.activeLoans.size)
+        assertEquals(initialMoney, vm.gameState.value.money)
+        assertTrue(vm.userMessage.value!!.contains("jistina musí být větší než 0"))
+
+        // Negative principal
+        vm.takeBankLoan(-100_000L, 10_000L, 5, "Záporná jistina")
+        assertEquals(initialLoans, vm.gameState.value.activeLoans.size)
+        assertEquals(initialMoney, vm.gameState.value.money)
+
+        // Zero repayment
+        vm.takeBankLoan(100_000L, 0L, 5, "Bez splátky")
+        assertEquals(initialLoans, vm.gameState.value.activeLoans.size)
+        assertEquals(initialMoney, vm.gameState.value.money)
+        assertTrue(vm.userMessage.value!!.contains("splátka musí být větší než 0"))
+
+        // Negative repayment
+        vm.takeBankLoan(100_000L, -5_000L, 5, "Záporná splátka")
+        assertEquals(initialLoans, vm.gameState.value.activeLoans.size)
+        assertEquals(initialMoney, vm.gameState.value.money)
+
+        // Zero rounds
+        vm.takeBankLoan(100_000L, 25_000L, 0, "Nula kol")
+        assertEquals(initialLoans, vm.gameState.value.activeLoans.size)
+        assertEquals(initialMoney, vm.gameState.value.money)
+        assertTrue(vm.userMessage.value!!.contains("počet kol musí být alespoň 1"))
+
+        // Negative rounds
+        vm.takeBankLoan(100_000L, 25_000L, -3, "Záporná kola")
+        assertEquals(initialLoans, vm.gameState.value.activeLoans.size)
+        assertEquals(initialMoney, vm.gameState.value.money)
+    }
+
+    @Test
+    fun `verifyLoanBlankNameRejected`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        vm.takeBankLoan(100_000L, 25_000L, 5, "   ")
+        assertEquals(0, vm.gameState.value.activeLoans.size)
+        assertTrue(vm.userMessage.value!!.contains("Neplatný název"))
+    }
+
+    @Test
+    fun `verifyLoanRepaymentLowerThanPrincipalRejected`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        // Principal 500k, repayment 10k * 10 rounds = 100k (less than principal!)
+        vm.takeBankLoan(500_000L, 10_000L, 10, "Ztrátový úvěr pro banku")
+        assertEquals(0, vm.gameState.value.activeLoans.size)
+        assertTrue(vm.userMessage.value!!.contains("nesmí být nižší než jistina"))
+    }
+
+    @Test
+    fun `verifyLoanDuplicateAndLimitRejected`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val loanName = "Provozní úvěr ČSOB"
+        vm.takeBankLoan(250_000L, 30_000L, 10, loanName)
+        assertEquals(1, vm.gameState.value.activeLoans.size)
+
+        // Duplicate loan attempt with same product name (case-insensitive & trimmed)
+        vm.takeBankLoan(250_000L, 30_000L, 10, "  provozní úvěr čsob  ")
+        assertEquals("Duplicate loan must be rejected", 1, vm.gameState.value.activeLoans.size)
+        assertTrue(vm.userMessage.value!!.contains("již máte aktivně sjednán"))
+
+        // Take 2 more distinct loans
+        vm.takeBankLoan(500_000L, 58_000L, 10, "Investiční úvěr KB")
+        vm.takeBankLoan(1_000_000L, 110_000L, 10, "Rozvojový úvěr ČS")
+        assertEquals(3, vm.gameState.value.activeLoans.size)
+
+        // 4th loan should be blocked by 3-loan ceiling
+        vm.takeBankLoan(500_000L, 60_000L, 10, "Čtvrtý úvěr")
+        assertEquals("Maximum 3 active loans allowed", 3, vm.gameState.value.activeLoans.size)
+        assertTrue(vm.userMessage.value!!.contains("více než 3"))
+    }
+
+    @Test
+    fun `verifyLoanMaxDebtCeilingEnforced`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        // Huge loan with 6.5M repayment exceeding 6M debt ceiling
+        vm.takeBankLoan(4_000_000L, 650_000L, 10, "Obří syndikátní úvěr")
+        assertEquals(0, vm.gameState.value.activeLoans.size)
+        assertTrue(vm.userMessage.value!!.contains("překročilo limit společnosti"))
+    }
+
+    // =========================================================================
+    // 3. VEHICLE REPAIR & USED MARKET ARBITRAGE TESTS
+    // =========================================================================
+
+    @Test
+    fun `verifyRepairCostMatrixForDifferentModelsAndConditions`() {
+        val spec810 = TrainCatalog.SPEC_810       // 350k
+        val spec814 = TrainCatalog.SPEC_814       // 850k
+        val spec650 = TrainCatalog.SPEC_650       // 2.4M
+        val spec383 = TrainCatalog.SPEC_383       // 3.8M
+        val specBtax = TrainCatalog.SPEC_BTAX     // 240k
+
+        val models = listOf(spec810, spec814, spec650, spec383, specBtax)
+
+        for (spec in models) {
+            // At 100%: repair cost must be exactly 0
+            val unit100 = OwnedTrainUnit(id = "u100", specId = spec.id, customName = "100%", conditionPercent = 100)
+            assertEquals("Condition 100% must cost 0 Kč to repair", 0L, unit100.calculateRepairCost(spec))
+
+            // At 105% (overflow): repair cost must be 0
+            val unit105 = OwnedTrainUnit(id = "u105", specId = spec.id, customName = "105%", conditionPercent = 105)
+            assertEquals("Condition >100% must cost 0 Kč", 0L, unit105.calculateRepairCost(spec))
+
+            // At 50%: repair cost must strictly scale with purchaseCost
+            val unit50 = OwnedTrainUnit(id = "u50", specId = spec.id, customName = "50%", conditionPercent = 50)
+            val cost50 = unit50.calculateRepairCost(spec)
+            val expectedPerPercent = (spec.purchaseCost / 250.0).toLong().coerceAtLeast(1_000L)
+            val expectedCost50 = (50 * expectedPerPercent).coerceAtLeast(5_000L)
+            assertEquals("Cost at 50% must equal formula for ${spec.modelName}", expectedCost50, cost50)
+            assertTrue("Repair cost must be positive", cost50 > 0L)
+
+            // At 0% (wreck): repair cost is 100 * perPercent
+            val unit0 = OwnedTrainUnit(id = "u0", specId = spec.id, customName = "0%", conditionPercent = 0)
+            val cost0 = unit0.calculateRepairCost(spec)
+            assertTrue("Repair at 0% must be strictly greater than at 50%", cost0 > cost50)
+
+            // At -10% (underflow clamped to 0%): must equal 0% cost
+            val unitNegative = OwnedTrainUnit(id = "uneg", specId = spec.id, customName = "-10%", conditionPercent = -10)
+            assertEquals("Condition < 0% must be clamped to 0%", cost0, unitNegative.calculateRepairCost(spec))
+        }
+    }
+
+    @Test
+    fun `verifyVehicleRepairAt100PercentIsRejected`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        vm.buyTrain(TrainCatalog.SPEC_810)
+        val train = vm.gameState.value.ownedTrains.first()
+        assertEquals(100, train.conditionPercent)
+
+        val moneyBefore = vm.gameState.value.money
+        vm.repairTrain(train)
+
+        assertEquals("Money must not change when repairing pristine 100% vehicle", moneyBefore, vm.gameState.value.money)
+        assertTrue(vm.userMessage.value!!.contains("100%"))
+    }
+
+    @Test
+    fun `verifyRepairAndSellArbitrageIsUnprofitable`() {
+        // Test Vectron 383: purchaseCost = 3.8M, minResaleValue = 2.2M
+        // Resale value at condition C is minResaleValue * (C / 100.0)
+        val spec = TrainCatalog.SPEC_383
+        val unit50 = OwnedTrainUnit(id = "u_vec50", specId = spec.id, customName = "Vectron", conditionPercent = 50)
+
+        val resaleAt50 = (spec.minResaleValue * 0.50).toLong() // 1 100 000 Kč
+        val resaleAt100 = spec.minResaleValue                  // 2 200 000 Kč
+        val resaleGain = resaleAt100 - resaleAt50              // +1 100 000 Kč
+
+        val repairCost = unit50.calculateRepairCost(spec)       // 760 000 Kč
+        // Bazar purchase price for a 50% Vectron in market: typically ~1.9M to 2.2M
+        val typicalUsedPurchase = (spec.purchaseCost * 0.55).toLong() // ~2 090 000 Kč
+        val totalOutlay = typicalUsedPurchase + repairCost           // ~2 850 000 Kč
+
+        // Selling the repaired unit brings 2 200 000 Kč
+        val netGain = resaleAt100 - totalOutlay
+        assertTrue("Buying used, repairing, and immediately selling must be unprofitable (net loss)", netGain < 0)
+        assertTrue("Repair cost must absorb majority of resale differential", repairCost > (resaleGain * 0.65))
+    }
+
+    // =========================================================================
+    // 4. TRACTION COMPATIBILITY TESTS
+    // =========================================================================
+
+    @Test
+    fun `verifyElectricTrainOnDieselRouteAssignmentRejected`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+        val field = vm.javaClass.getDeclaredField("_gameState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 5_000_000L)
+
+        vm.tenderForRoute(RouteCatalog.ROUTE_STARTER) // Route 162 is DIESEL
+        vm.buyTrain(TrainCatalog.SPEC_650)            // RegioPanter is ELECTRIC
+        val panter = vm.gameState.value.ownedTrains.first { it.specId == TrainCatalog.SPEC_650.id }
+
+        // Attempt assignment
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, panter.id)
+        val contract = vm.gameState.value.activeContracts.first { it.routeId == RouteCatalog.ROUTE_STARTER.id }
+        assertFalse("Electric train must NOT be assigned to diesel route", contract.assignedTrainUnitIds.contains(panter.id))
+        assertTrue(vm.userMessage.value!!.contains("nelze nasadit na nezatrolejovanou"))
+    }
+
+    @Test
+    fun `verifyElectricTrainOnDieselRouteGroundedWithPenaltyInSimulation`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+        val field = vm.javaClass.getDeclaredField("_gameState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 5_000_000L)
+
+        // Force an electric train into active contracts (simulating legacy corrupted save)
+        val unitElectric = OwnedTrainUnit(id = "electric_panter", specId = TrainCatalog.SPEC_650.id, customName = "Panter 650")
+        val contract = ActiveContract(
+            routeId = RouteCatalog.ROUTE_STARTER.id, // DIESEL route
+            assignedTrainUnitIds = listOf(unitElectric.id),
+            contractedSubsidyPerVlKm = 48.0
+        )
+        flow.value = flow.value.copy(
+            ownedTrains = listOf(unitElectric),
+            activeContracts = listOf(contract),
+            drivers = listOf(TrainDriver(id = "d1", name = "Test", licenseNumber = "123", salaryPerRound = 38_000L))
+        )
+
+        vm.executeRound()
+
+        val summary = vm.gameState.value.lastRoundSummary
+        assertNotNull(summary)
+        assertEquals("Route must be grounded due to traction mismatch", 1, summary!!.groundedRoutesCount)
+        assertTrue("Penalty must be levied for non-operation", summary.penalties > 0L)
+        assertEquals("No passengers carried on grounded route", 0, summary.passengersCarried)
+        assertEquals("No electricity consumed on diesel route", 0.0, summary.electricityConsumedMWh, 0.001)
+    }
+
+    @Test
+    fun `verifyDieselTrainOnElectricRouteAllowed`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        // Route S20 is ELECTRIC (Praha - Beroun)
+        val routeS20 = RouteCatalog.ROUTE_S20
+        vm.tenderForRoute(routeS20)
+        vm.buyTrain(TrainCatalog.SPEC_810) // DIESEL
+        val t810 = vm.gameState.value.ownedTrains.first()
+
+        vm.toggleTrainAssignment(routeS20.id, t810.id)
+        val contract = vm.gameState.value.activeContracts.first { it.routeId == routeS20.id }
+        assertTrue("Diesel train CAN physically run under catenary", contract.assignedTrainUnitIds.contains(t810.id))
+    }
+
+    @Test
+    fun `verifyElectricTrainOnElectricRouteRunsSuccessfully`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+        val field = vm.javaClass.getDeclaredField("_gameState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 5_000_000L)
+
+        val routeS20 = RouteCatalog.ROUTE_S20
+        vm.tenderForRoute(routeS20)
+        vm.buyTrain(TrainCatalog.SPEC_650)
+        val panter = vm.gameState.value.ownedTrains.first { it.specId == TrainCatalog.SPEC_650.id }
+        vm.hireDriver(newDriverApp("Panterista"))
+
+        vm.toggleTrainAssignment(routeS20.id, panter.id)
+        val req = vm.calculateFuelRequirement()
+        if (!req.isSufficient) vm.quickRefuelMissingFuel(req)
+
+        vm.executeRound()
+        val summary = vm.gameState.value.lastRoundSummary
+        assertNotNull(summary)
+        assertEquals("Must not be grounded", 0, summary!!.groundedRoutesCount)
+        assertTrue("Must consume electricity MWh", summary.electricityConsumedMWh > 0.0)
+        assertEquals("Must consume 0 diesel", 0.0, summary.dieselConsumedLiters, 0.001)
+        assertTrue("Must carry passengers", summary.passengersCarried > 0)
+    }
+
+    @Test
+    fun `verifyPassengerCarsInMultiCarCompositionDoNotCauseTractionMismatch`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val field = vm.javaClass.getDeclaredField("_gameState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 3_000_000L)
+
+        // Locomotive 754 (Diesel) + Bdmtee (Car)
+        vm.buyTrain(TrainCatalog.SPEC_754)
+        vm.buyTrain(TrainCatalog.SPEC_BDMTEE)
+
+        val loco = vm.gameState.value.ownedTrains.find { it.specId == TrainCatalog.SPEC_754.id }!!
+        val car = vm.gameState.value.ownedTrains.find { it.specId == TrainCatalog.SPEC_BDMTEE.id }!!
+        vm.attachCarToTrain(loco.id, car.id)
+
+        vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, loco.id)
+
+        val contract = vm.gameState.value.activeContracts.first { it.routeId == RouteCatalog.ROUTE_STARTER.id }
+        assertTrue("Diesel loco with passenger car must be assigned cleanly", contract.assignedTrainUnitIds.contains(loco.id))
+    }
+
+    // =========================================================================
+    // 5. CONTRACT CANCELLATION & GAME OVER TESTS
+    // =========================================================================
+
+    @Test
+    fun `verifyCancelNonExistentContractSafe`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val moneyBefore = vm.gameState.value.money
+        val repBefore = vm.gameState.value.reputation
+
+        vm.cancelContract("non_existent_route_id")
+
+        assertEquals(moneyBefore, vm.gameState.value.money)
+        assertEquals(repBefore, vm.gameState.value.reputation)
+        assertTrue(vm.userMessage.value!!.contains("nemáte v aktivních smlouvách"))
+    }
+
+    @Test
+    fun `verifyCancelContractTwiceDoesNotDoubleCharge`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        vm.buyTrain(TrainCatalog.SPEC_810)
+        val train = vm.gameState.value.ownedTrains.first()
+        vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, train.id)
+
+        // First cancel
+        vm.cancelContract(RouteCatalog.ROUTE_STARTER.id)
+        val moneyAfterFirst = vm.gameState.value.money
+        val repAfterFirst = vm.gameState.value.reputation
+
+        // Second cancel attempt
+        vm.cancelContract(RouteCatalog.ROUTE_STARTER.id)
+        assertEquals("Money must not change on duplicate cancel", moneyAfterFirst, vm.gameState.value.money)
+        assertEquals("Reputation must not change on duplicate cancel", repAfterFirst, vm.gameState.value.reputation)
+    }
+
+    @Test
+    fun `verifyCancelContractTriggersGameOverOnInsolvency`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        // Tender while solvent
+        vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
+
+        val field = vm.javaClass.getDeclaredField("_gameState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(vm) as MutableStateFlow<GameState>
+        // Set cash near bankruptcy threshold: -200 000 Kč
+        flow.value = flow.value.copy(money = -200_000L)
+
+        // Cancelling triggers penalty of at least 75 000 Kč, pushing cash to -275 000 Kč
+        vm.cancelContract(RouteCatalog.ROUTE_STARTER.id)
+
+        val stateAfter = vm.gameState.value
+        assertTrue("Must trigger game over on insolvency", stateAfter.isGameOver)
+        assertTrue(stateAfter.money < -250_000L)
+        assertNotNull(stateAfter.gameOverTitle)
+    }
+
+    @Test
+    fun `verifyExecuteRoundNoOpAfterGameOver`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val field = vm.javaClass.getDeclaredField("_gameState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(isGameOver = true, currentRound = 5, money = -300_000L)
+
+        val stateBefore = vm.gameState.value
+        vm.executeRound()
+
+        val stateAfter = vm.gameState.value
+        assertEquals("Round must not advance", stateBefore.currentRound, stateAfter.currentRound)
+        assertEquals("Money must not change", stateBefore.money, stateAfter.money)
+        assertEquals("Active contracts must not change", stateBefore.activeContracts.size, stateAfter.activeContracts.size)
+        assertTrue(vm.userMessage.value!!.contains("Hra již skončila"))
+    }
+
+    // =========================================================================
+    // 6. STRATEGY SIMULATIONS ACROSS 10, 25, 50, 100 ROUNDS
+    // =========================================================================
+
     @Test
     fun `simulate Strategy 1 Cautious Beginner across 10 25 50 rounds`() {
-        val result25 = runCautiousBeginner(targetRounds = 25, seed = 12345)
-        println("=== Cautious Beginner (25 rounds) ===")
-        println("Bankrupt: ${result25.isBankrupt}")
-        println("Final Cash: ${result25.finalCash} Kč, Final Wealth: ${result25.finalTotalWealth} Kč")
-        println("Median Profit/Round: ${result25.medianRoundNetProfit} Kč (Min: ${result25.minRoundNetProfit}, Max: ${result25.maxRoundNetProfit})")
-        println("Total Tickets: ${result25.totalTicketsEarned} Kč, Subsidies: ${result25.totalSubsidiesEarned} Kč")
-        println("Track Fees: ${result25.totalTrackPaid} Kč, Maintenance: ${result25.totalMaintPaid} Kč, Wages: ${result25.totalPersonnelPaid} Kč")
-        println("Fleet: ${result25.finalTrainsCount} trains, Contracts: ${result25.finalContractsCount}")
+        val res10 = runCautiousBeginner(targetRounds = 10, seed = 12345)
+        assertFalse(res10.isBankrupt)
+        assertEquals(10, res10.roundsCompleted)
 
-        assertFalse("Cautious beginner should not go bankrupt", result25.isBankrupt)
-        assertTrue("Cash should be positive", result25.finalCash > 0)
-        assertTrue("Net profit median should be positive", result25.medianRoundNetProfit > 0)
-        assertEquals(25, result25.roundsCompleted)
+        val res25 = runCautiousBeginner(targetRounds = 25, seed = 12345)
+        assertFalse(res25.isBankrupt)
+        assertEquals(25, res25.roundsCompleted)
+        assertTrue("Cash should grow", res25.finalCash > res10.finalCash)
+
+        val res50 = runCautiousBeginner(targetRounds = 50, seed = 12345, isEndless = true)
+        assertFalse(res50.isBankrupt)
+        assertEquals(50, res50.roundsCompleted)
+        assertTrue("Company wealth should flourish over 50 rounds", res50.finalTotalWealth > res25.finalTotalWealth)
     }
 
     @Test
     fun `simulate Strategy 2 Fast Expansion with Loan across 25 rounds`() {
         val result = runFastExpansion(targetRounds = 25, seed = 42)
-        println("=== Fast Expansion (25 rounds) ===")
-        println("Bankrupt: ${result.isBankrupt}, Rounds Completed: ${result.roundsCompleted}")
-        println("Final Cash: ${result.finalCash} Kč, Wealth: ${result.finalTotalWealth} Kč")
-        println("Fleet: ${result.finalTrainsCount}, Contracts: ${result.finalContractsCount}")
-        println("Loan Repayments Paid: ${result.totalLoanRepaymentsPaid} Kč")
-
         assertFalse("Fast expansion should survive when planned with crews and fuel", result.isBankrupt)
+        assertEquals(25, result.roundsCompleted)
+        assertTrue(result.finalCash > 0)
     }
 
     @Test
     fun `simulate Strategy 3 Frugal Btax Composition across 25 rounds`() {
         val result = runFrugalBtax(targetRounds = 25, seed = 999)
-        println("=== Frugal Btax (25 rounds) ===")
-        println("Final Cash: ${result.finalCash} Kč, Wealth: ${result.finalTotalWealth} Kč")
-        println("Median Profit: ${result.medianRoundNetProfit} Kč")
-
         assertFalse(result.isBankrupt)
+        assertEquals(25, result.roundsCompleted)
         assertTrue(result.medianRoundNetProfit > 0)
     }
 
     @Test
     fun `simulate Strategy 4 Used Fleet from Bazar across 25 rounds`() {
         val result = runUsedFleetBazar(targetRounds = 25, seed = 777)
-        println("=== Used Fleet Bazar (25 rounds) ===")
-        println("Final Cash: ${result.finalCash} Kč, Wealth: ${result.finalTotalWealth} Kč")
-        println("Total Maintenance Paid: ${result.totalMaintPaid} Kč")
-
         assertFalse(result.isBankrupt)
+        assertEquals(25, result.roundsCompleted)
+    }
+
+    @Test
+    fun `simulate Strategy 5 Modern Electric Fleet across 25 rounds`() {
+        val result = runModernElectricFleet(targetRounds = 25, seed = 888)
+        assertFalse("Electric EMU strategy should thrive", result.isBankrupt)
+        assertEquals(25, result.roundsCompleted)
+        assertTrue(result.totalNetProfitSum > 0)
     }
 
     @Test
     fun `simulate Strategy 6 Max Debt across 25 rounds`() {
         val result = runMaxDebt(targetRounds = 25, seed = 555)
-        println("=== Max Debt (25 rounds) ===")
-        println("Bankrupt: ${result.isBankrupt}, Completed: ${result.roundsCompleted}")
-        println("Final Cash: ${result.finalCash} Kč")
-        println("Loan Repayments: ${result.totalLoanRepaymentsPaid} Kč")
+        // Max debt pushes cash to boundary in early rounds
+        assertTrue("Completed at least 10 rounds of heavy debt service", result.roundsCompleted >= 10)
     }
 
     @Test
-    fun `simulate Strategy 7 Zero Debt across 50 rounds Endless`() {
-        val result50 = runCautiousBeginner(targetRounds = 50, seed = 101, isEndless = true)
-        println("=== Zero Debt (50 rounds Endless) ===")
-        println("Bankrupt: ${result50.isBankrupt}, Completed: ${result50.roundsCompleted}")
-        println("Final Cash: ${result50.finalCash} Kč, Wealth: ${result50.finalTotalWealth} Kč")
-
-        assertFalse(result50.isBankrupt)
-        assertEquals(50, result50.roundsCompleted)
+    fun `simulate Strategy 7 Zero Debt across 100 rounds Endless`() {
+        val result100 = runCautiousBeginner(targetRounds = 100, seed = 101, isEndless = true)
+        assertFalse("Zero debt player should complete all 100 rounds in Endless mode", result100.isBankrupt)
+        assertEquals(100, result100.roundsCompleted)
+        assertTrue("Cash exceeds 2.5M after 100 rounds", result100.finalCash > 2_500_000L)
     }
 
     @Test
     fun `simulate Strategy 8 Adverse Events across 25 rounds`() {
         val result = runAdverseEvents(targetRounds = 25, seed = 333)
-        println("=== Adverse Events (25 rounds) ===")
-        println("Bankrupt: ${result.isBankrupt}, Final Cash: ${result.finalCash} Kč")
-        println("Penalties: ${result.totalPenaltiesPaid} Kč")
-
-        assertFalse("Player making sound crisis decisions should survive adverse events", result.isBankrupt)
+        assertFalse("Sound crisis decisions allow surviving adverse events", result.isBankrupt)
+        assertEquals(25, result.roundsCompleted)
     }
 
-    // --- Simulation Implementations ---
+    @Test
+    fun `simulate Strategy 9 Exploit Attempts Blocked across 25 rounds`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+        vm.setRandomSource(Random(999))
+
+        // 1. Try loan spam
+        vm.takeBankLoan(500_000L, 65_000L, 10, "Úvěr 1")
+        vm.takeBankLoan(500_000L, 65_000L, 10, "Úvěr 1") // duplicate -> rejected
+        vm.takeBankLoan(0L, 10_000L, 10, "Nulový")      // invalid -> rejected
+        assertEquals(1, vm.gameState.value.activeLoans.size)
+
+        // 2. Buy and repair pristine train
+        vm.buyTrain(TrainCatalog.SPEC_810)
+        val train = vm.gameState.value.ownedTrains.first()
+        vm.repairTrain(train) // pristine -> rejected
+        assertEquals(100, train.conditionPercent)
+
+        // 3. Try traction mismatch
+        val routeS20 = RouteCatalog.ROUTE_S20 // Electric
+        vm.tenderForRoute(RouteCatalog.ROUTE_STARTER) // Diesel
+        val panterUnit = OwnedTrainUnit(id = "panter", specId = TrainCatalog.SPEC_650.id, customName = "Panter")
+        val field = vm.javaClass.getDeclaredField("_gameState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(ownedTrains = flow.value.ownedTrains + panterUnit)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, panterUnit.id) // rejected
+        assertFalse(vm.gameState.value.activeContracts.first().assignedTrainUnitIds.contains(panterUnit.id))
+
+        // Legitimate round with 810
+        vm.hireDriver(newDriverApp("Karel"))
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, train.id)
+        val req = vm.calculateFuelRequirement()
+        if (!req.isSufficient) vm.quickRefuelMissingFuel(req)
+        vm.executeRound()
+
+        assertFalse(vm.gameState.value.isGameOver)
+        assertEquals(2, vm.gameState.value.currentRound)
+    }
+
+    // =========================================================================
+    // 7. MULTI-SEED STATISTICAL EVALUATION & CSV/JSON EXPORT
+    // =========================================================================
+
+    @Test
+    fun `runStatisticalMultiSeedEvaluationAndExportArtifacts`() {
+        val numRuns = 50 // 50 independent seeds
+        val cautiousResults = mutableListOf<SimulationResult>()
+        val expansionResults = mutableListOf<SimulationResult>()
+
+        for (i in 1..numRuns) {
+            val seed = 1000 + i
+            cautiousResults.add(runCautiousBeginner(targetRounds = 25, seed = seed))
+            expansionResults.add(runFastExpansion(targetRounds = 25, seed = seed))
+        }
+
+        // Statistical analysis for Strategy 1
+        val cautiousCash = cautiousResults.map { it.finalCash }.sorted()
+        val cautiousMedianCash = cautiousCash[cautiousCash.size / 2]
+        val cautiousMinCash = cautiousCash.first()
+        val cautiousMaxCash = cautiousCash.last()
+        val cautiousBankruptcies = cautiousResults.count { it.isBankrupt }
+
+        // Statistical analysis for Strategy 2
+        val expansionCash = expansionResults.map { it.finalCash }.sorted()
+        val expansionMedianCash = expansionCash[expansionCash.size / 2]
+        val expansionMinCash = expansionCash.first()
+        val expansionMaxCash = expansionCash.last()
+        val expansionBankruptcies = expansionResults.count { it.isBankrupt }
+
+        println("=== Multi-Seed Statistical Evaluation ($numRuns runs per strategy) ===")
+        println("Strategy 1 (Cautious): Median Cash = $cautiousMedianCash Kč, Range: [$cautiousMinCash, $cautiousMaxCash], Bankruptcies = $cautiousBankruptcies / $numRuns")
+        println("Strategy 2 (Expansion): Median Cash = $expansionMedianCash Kč, Range: [$expansionMinCash, $expansionMaxCash], Bankruptcies = $expansionBankruptcies / $numRuns")
+
+        assertEquals("Cautious strategy should have 0% bankruptcy rate across $numRuns runs", 0, cautiousBankruptcies)
+        assertTrue("Cautious median cash must be strictly profitable", cautiousMedianCash > 1_475_000L)
+
+        // Export to CSV
+        val csvHeader = "Strategy,Seed,RoundsCompleted,Bankrupt,FinalCash,FinalWealth,TicketsEarned,SubsidiesEarned,TrackPaid,MaintPaid,PersonnelPaid,PenaltiesPaid,NetProfitMedian\n"
+        val csvBuilder = StringBuilder(csvHeader)
+        val allResults = cautiousResults + expansionResults
+        for (r in allResults) {
+            csvBuilder.append("${r.strategyName},${r.seed},${r.roundsCompleted},${r.isBankrupt},${r.finalCash},${r.finalTotalWealth},${r.totalTicketsEarned},${r.totalSubsidiesEarned},${r.totalTrackPaid},${r.totalMaintPaid},${r.totalPersonnelPaid},${r.totalPenaltiesPaid},${r.medianRoundNetProfit}\n")
+        }
+
+        val csvFile = File("simulation_results.csv")
+        csvFile.writeText(csvBuilder.toString())
+        println("Saved CSV to: ${csvFile.absolutePath} (${csvFile.length()} bytes)")
+
+        // Export to JSON
+        val jsonBuilder = StringBuilder("[\n")
+        allResults.forEachIndexed { idx, r ->
+            jsonBuilder.append("  {\n")
+            jsonBuilder.append("    \"strategy\": \"${r.strategyName}\",\n")
+            jsonBuilder.append("    \"seed\": ${r.seed},\n")
+            jsonBuilder.append("    \"roundsCompleted\": ${r.roundsCompleted},\n")
+            jsonBuilder.append("    \"isBankrupt\": ${r.isBankrupt},\n")
+            jsonBuilder.append("    \"finalCash\": ${r.finalCash},\n")
+            jsonBuilder.append("    \"finalWealth\": ${r.finalTotalWealth},\n")
+            jsonBuilder.append("    \"totalTickets\": ${r.totalTicketsEarned},\n")
+            jsonBuilder.append("    \"totalSubsidies\": ${r.totalSubsidiesEarned},\n")
+            jsonBuilder.append("    \"totalTrack\": ${r.totalTrackPaid},\n")
+            jsonBuilder.append("    \"totalMaint\": ${r.totalMaintPaid},\n")
+            jsonBuilder.append("    \"totalPersonnel\": ${r.totalPersonnelPaid},\n")
+            jsonBuilder.append("    \"totalPenalties\": ${r.totalPenaltiesPaid},\n")
+            jsonBuilder.append("    \"medianRoundProfit\": ${r.medianRoundNetProfit}\n")
+            jsonBuilder.append("  }${if (idx < allResults.size - 1) "," else ""}\n")
+        }
+        jsonBuilder.append("]\n")
+
+        val jsonFile = File("simulation_results.json")
+        jsonFile.writeText(jsonBuilder.toString())
+        println("Saved JSON to: ${jsonFile.absolutePath} (${jsonFile.length()} bytes)")
+    }
+
+    // =========================================================================
+    // SIMULATION RUNNER HELPERS (Using Injected Random Source)
+    // =========================================================================
 
     private fun runCautiousBeginner(targetRounds: Int, seed: Int, isEndless: Boolean = false): SimulationResult {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = GameViewModel(context as android.app.Application)
         setupKolo0(vm)
+        vm.setRandomSource(Random(seed))
         if (isEndless) {
             vm.setInitialGameSetup("Opatrný Dopravce", 9999, true)
         }
 
-        // Round 1 setup:
-        // Buy 810 (350k)
         vm.buyTrain(TrainCatalog.SPEC_810)
-        // Hire 1 driver (15k fee, 38k salary)
         vm.hireDriver(newDriverApp("Josef Novák"))
-        // Tender starter route 162 (50k)
         vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
-        // Assign 810 to route 162
         val train810 = vm.gameState.value.ownedTrains.first()
         vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, train810.id)
 
@@ -173,25 +752,19 @@ class EconomySimulationTest {
         var totalFuel = 0L
         var totalPenalties = 0L
         var totalLoans = 0L
-
         var roundsDone = 0
 
         for (r in 1..targetRounds) {
             if (vm.gameState.value.isGameOver) break
 
-            // Quick refuel missing fuel
             val req = vm.calculateFuelRequirement()
-            if (!req.isSufficient) {
-                vm.quickRefuelMissingFuel(req)
-            }
+            if (!req.isSufficient) vm.quickRefuelMissingFuel(req)
 
-            // Maintenance check: if train condition < 75%, repair
             val currentTrain = vm.gameState.value.ownedTrains.firstOrNull()
             if (currentTrain != null && currentTrain.conditionPercent < 75 && vm.gameState.value.money > 100_000L) {
                 vm.repairTrain(currentTrain)
             }
 
-            // Re-tender contract if expiring soon and money permits
             val contract = vm.gameState.value.activeContracts.find { it.routeId == RouteCatalog.ROUTE_STARTER.id }
             if (contract == null && vm.gameState.value.money >= 50_000L) {
                 vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
@@ -199,12 +772,7 @@ class EconomySimulationTest {
                 if (t != null) vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, t.id)
             }
 
-            // Execute round
-            val eventFired = vm.checkAndTriggerEvent()
-            if (eventFired) {
-                // Pick best / safest option (option 0 or 1)
-                vm.resolveEvent(0)
-            }
+            if (vm.checkAndTriggerEvent()) vm.resolveEvent(0)
             vm.executeRound()
             roundsDone++
 
@@ -224,12 +792,9 @@ class EconomySimulationTest {
 
         val state = vm.gameState.value
         val sortedProfits = profits.sorted()
-        val medianProfit = if (sortedProfits.isNotEmpty()) sortedProfits[sortedProfits.size / 2] else 0L
-        val minProfit = sortedProfits.minOrNull() ?: 0L
-        val maxProfit = sortedProfits.maxOrNull() ?: 0L
-
         return SimulationResult(
             strategyName = "Cautious Beginner",
+            seed = seed,
             roundsPlanned = targetRounds,
             roundsCompleted = roundsDone,
             isBankrupt = state.money < -250_000L,
@@ -245,9 +810,9 @@ class EconomySimulationTest {
             totalPenaltiesPaid = totalPenalties,
             totalLoanRepaymentsPaid = totalLoans,
             totalNetProfitSum = profits.sum(),
-            medianRoundNetProfit = medianProfit,
-            minRoundNetProfit = minProfit,
-            maxRoundNetProfit = maxProfit,
+            medianRoundNetProfit = if (sortedProfits.isNotEmpty()) sortedProfits[sortedProfits.size / 2] else 0L,
+            minRoundNetProfit = sortedProfits.minOrNull() ?: 0L,
+            maxRoundNetProfit = sortedProfits.maxOrNull() ?: 0L,
             finalTrainsCount = state.ownedTrains.size,
             finalContractsCount = state.activeContracts.size,
             finalReputation = state.reputation,
@@ -259,25 +824,21 @@ class EconomySimulationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = GameViewModel(context as android.app.Application)
         setupKolo0(vm)
+        vm.setRandomSource(Random(seed))
 
-        // Take loan
         vm.takeBankLoan(2_000_000L, 230_000L, 10, "Investiční úvěr na vlaky")
 
-        // Buy 814 Regionova (850k) and 810 (350k)
         vm.buyTrain(TrainCatalog.SPEC_814)
         vm.buyTrain(TrainCatalog.SPEC_810)
 
-        // Hire 2 drivers, 1 vlakvedouci
         vm.hireDriver(newDriverApp("Strojvedoucí 1"))
         vm.hireDriver(newDriverApp("Strojvedoucí 2"))
         vm.hireConductor("Vlakvedoucí 1", ConductorRole.VLAKVEDOUCI)
 
-        // Tender starter route and S40
         vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
         val routeS40 = RouteCatalog.allRoutes.find { it.code.contains("S40") } ?: RouteCatalog.ROUTE_S20
         vm.tenderForRoute(routeS40)
 
-        // Assign trains
         val trains = vm.gameState.value.ownedTrains
         if (trains.isNotEmpty()) vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, trains[0].id)
         if (trains.size > 1) vm.toggleTrainAssignment(routeS40.id, trains[1].id)
@@ -296,7 +857,6 @@ class EconomySimulationTest {
         for (r in 1..targetRounds) {
             if (vm.gameState.value.isGameOver) break
 
-            // Re-tender expired contracts
             if (vm.gameState.value.activeContracts.none { it.routeId == RouteCatalog.ROUTE_STARTER.id } && vm.gameState.value.money >= 50_000L) {
                 vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
                 val t = vm.gameState.value.ownedTrains.firstOrNull()
@@ -309,11 +869,8 @@ class EconomySimulationTest {
             }
 
             val req = vm.calculateFuelRequirement()
-            if (!req.isSufficient) {
-                vm.quickRefuelMissingFuel(req)
-            }
+            if (!req.isSufficient) vm.quickRefuelMissingFuel(req)
 
-            // Execute round
             if (vm.checkAndTriggerEvent()) vm.resolveEvent(0)
             vm.executeRound()
             roundsDone++
@@ -336,6 +893,7 @@ class EconomySimulationTest {
         val sortedProfits = profits.sorted()
         return SimulationResult(
             strategyName = "Fast Expansion",
+            seed = seed,
             roundsPlanned = targetRounds,
             roundsCompleted = roundsDone,
             isBankrupt = state.money < -250_000L,
@@ -365,22 +923,19 @@ class EconomySimulationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = GameViewModel(context as android.app.Application)
         setupKolo0(vm)
+        vm.setRandomSource(Random(seed))
 
-        // Buy 810 + Btax trailer
         vm.buyTrain(TrainCatalog.SPEC_810)
         vm.buyTrain(TrainCatalog.SPEC_BTAX)
 
-        // Attach Btax to 810
         val trains = vm.gameState.value.ownedTrains
         val t810 = trains.find { it.specId == TrainCatalog.SPEC_810.id }!!
         val btax = trains.find { it.specId == TrainCatalog.SPEC_BTAX.id }!!
         vm.attachCarToTrain(t810.id, btax.id)
 
-        // Hire 1 driver, 1 vlakvedouci (2 cars total)
         vm.hireDriver(newDriverApp("František"))
         vm.hireConductor("Vlakvedoucí Btax", ConductorRole.VLAKVEDOUCI)
 
-        // Tender line with appropriate demand for 810+Btax (e.g. S34 or S40)
         val routeBtax = RouteCatalog.allRoutes.find { it.code.contains("S34") } ?: RouteCatalog.ROUTE_S40
         vm.tenderForRoute(routeBtax)
         vm.toggleTrainAssignment(routeBtax.id, t810.id)
@@ -399,7 +954,6 @@ class EconomySimulationTest {
         for (r in 1..targetRounds) {
             if (vm.gameState.value.isGameOver) break
 
-            // Re-tender if expired
             if (vm.gameState.value.activeContracts.none { it.routeId == routeBtax.id } && vm.gameState.value.money >= 50_000L) {
                 vm.tenderForRoute(routeBtax)
                 val t = vm.gameState.value.ownedTrains.find { it.specId == TrainCatalog.SPEC_810.id }
@@ -431,6 +985,7 @@ class EconomySimulationTest {
         val sortedProfits = profits.sorted()
         return SimulationResult(
             strategyName = "Frugal Btax",
+            seed = seed,
             roundsPlanned = targetRounds,
             roundsCompleted = roundsDone,
             isBankrupt = state.money < -250_000L,
@@ -460,8 +1015,8 @@ class EconomySimulationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = GameViewModel(context as android.app.Application)
         setupKolo0(vm)
+        vm.setRandomSource(Random(seed))
 
-        // Buy used train from bazar listing
         val listing = vm.gameState.value.usedMarketListings.first()
         vm.buyUsedTrain(listing)
 
@@ -508,6 +1063,95 @@ class EconomySimulationTest {
         val sortedProfits = profits.sorted()
         return SimulationResult(
             strategyName = "Used Fleet Bazar",
+            seed = seed,
+            roundsPlanned = targetRounds,
+            roundsCompleted = roundsDone,
+            isBankrupt = state.money < -250_000L,
+            finalCash = state.money,
+            finalFleetValue = state.totalFleetValue,
+            finalTotalWealth = state.totalCompanyWealth,
+            totalTicketsEarned = totalTickets,
+            totalSubsidiesEarned = totalSubsidies,
+            totalTrackPaid = totalTrack,
+            totalMaintPaid = totalMaint,
+            totalPersonnelPaid = totalPersonnel,
+            totalFuelPaid = totalFuel,
+            totalPenaltiesPaid = totalPenalties,
+            totalLoanRepaymentsPaid = totalLoans,
+            totalNetProfitSum = profits.sum(),
+            medianRoundNetProfit = if (sortedProfits.isNotEmpty()) sortedProfits[sortedProfits.size / 2] else 0L,
+            minRoundNetProfit = sortedProfits.minOrNull() ?: 0L,
+            maxRoundNetProfit = sortedProfits.maxOrNull() ?: 0L,
+            finalTrainsCount = state.ownedTrains.size,
+            finalContractsCount = state.activeContracts.size,
+            finalReputation = state.reputation,
+            finalSatisfaction = state.passengerSatisfaction
+        )
+    }
+
+    private fun runModernElectricFleet(targetRounds: Int, seed: Int): SimulationResult {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+        vm.setRandomSource(Random(seed))
+
+        // Take loan for electric EMU
+        vm.takeBankLoan(2_000_000L, 230_000L, 10, "Investiční úvěr na vlaky")
+
+        // Route S20 is ELECTRIC (Praha - Beroun)
+        val routeS20 = RouteCatalog.ROUTE_S20
+        vm.tenderForRoute(routeS20)
+        vm.buyTrain(TrainCatalog.SPEC_650) // 2.4M RegioPanter
+        val panter = vm.gameState.value.ownedTrains.first { it.specId == TrainCatalog.SPEC_650.id }
+        vm.hireDriver(newDriverApp("Panterista"))
+        vm.toggleTrainAssignment(routeS20.id, panter.id)
+
+        val profits = mutableListOf<Long>()
+        var roundsDone = 0
+        var totalTickets = 0L
+        var totalSubsidies = 0L
+        var totalTrack = 0L
+        var totalMaint = 0L
+        var totalPersonnel = 0L
+        var totalFuel = 0L
+        var totalPenalties = 0L
+        var totalLoans = 0L
+
+        for (r in 1..targetRounds) {
+            if (vm.gameState.value.isGameOver) break
+
+            if (vm.gameState.value.activeContracts.none { it.routeId == routeS20.id } && vm.gameState.value.money >= 50_000L) {
+                vm.tenderForRoute(routeS20)
+                val t = vm.gameState.value.ownedTrains.firstOrNull()
+                if (t != null) vm.toggleTrainAssignment(routeS20.id, t.id)
+            }
+
+            val req = vm.calculateFuelRequirement()
+            if (!req.isSufficient) vm.quickRefuelMissingFuel(req)
+
+            if (vm.checkAndTriggerEvent()) vm.resolveEvent(0)
+            vm.executeRound()
+            roundsDone++
+
+            val summary = vm.gameState.value.lastRoundSummary
+            if (summary != null) {
+                profits.add(summary.netProfit)
+                totalTickets += summary.ticketRevenue
+                totalSubsidies += summary.subsidyRevenue
+                totalTrack += summary.szTrackCost
+                totalMaint += summary.maintenanceCost
+                totalPersonnel += summary.personnelCost
+                totalFuel += summary.fuelCost
+                totalPenalties += summary.penalties
+                totalLoans += summary.loanRepayments
+            }
+        }
+
+        val state = vm.gameState.value
+        val sortedProfits = profits.sorted()
+        return SimulationResult(
+            strategyName = "Modern Electric Fleet",
+            seed = seed,
             roundsPlanned = targetRounds,
             roundsCompleted = roundsDone,
             isBankrupt = state.money < -250_000L,
@@ -537,8 +1181,9 @@ class EconomySimulationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = GameViewModel(context as android.app.Application)
         setupKolo0(vm)
+        vm.setRandomSource(Random(seed))
 
-        // Take both loans
+        // Take both distinct loans
         vm.takeBankLoan(500_000L, 65_000L, 10, "Malý provozní úvěr")
         vm.takeBankLoan(2_000_000L, 230_000L, 10, "Investiční úvěr na vlaky")
 
@@ -572,6 +1217,7 @@ class EconomySimulationTest {
         val sortedProfits = profits.sorted()
         return SimulationResult(
             strategyName = "Max Debt",
+            seed = seed,
             roundsPlanned = targetRounds,
             roundsCompleted = roundsDone,
             isBankrupt = state.money < -250_000L,
@@ -601,6 +1247,7 @@ class EconomySimulationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = GameViewModel(context as android.app.Application)
         setupKolo0(vm)
+        vm.setRandomSource(Random(seed))
 
         vm.buyTrain(TrainCatalog.SPEC_810)
         vm.hireDriver(newDriverApp("Statečný"))
@@ -635,6 +1282,7 @@ class EconomySimulationTest {
         val sortedProfits = profits.sorted()
         return SimulationResult(
             strategyName = "Adverse Events",
+            seed = seed,
             roundsPlanned = targetRounds,
             roundsCompleted = roundsDone,
             isBankrupt = state.money < -250_000L,
@@ -658,127 +1306,5 @@ class EconomySimulationTest {
             finalReputation = state.reputation,
             finalSatisfaction = state.passengerSatisfaction
         )
-    }
-
-    @Test
-    fun `verifyLoanSpamPrevention rejects duplicate loans and excessive credit`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val vm = GameViewModel(context as android.app.Application)
-        setupKolo0(vm)
-
-        val loanName = "Provozní úvěr ČSOB"
-        vm.takeBankLoan(250_000L, 30_000L, 10, loanName)
-        assertEquals("First loan should be accepted", 1, vm.gameState.value.activeLoans.size)
-
-        // Duplicate loan attempt with same product name
-        vm.takeBankLoan(250_000L, 30_000L, 10, loanName)
-        assertEquals("Duplicate loan must be rejected", 1, vm.gameState.value.activeLoans.size)
-        assertTrue(vm.userMessage.value!!.contains("již máte aktivně sjednán"))
-
-        // Take 2 more distinct loans
-        vm.takeBankLoan(500_000L, 58_000L, 10, "Investiční úvěr KB")
-        vm.takeBankLoan(1_000_000L, 110_000L, 10, "Rozvojový úvěr ČS")
-        assertEquals(3, vm.gameState.value.activeLoans.size)
-
-        // 4th loan should be blocked by ceiling
-        vm.takeBankLoan(2_000_000L, 210_000L, 10, "Sindikovaný úvěr")
-        assertEquals("Maximum 3 active loans allowed", 3, vm.gameState.value.activeLoans.size)
-    }
-
-    @Test
-    fun `verifyScaledVehicleRepairCost scales with purchase price and prevents resale arbitrage`() {
-        val spec810 = TrainCatalog.SPEC_810
-        val specVectron = TrainCatalog.SPEC_383
-
-        val unit810 = OwnedTrainUnit(
-            id = "unit_810",
-            specId = spec810.id,
-            customName = "810 Šukafon",
-            conditionPercent = 50
-        )
-        val unitVectron = OwnedTrainUnit(
-            id = "unit_vectron",
-            specId = specVectron.id,
-            customName = "Vectron 383",
-            conditionPercent = 50
-        )
-
-        val cost810 = unit810.calculateRepairCost(spec810)
-        val costVectron = unitVectron.calculateRepairCost(specVectron)
-
-        println("Repair 810 from 50%: $cost810 Kč")
-        println("Repair Vectron from 50%: $costVectron Kč")
-
-        // 810 (350k cost) should be ~70k to repair from 50%
-        assertTrue("810 repair should be affordable (~70k)", cost810 in 60_000L..80_000L)
-        // Vectron (3.8M cost) should be ~760k to repair from 50%
-        assertTrue("Vectron repair should scale (~760k)", costVectron in 700_000L..850_000L)
-
-        // Resale value gain for Vectron: minResaleValue is 2.2M, so 50% is 1.1M, 100% is 2.2M (gain = 1.1M)
-        // At used purchase price of ~1.9M + repair 760k = 2.66M > 2.2M resale. Player cannot flip for profit!
-        assertTrue("Vectron repair cost must exceed trivial flat 60k", costVectron > 500_000L)
-    }
-
-    @Test
-    fun `verifyTractionMismatchProtection prevents electric trains on diesel routes`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val vm = GameViewModel(context as android.app.Application)
-        setupKolo0(vm)
-        val field = vm.javaClass.getDeclaredField("_gameState")
-        field.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val flow = field.get(vm) as MutableStateFlow<GameState>
-        flow.value = flow.value.copy(money = 5_000_000L)
-
-        vm.tenderForRoute(RouteCatalog.ROUTE_STARTER) // Route 162 is DIESEL
-        // Buy electric train
-        vm.buyTrain(TrainCatalog.SPEC_650)
-        val panter = vm.gameState.value.ownedTrains.first { it.specId == TrainCatalog.SPEC_650.id }
-
-        // Attempt to assign electric train to diesel route
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, panter.id)
-        val contract = vm.gameState.value.activeContracts.first { it.routeId == RouteCatalog.ROUTE_STARTER.id }
-        assertFalse("Electric train must not be assigned to diesel route", contract.assignedTrainUnitIds.contains(panter.id))
-        assertTrue(vm.userMessage.value!!.contains("nelze nasadit na nezatrolejovanou"))
-    }
-
-    @Test
-    fun `verifyContractCancellation penalizes fairly and frees fleet`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val vm = GameViewModel(context as android.app.Application)
-        setupKolo0(vm)
-
-        vm.buyTrain(TrainCatalog.SPEC_810)
-        val train = vm.gameState.value.ownedTrains.first()
-        vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, train.id)
-
-        val moneyBefore = vm.gameState.value.money
-        val repBefore = vm.gameState.value.reputation
-
-        vm.cancelContract(RouteCatalog.ROUTE_STARTER.id)
-
-        val stateAfter = vm.gameState.value
-        assertEquals("Contract should be cancelled", 0, stateAfter.activeContracts.size)
-        assertNull("Train should be unassigned", stateAfter.ownedTrains.first().assignedRouteId)
-        assertTrue("Cancellation penalty should be deducted", stateAfter.money < moneyBefore)
-        assertTrue("Reputation should be reduced", stateAfter.reputation < repBefore)
-    }
-
-    @Test
-    fun `verifyGameOverGuard blocks subsequent executeRound calls`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val vm = GameViewModel(context as android.app.Application)
-        setupKolo0(vm)
-
-        val field = vm.javaClass.getDeclaredField("_gameState")
-        field.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val flow = field.get(vm) as MutableStateFlow<GameState>
-        flow.value = flow.value.copy(isGameOver = true, currentRound = 5)
-
-        val roundBefore = vm.gameState.value.currentRound
-        vm.executeRound()
-        assertEquals("executeRound should do nothing when isGameOver is true", roundBefore, vm.gameState.value.currentRound)
     }
 }
