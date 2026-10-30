@@ -88,6 +88,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setCompanyName(newName: String) {
+        if (_gameState.value.isGameOver) return
         if (newName.isNotBlank()) {
             _gameState.value = _gameState.value.copy(
                 companyName = newName.trim(),
@@ -98,6 +99,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setInitialGameSetup(newName: String, rounds: Int, isEndless: Boolean) {
+        if (_gameState.value.isGameOver) return
         if (newName.isNotBlank()) {
             _gameState.value = _gameState.value.copy(
                 companyName = newName.trim(),
@@ -284,6 +286,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // --- STORY & KOLO 0 ---
     fun advanceStory(option: StoryDialogOption) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
 
         // Check fee
         if (option.feeRequired > 0 && state.money < option.feeRequired) {
@@ -339,6 +345,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // --- PERSONNEL & CREWS ---
     fun hireDriver(application: DriverLicenseApplication) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val fee = 15_000L
         if (state.money < fee) {
             _userMessage.value = "Nedostatek financí na poplatek zkoušky strojvedoucího (${fee} Kč)!"
@@ -369,6 +379,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun fireDriver(driver: TrainDriver) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         _gameState.value = state.copy(
             drivers = state.drivers.filter { it.id != driver.id },
             lastSavedTimestamp = System.currentTimeMillis()
@@ -379,6 +393,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun hireConductor(name: String, role: ConductorRole) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val salary = if (role == ConductorRole.VLAKVEDOUCI) 35_000L else 28_000L
         val newConductor = TrainConductor(
             id = "cond_" + UUID.randomUUID().toString().take(6),
@@ -400,6 +418,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun fireConductor(conductor: TrainConductor) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         _gameState.value = state.copy(
             conductors = state.conductors.filter { it.id != conductor.id },
             lastSavedTimestamp = System.currentTimeMillis()
@@ -410,6 +432,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun buyTrain(spec: TrainSpecification) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         if (state.money < spec.purchaseCost) {
             _userMessage.value = "Nedostatek financí na nákup vozidla ${spec.modelName}!"
             return
@@ -444,6 +470,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun buyUsedTrain(listing: UsedTrainListing) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         if (state.money < listing.purchasePrice) {
             _userMessage.value = "Nedostatek financí na koupi ojetého vozidla (${listing.purchasePrice} Kč)!"
             return
@@ -485,6 +515,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshUsedMarket() {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val newSeed = state.currentRound + 1
         _gameState.value = state.copy(
             usedMarketListings = TrainCatalog.generateUsedMarketListings(newSeed),
@@ -496,6 +530,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retrofitTrainEtcs(unit: OwnedTrainUnit) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val spec = TrainCatalog.getById(unit.specId)
         if (unit.hasEtcs) {
             _userMessage.value = "Vozidlo ${unit.customName} již má ETCS Level 2 nainstalováno."
@@ -531,6 +569,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retrofitTrainWifi(unit: OwnedTrainUnit) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         if (unit.hasWifi) {
             _userMessage.value = "Vozidlo ${unit.customName} již má Wi-Fi nainstalováno."
             return
@@ -561,6 +603,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sellTrain(unit: OwnedTrainUnit) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         if (state.ownedTrains.size <= 1) {
             _userMessage.value = "Nemůžete prodat své jediné vozidlo!"
             return
@@ -590,6 +636,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val targetTrain = state.ownedTrains.find { it.id == unitId } ?: return
         val oldName = targetTrain.customName
         val updatedTrains = state.ownedTrains.map { t ->
@@ -605,6 +655,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun repairTrain(unit: OwnedTrainUnit) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val currentUnit = state.ownedTrains.find { it.id == unit.id } ?: return
         val spec = TrainCatalog.getById(currentUnit.specId)
         if (currentUnit.conditionPercent >= 100) {
@@ -636,6 +690,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun attachCarToTrain(leadUnitId: String, carUnitId: String) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val lead = state.ownedTrains.find { it.id == leadUnitId } ?: return
         val car = state.ownedTrains.find { it.id == carUnitId } ?: return
 
@@ -658,6 +716,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun detachCarFromTrain(leadUnitId: String, carUnitId: String) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val lead = state.ownedTrains.find { it.id == leadUnitId } ?: return
         val car = state.ownedTrains.find { it.id == carUnitId }
 
@@ -678,6 +740,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // --- ROUTES & MULTIPLE TRAINS ASSIGNMENT ---
     fun toggleTrainAssignment(routeId: String, trainUnitId: String) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val contract = state.activeContracts.find { it.routeId == routeId } ?: return
         val route = RouteCatalog.getById(routeId)
         val train = state.ownedTrains.find { it.id == trainUnitId } ?: return
@@ -725,6 +791,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun tenderForRoute(route: RailwayRoute) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         if (!state.hasTransportLicense) {
             _userMessage.value = "Nemáte platnou Licenci od Drážního úřadu!"
             return
@@ -815,6 +885,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun buyDiesel(liters: Double) {
         if (liters <= 0.0) return
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val cost = (liters * state.fuelPrices.dieselPerLiter).toLong().coerceAtLeast(1L)
         if (state.money < cost) {
             _userMessage.value = "Nedostatek financí na nákup ${liters.toInt()} l nafty (${cost} Kč)!"
@@ -835,6 +909,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun buyElectricity(mwh: Double) {
         if (mwh <= 0.0) return
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val cost = (mwh * state.fuelPrices.electricityPerMWh).toLong().coerceAtLeast(1L)
         if (state.money < cost) {
             _userMessage.value = "Nedostatek financí na nákup ${String.format(Locale.US, "%.1f", mwh)} MWh elektřiny (${cost} Kč)!"
@@ -852,6 +930,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun buyCoffeeBags(bags: Int) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val cost = bags * 2000L
         if (state.money < cost) {
             _userMessage.value = "Nedostatek financí na nákup kávy!"
@@ -870,6 +952,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // --- COMPLEMENTARY SERVICES ---
     fun activateService(serviceType: ComplementaryServiceType, permanent: Boolean) {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
         val cost = if (permanent) serviceType.permanentCost else serviceType.oneRoundCost
 
         if (state.money < cost) {
@@ -949,6 +1035,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val nominalAmort = principal / rounds
+        val remainder = principal % rounds
+        val finalRoundAmort = nominalAmort + remainder
+        if (repayment < finalRoundAmort) {
+            _userMessage.value = "Neplatné parametry úvěru: splátka ($repayment Kč) nestačí na úmor v posledním kole ($finalRoundAmort Kč)!"
+            return
+        }
+
         val currentTotalDebt = state.activeLoans.sumOf { it.roundRepayment * it.roundsRemaining }
         val maxAllowedDebt = 6_000_000L
         if (currentTotalDebt + totalRepayment > maxAllowedDebt) {
@@ -961,7 +1055,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             principal = principal,
             roundRepayment = repayment,
             roundsRemaining = rounds,
-            name = trimmedName
+            name = trimmedName,
+            initialRounds = rounds,
+            remainingPrincipal = principal
         )
 
         _gameState.value = state.copy(
@@ -975,25 +1071,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun repayLoanEarly(loan: BankLoan) {
         val state = _gameState.value
-        val remainingDebt = loan.roundRepayment * loan.roundsRemaining
-        if (state.money < remainingDebt) {
-            _userMessage.value = "Nedostatek financí na předčasné splacení úvěru (${remainingDebt} Kč)!"
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
+        val currentLoan = state.activeLoans.find { it.id == loan.id } ?: return
+        val payoffAmount = currentLoan.remainingPrincipal
+        if (state.money < payoffAmount) {
+            _userMessage.value = "Nedostatek financí na předčasné splacení jistiny úvěru (${payoffAmount} Kč)!"
             return
         }
 
         _gameState.value = state.copy(
-            money = state.money - remainingDebt,
-            activeLoans = state.activeLoans.filter { it.id != loan.id },
+            money = state.money - payoffAmount,
+            activeLoans = state.activeLoans.filter { it.id != currentLoan.id },
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Úvěr ${loan.name} byl předčasně splacen."
+        _userMessage.value = "Úvěr ${currentLoan.name} byl předčasně splacen v plné výši jistiny (${payoffAmount} Kč). Budoucí úroky byly odpuštěny!"
         persist()
     }
 
     // --- EVENTS & ROUND EXECUTION ---
     fun checkAndTriggerEvent(): Boolean {
         val state = _gameState.value
-        if (state.activeContracts.isEmpty()) return false
+        if (state.isGameOver || state.activeContracts.isEmpty()) return false
 
         if (randomSource.nextInt(100) < 65) {
             val event = EventCatalog.allEvents.random(randomSource)
@@ -1006,6 +1107,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resolveEvent(optionIndex: Int) {
         val state = _gameState.value
+        if (state.isGameOver) return
         val event = state.currentActiveEvent ?: return
         val option = event.options.getOrNull(optionIndex) ?: return
 
@@ -1025,6 +1127,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun quickRefuelMissingFuel(req: FuelRequirement = calculateFuelRequirement()): Boolean {
         val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return false
+        }
         if (req.isSufficient) {
             _userMessage.value = "Zásoby paliva a elektřiny jsou již dostatečné."
             return true
@@ -1300,10 +1406,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (left > 0) c.copy(contractRoundsLeft = left) else null
         }
 
-        // Loans decrement
+        // Loans decrement and amortization
         val updatedLoans = state.activeLoans.mapNotNull { l ->
             val left = l.roundsRemaining - 1
-            if (left > 0) l.copy(roundsRemaining = left) else null
+            if (left > 0) {
+                val nominalAmort = l.principal / l.initialRounds.coerceAtLeast(1)
+                val actualAmort = nominalAmort.coerceAtMost(l.remainingPrincipal)
+                val newPrincipal = (l.remainingPrincipal - actualAmort).coerceAtLeast(0L)
+                l.copy(
+                    roundsRemaining = left,
+                    remainingPrincipal = newPrincipal
+                )
+            } else {
+                null // Poslední kolo dokončeno: zbývající jistina je plně umořena, úvěr zaniká
+            }
         }
 
         // Services decrement

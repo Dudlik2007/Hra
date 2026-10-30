@@ -533,6 +533,111 @@ class EconomySimulationTest {
         assertTrue(vm.userMessage.value!!.contains("Hra již skončila"))
     }
 
+    @Test
+    fun `verifyAllMutationsBlockedAfterGameOver`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        // Setup an initial fleet, driver, conductor, and loan before game over
+        vm.buyTrain(TrainCatalog.SPEC_810)
+        val initialTrain = vm.gameState.value.ownedTrains.first()
+        vm.hireDriver(newDriverApp("Karel"))
+        val initialDriver = vm.gameState.value.drivers.first()
+        vm.hireConductor("Jan", ConductorRole.PRUVODCI)
+        val initialConductor = vm.gameState.value.conductors.first()
+        vm.takeBankLoan(250_000L, 30_000L, 10, "Předbankrotový úvěr")
+        val initialLoan = vm.gameState.value.activeLoans.first()
+
+        // Trigger Game Over
+        val field = vm.javaClass.getDeclaredField("_gameState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(
+            isGameOver = true,
+            gameOverTitle = "Konec hry",
+            gameOverMessage = "Firma v insolvenci"
+        )
+
+        val frozenState = vm.gameState.value
+        assertTrue("Game must be marked as over", frozenState.isGameOver)
+
+        // 1. Vehicle purchases & used market
+        vm.buyTrain(TrainCatalog.SPEC_814)
+        assertEquals("Fleet size must not increase", frozenState.ownedTrains.size, vm.gameState.value.ownedTrains.size)
+        assertEquals("Money must not decrease on buyTrain", frozenState.money, vm.gameState.value.money)
+
+        val usedListing = frozenState.usedMarketListings.firstOrNull()
+        if (usedListing != null) {
+            vm.buyUsedTrain(usedListing)
+            assertEquals("Fleet size must not increase on buyUsedTrain", frozenState.ownedTrains.size, vm.gameState.value.ownedTrains.size)
+        }
+        vm.refreshUsedMarket()
+        assertEquals("Used market must not change after game over", frozenState.usedMarketListings, vm.gameState.value.usedMarketListings)
+
+        // 2. Train modifications, renaming, repairs & retrofits
+        vm.sellTrain(initialTrain)
+        assertEquals("Cannot sell train after game over", frozenState.ownedTrains.size, vm.gameState.value.ownedTrains.size)
+
+        vm.renameTrain(initialTrain.id, "Zakázané Jméno")
+        assertEquals("Cannot rename train after game over", initialTrain.customName, vm.gameState.value.ownedTrains.first().customName)
+
+        vm.repairTrain(initialTrain)
+        assertEquals("Cannot repair train after game over", frozenState.money, vm.gameState.value.money)
+
+        vm.retrofitTrainEtcs(initialTrain)
+        assertFalse("Cannot retrofit ETCS after game over", vm.gameState.value.ownedTrains.first().hasEtcs)
+
+        vm.retrofitTrainWifi(initialTrain)
+        assertFalse("Cannot retrofit Wi-Fi after game over", vm.gameState.value.ownedTrains.first().hasWifi)
+
+        // 3. Personnel management
+        vm.hireDriver(newDriverApp("Další"))
+        assertEquals("Driver count must not increase", frozenState.drivers.size, vm.gameState.value.drivers.size)
+
+        vm.fireDriver(initialDriver)
+        assertEquals("Driver must not be fired after game over", frozenState.drivers.size, vm.gameState.value.drivers.size)
+
+        vm.hireConductor("Petr", ConductorRole.VLAKVEDOUCI)
+        assertEquals("Conductor count must not increase", frozenState.conductors.size, vm.gameState.value.conductors.size)
+
+        vm.fireConductor(initialConductor)
+        assertEquals("Conductor must not be fired after game over", frozenState.conductors.size, vm.gameState.value.conductors.size)
+
+        // 4. Routes and tenders
+        vm.tenderForRoute(RouteCatalog.ROUTE_STARTER)
+        assertEquals("Cannot bid for routes after game over", frozenState.activeContracts.size, vm.gameState.value.activeContracts.size)
+
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_STARTER.id, initialTrain.id)
+        assertEquals("Train route assignment cannot change", frozenState.ownedTrains.first().assignedRouteId, vm.gameState.value.ownedTrains.first().assignedRouteId)
+
+        // 5. Fuel, coffee, and services
+        vm.buyDiesel(500.0)
+        assertEquals("Diesel must not change", frozenState.dieselLiters, vm.gameState.value.dieselLiters, 0.001)
+
+        vm.buyElectricity(5.0)
+        assertEquals("Electricity must not change", frozenState.electricityMWh, vm.gameState.value.electricityMWh, 0.001)
+
+        vm.buyCoffeeBags(5)
+        assertEquals("Coffee bags must not change", frozenState.coffeeBags, vm.gameState.value.coffeeBags)
+
+        vm.activateService(ComplementaryServiceType.FREE_WIFI, false)
+        assertEquals("Services must not change", frozenState.activeServices.size, vm.gameState.value.activeServices.size)
+
+        assertFalse("Quick refuel must return false and do nothing", vm.quickRefuelMissingFuel())
+
+        // 6. Loans
+        vm.takeBankLoan(500_000L, 60_000L, 10, "Nový úvěr")
+        assertEquals("Loans count must not increase", frozenState.activeLoans.size, vm.gameState.value.activeLoans.size)
+
+        vm.repayLoanEarly(initialLoan)
+        assertEquals("Loan must not be repaid early", frozenState.activeLoans.size, vm.gameState.value.activeLoans.size)
+
+        // Final sanity check: entire game state must remain unmodified
+        assertEquals("Cash must remain strictly unchanged across all blocked mutations", frozenState.money, vm.gameState.value.money)
+    }
+
     // =========================================================================
     // 6. STRATEGY SIMULATIONS ACROSS 10, 25, 50, 100 ROUNDS
     // =========================================================================
@@ -1306,5 +1411,283 @@ class EconomySimulationTest {
             finalReputation = state.reputation,
             finalSatisfaction = state.passengerSatisfaction
         )
+    }
+
+    // =========================================================================
+    // ETAPA 2 REGRESNÍ TESTY: ÚVĚRY, JISTINA, ÚMOR A ČISTÉ JMĚNÍ SPOLEČNOSTI
+    // =========================================================================
+
+    @Test
+    fun verifyLoanOriginationDoesNotAlterNetWealth() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val initialWealth = vm.gameState.value.totalCompanyWealth
+        val initialMoney = vm.gameState.value.money
+        assertEquals("Initial total debt must be zero", 0L, vm.gameState.value.totalDebt)
+
+        vm.takeBankLoan(2_000_000L, 230_000L, 10, "Investiční úvěr na vlaky")
+
+        val stateAfter = vm.gameState.value
+        assertEquals("Money must increase by borrowed principal", initialMoney + 2_000_000L, stateAfter.money)
+        assertEquals("Total debt must equal borrowed principal", 2_000_000L, stateAfter.totalDebt)
+        assertEquals("Active loan remaining principal must equal borrowed principal", 2_000_000L, stateAfter.activeLoans.first().remainingPrincipal)
+        assertEquals("Total company net wealth must remain strictly unchanged on origination", initialWealth, stateAfter.totalCompanyWealth)
+    }
+
+    @Test
+    fun verifyMillionairesClubNotUnlockedByLoanAlone() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val flowField = GameViewModel::class.java.getDeclaredField("_gameState")
+        flowField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = flowField.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 1_200_000L, ownedTrains = emptyList())
+
+        vm.takeBankLoan(2_000_000L, 230_000L, 10, "Investiční úvěr na vlaky")
+
+        val state = vm.gameState.value
+        assertTrue("Money is over 2M", state.money >= 2_000_000L)
+        assertTrue("Net wealth is below 2M", state.totalCompanyWealth < 2_000_000L)
+        assertFalse("ACH_MILLIONAIRES_CLUB must NOT be unlocked by borrowed funds",
+            state.unlockedAchievementIds.contains(AchievementCatalog.ACH_MILLIONAIRES_CLUB.id))
+    }
+
+    @Test
+    fun verifyAmortizationAndExactPrincipalZeroAtFinalRound() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val flowField = GameViewModel::class.java.getDeclaredField("_gameState")
+        flowField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = flowField.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 5_000_000L)
+
+        vm.takeBankLoan(500_000L, 65_000L, 10, "Malý provozní úvěr")
+
+        var expectedPrincipal = 500_000L
+        for (round in 1..10) {
+            val wealthBefore = vm.gameState.value.totalCompanyWealth
+            vm.executeRound()
+            val stateAfter = vm.gameState.value
+
+            if (round < 10) {
+                expectedPrincipal -= 50_000L
+                val loan = stateAfter.activeLoans.find { it.name == "Malý provozní úvěr" }
+                assertNotNull("Loan must remain active in round $round", loan)
+                assertEquals("Remaining principal in round $round", expectedPrincipal, loan!!.remainingPrincipal)
+                assertEquals("Rounds remaining in round $round", 10 - round, loan.roundsRemaining)
+                assertEquals("Wealth drop in round $round must equal 15,000 Kč interest", wealthBefore - 15_000L, stateAfter.totalCompanyWealth)
+            } else {
+                val loan = stateAfter.activeLoans.find { it.name == "Malý provozní úvěr" }
+                assertNull("Loan must be completely finished and removed after round 10", loan)
+                assertEquals("Total debt after round 10 must be 0", 0L, stateAfter.totalDebt)
+                assertEquals("Wealth drop in final round must equal 15,000 Kč interest", wealthBefore - 15_000L, stateAfter.totalCompanyWealth)
+            }
+        }
+    }
+
+    @Test
+    fun verifyNonDivisiblePrincipalAmortizationAndZeroRemainder() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val flowField = GameViewModel::class.java.getDeclaredField("_gameState")
+        flowField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = flowField.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 5_000_000L)
+
+        vm.takeBankLoan(100_007L, 15_000L, 10, "Atypický úvěr")
+
+        var expectedPrincipal = 100_007L
+        for (round in 1..9) {
+            expectedPrincipal -= 10_000L
+            vm.executeRound()
+            val loan = vm.gameState.value.activeLoans.find { it.name == "Atypický úvěr" }
+            assertNotNull(loan)
+            assertEquals("Principal in round $round must decrement by nominal 10,000", expectedPrincipal, loan!!.remainingPrincipal)
+        }
+
+        assertEquals("Principal before final round must be exactly 10,007", 10_007L, vm.gameState.value.activeLoans.first().remainingPrincipal)
+
+        vm.executeRound()
+        assertEquals("Loan must be gone after final round", 0, vm.gameState.value.activeLoans.size)
+        assertEquals("Total debt must be 0", 0L, vm.gameState.value.totalDebt)
+    }
+
+    @Test
+    fun verifyEarlyRepaymentChargesOnlyRemainingPrincipalAndDoesNotAlterNetWealth() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val flowField = GameViewModel::class.java.getDeclaredField("_gameState")
+        flowField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = flowField.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 5_000_000L)
+
+        vm.takeBankLoan(500_000L, 65_000L, 10, "Malý provozní úvěr")
+
+        repeat(4) { vm.executeRound() }
+
+        val loan = vm.gameState.value.activeLoans.find { it.name == "Malý provozní úvěr" }!!
+        assertEquals("Remaining principal after 4 rounds", 300_000L, loan.remainingPrincipal)
+        assertEquals("Rounds remaining", 6, loan.roundsRemaining)
+
+        val moneyBefore = vm.gameState.value.money
+        val wealthBefore = vm.gameState.value.totalCompanyWealth
+
+        vm.repayLoanEarly(loan)
+
+        val stateAfter = vm.gameState.value
+        assertEquals("Money must decrease by exact remaining principal (300,000), not remaining installments (390,000)",
+            moneyBefore - 300_000L, stateAfter.money)
+        assertEquals("Net wealth must be strictly identical before and after early repayment",
+            wealthBefore, stateAfter.totalCompanyWealth)
+        assertTrue("Loan must be removed from active loans", stateAfter.activeLoans.isEmpty())
+        assertEquals("Total debt must be 0", 0L, stateAfter.totalDebt)
+    }
+
+    @Test
+    fun verifyLegacySaveGameMigrationPolicyDeterministicAndPreservedOnResave() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = GameRepository(context)
+        repo.clearGameState()
+
+        val legacyJson = org.json.JSONObject().apply {
+            put("version", 1)
+            put("companyName", "ČD Cargo")
+            put("money", 1_000_000L)
+            put("currentRound", 5)
+            val loansArr = org.json.JSONArray().apply {
+                put(org.json.JSONObject().apply {
+                    put("id", "legacy_loan_1")
+                    put("principal", 500_000L)
+                    put("roundRepayment", 65_000L)
+                    put("roundsRemaining", 6)
+                    put("name", "Malý provozní úvěr")
+                })
+            }
+            put("activeLoans", loansArr)
+        }
+
+        val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("saved_state", legacyJson.toString()).commit()
+
+        val loadedState = repo.loadGameState()
+        assertNotNull("Loaded state must not be null", loadedState)
+        assertEquals("Must have 1 active loan", 1, loadedState!!.activeLoans.size)
+
+        val migratedLoan = loadedState.activeLoans.first()
+        assertEquals("Initial rounds must be defaulted to 10", 10, migratedLoan.initialRounds)
+        assertEquals("Remaining principal must be deterministically migrated to 300,000", 300_000L, migratedLoan.remainingPrincipal)
+        assertEquals("Total debt must be 300,000", 300_000L, loadedState.totalDebt)
+        assertEquals("Net wealth must reflect migrated debt", 700_000L, loadedState.totalCompanyWealth)
+
+        repo.saveGameState(loadedState)
+        val reloadedState = repo.loadGameState()
+        assertNotNull(reloadedState)
+        val reloadedLoan = reloadedState!!.activeLoans.first()
+        assertEquals("Preserved initial rounds after resave", 10, reloadedLoan.initialRounds)
+        assertEquals("Preserved remaining principal after resave", 300_000L, reloadedLoan.remainingPrincipal)
+        assertEquals("Preserved total company wealth", 700_000L, reloadedState.totalCompanyWealth)
+    }
+
+    @Test
+    fun verifyLegacySaveGameRejectsInvalidLoanData() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = GameRepository(context)
+        repo.clearGameState()
+
+        val invalidJson = org.json.JSONObject().apply {
+            put("version", 1)
+            put("companyName", "ČD")
+            put("money", 1_000_000L)
+            put("currentRound", 5)
+            val loansArr = org.json.JSONArray().apply {
+                put(org.json.JSONObject().apply {
+                    put("id", "inv_1")
+                    put("principal", -100_000L)
+                    put("roundRepayment", 50_000L)
+                    put("roundsRemaining", 5)
+                    put("name", "Negative Principal")
+                })
+                put(org.json.JSONObject().apply {
+                    put("id", "inv_2")
+                    put("principal", 100_000L)
+                    put("roundRepayment", 0L)
+                    put("roundsRemaining", 5)
+                    put("name", "Zero Repayment")
+                })
+                put(org.json.JSONObject().apply {
+                    put("id", "inv_3")
+                    put("principal", 100_000L)
+                    put("roundRepayment", 20_000L)
+                    put("roundsRemaining", 0)
+                    put("name", "Zero Rounds")
+                })
+            }
+            put("activeLoans", loansArr)
+        }
+
+        val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("saved_state", invalidJson.toString()).commit()
+
+        val state = repo.loadGameState()
+        assertNotNull(state)
+        assertTrue("Invalid loans must be completely filtered out", state!!.activeLoans.isEmpty())
+        assertEquals("Debt must be 0", 0L, state.totalDebt)
+    }
+
+    @Test
+    fun verifyLoanValidationRejectsInsufficientFinalRoundAmortization() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        // 100_005 Kč / 10 -> nominal amort 10,000, final round amort 10,005
+        // Repayment 10,001: total repayment (100,010) >= principal (100,005),
+        // but repayment 10,001 < finalRoundAmort 10,005!
+        vm.takeBankLoan(100_005L, 10_001L, 10, "Neplatný úvěr")
+
+        assertEquals("Loan must be rejected because repayment is less than final round amortization",
+            0, vm.gameState.value.activeLoans.size)
+        assertTrue("User message must warn about insufficient repayment",
+            vm.userMessage.value?.contains("nestačí na úmor v posledním kole") == true)
+    }
+
+    @Test
+    fun verifyArithmeticOverflowProtectionInWealth() {
+        val baseState = GameState()
+
+        val highMoneyState = baseState.copy(money = Long.MAX_VALUE - 100L)
+        val trainSpec = TrainCatalog.SPEC_810
+        val ownedUnit = OwnedTrainUnit(id = "train_test", specId = trainSpec.id, customName = "Motoráček", conditionPercent = 100)
+        val assetOverflowState = highMoneyState.copy(ownedTrains = listOf(ownedUnit))
+        assertEquals("Asset addition overflow must saturate to Long.MAX_VALUE",
+            Long.MAX_VALUE, assetOverflowState.totalCompanyWealth)
+
+        val hugeLoan1 = BankLoan(id = "l1", principal = 100L, roundRepayment = 10L, roundsRemaining = 5, name = "H1", remainingPrincipal = Long.MAX_VALUE / 2 + 1000L)
+        val hugeLoan2 = BankLoan(id = "l2", principal = 100L, roundRepayment = 10L, roundsRemaining = 5, name = "H2", remainingPrincipal = Long.MAX_VALUE / 2 + 1000L)
+        val debtOverflowState = baseState.copy(activeLoans = listOf(hugeLoan1, hugeLoan2))
+        assertEquals("Debt addition overflow must saturate to Long.MAX_VALUE",
+            Long.MAX_VALUE, debtOverflowState.totalDebt)
+
+        val underflowState = baseState.copy(money = -100L, activeLoans = listOf(hugeLoan1, hugeLoan2))
+        assertEquals("Subtracting debt from negative assets must saturate to Long.MIN_VALUE on underflow",
+            Long.MIN_VALUE, underflowState.totalCompanyWealth)
+
+        val zeroRepState = underflowState.copy(reputation = 0, passengerSatisfaction = 0)
+        assertEquals("Score calculation must cleanly handle Long.MIN_VALUE without exception and clamp wealthPts to 0",
+            0L, zeroRepState.currentScore)
     }
 }

@@ -156,6 +156,8 @@ class GameRepository(context: Context) {
                 o.put("roundRepayment", l.roundRepayment)
                 o.put("roundsRemaining", l.roundsRemaining)
                 o.put("name", l.name)
+                o.put("initialRounds", l.initialRounds)
+                o.put("remainingPrincipal", l.remainingPrincipal)
                 loansArray.put(o)
             }
             json.put("activeLoans", loansArray)
@@ -370,15 +372,49 @@ class GameRepository(context: Context) {
             if (lArr != null) {
                 for (i in 0 until lArr.length()) {
                     val o = lArr.getJSONObject(i)
-                    loans.add(
-                        BankLoan(
-                            id = o.optString("id", java.util.UUID.randomUUID().toString()),
-                            principal = o.optLong("principal", 0L),
-                            roundRepayment = o.optLong("roundRepayment", 0L),
-                            roundsRemaining = o.optInt("roundsRemaining", 0),
-                            name = o.optString("name", "Bankovní úvěr")
+                    val principal = o.optLong("principal", 0L)
+                    val roundRepayment = o.optLong("roundRepayment", 0L)
+                    val roundsRemaining = o.optInt("roundsRemaining", 0)
+                    val name = o.optString("name", "Bankovní úvěr")
+                    val id = o.optString("id", java.util.UUID.randomUUID().toString())
+
+                    // Validace konzistence: neplatné nebo již ukončené úvěry přeskočíme
+                    if (principal <= 0L || roundRepayment <= 0L || roundsRemaining <= 0) {
+                        continue
+                    }
+
+                    val initialRounds = if (o.has("initialRounds")) {
+                        o.optInt("initialRounds", roundsRemaining.coerceAtLeast(10))
+                    } else {
+                        // Deterministické migrační pravidlo pro staré uložené pozice
+                        roundsRemaining.coerceAtLeast(10)
+                    }
+
+                    val safeInitialRounds = initialRounds.coerceAtLeast(1)
+
+                    val remainingPrincipal = if (o.has("remainingPrincipal")) {
+                        o.optLong("remainingPrincipal", principal).coerceIn(0L, principal)
+                    } else {
+                        // Deterministická migrace pro staré uložené hry
+                        val elapsedRounds = (safeInitialRounds - roundsRemaining).coerceAtLeast(0)
+                        val nominalAmort = principal / safeInitialRounds
+                        val calculatedRemaining = principal - (elapsedRounds.toLong() * nominalAmort)
+                        calculatedRemaining.coerceIn(0L, principal)
+                    }
+
+                    if (remainingPrincipal > 0L) {
+                        loans.add(
+                            BankLoan(
+                                id = id,
+                                principal = principal,
+                                roundRepayment = roundRepayment,
+                                roundsRemaining = roundsRemaining,
+                                name = name,
+                                initialRounds = safeInitialRounds,
+                                remainingPrincipal = remainingPrincipal
+                            )
                         )
-                    )
+                    }
                 }
             }
 

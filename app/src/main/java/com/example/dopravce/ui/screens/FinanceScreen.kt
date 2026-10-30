@@ -520,9 +520,9 @@ fun FinanceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(loan.name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                Text("Splátka: ${numberFormat.format(loan.roundRepayment)} Kč/kolo (zbývá ${loan.roundsRemaining} kol)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Jistina: ${numberFormat.format(loan.remainingPrincipal)} Kč | Splátka: ${numberFormat.format(loan.roundRepayment)} Kč (zbývá ${loan.roundsRemaining} kol)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             OutlinedButton(
                                 onClick = { onRepayLoan(loan) },

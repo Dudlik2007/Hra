@@ -64,8 +64,30 @@ data class GameState(
             (spec.purchaseCost * (unit.conditionPercent / 100.0)).toLong()
         }
 
+    val totalDebt: Long
+        get() = activeLoans.fold(0L) { acc, loan ->
+            try {
+                Math.addExact(acc, loan.remainingPrincipal.coerceAtLeast(0L))
+            } catch (_: ArithmeticException) {
+                Long.MAX_VALUE
+            }
+        }
+
     val totalCompanyWealth: Long
-        get() = money + totalFleetValue
+        get() {
+            val grossAssets = try {
+                Math.addExact(money, totalFleetValue)
+            } catch (_: ArithmeticException) {
+                if (money < 0L) Long.MIN_VALUE else Long.MAX_VALUE
+            }
+            val debt = totalDebt
+            return try {
+                Math.subtractExact(grossAssets, debt)
+            } catch (_: ArithmeticException) {
+                // Odečtení nezáporného dluhu může podtéct pouze do záporného nekonečna
+                Long.MIN_VALUE
+            }
+        }
 
     val etcsUnitsCount: Int get() = ownedTrains.count { it.hasEtcs }
     val wifiUnitsCount: Int get() = ownedTrains.count { it.hasWifi }

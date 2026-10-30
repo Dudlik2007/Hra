@@ -67,7 +67,9 @@ data class BankLoan(
     val principal: Long,
     val roundRepayment: Long,
     val roundsRemaining: Int,
-    val name: String
+    val name: String,
+    val initialRounds: Int = roundsRemaining,
+    val remainingPrincipal: Long = principal
 )
 
 data class FuelPrices(
