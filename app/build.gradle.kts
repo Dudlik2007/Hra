@@ -16,7 +16,7 @@ android {
     applicationId = "com.aistudio.dopravce.xkpzwa"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7,5
+    versionCode = 8
     versionName = "7.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
