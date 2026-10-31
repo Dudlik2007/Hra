@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.dopravce.data.GameRepository
 import com.example.dopravce.model.*
+import com.example.dopravce.story.DrazniUradScript
+import com.example.dopravce.ui.screens.LoanOfferRules
+import com.example.dopravce.viewmodel.AppScreen
 import com.example.dopravce.viewmodel.GameViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
@@ -1689,5 +1692,217 @@ class EconomySimulationTest {
         val zeroRepState = underflowState.copy(reputation = 0, passengerSatisfaction = 0)
         assertEquals("Score calculation must cleanly handle Long.MIN_VALUE without exception and clamp wealthPts to 0",
             0L, zeroRepState.currentScore)
+    }
+
+    // =========================================================================
+    // ETAPA 3 REGRESNÍ TESTY: UI NABÍDKA ÚVĚRŮ, LIMIT 3 ÚVĚRŮ A OPĚTOVNÁ DOSTUPNOST
+    // =========================================================================
+
+    @Test
+    fun verifyActiveLoanProductDisablesOfferWithSpecificReason() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val initialLoans = vm.gameState.value.activeLoans
+        assertNull("Maly loan should be enabled initially", LoanOfferRules.getDisabledReason("Malý provozní úvěr", initialLoans))
+        assertNull("Investicni loan should be enabled initially", LoanOfferRules.getDisabledReason("Investiční úvěr na vlaky", initialLoans))
+
+        vm.takeBankLoan(500_000L, 65_000L, 10, "Malý provozní úvěr")
+
+        val stateAfter = vm.gameState.value
+        assertEquals(1, stateAfter.activeLoans.size)
+
+        val malyReason = LoanOfferRules.getDisabledReason("Malý provozní úvěr", stateAfter.activeLoans)
+        assertEquals("Tento úvěr již máte sjednaný.", malyReason)
+
+        val investicniReason = LoanOfferRules.getDisabledReason("Investiční úvěr na vlaky", stateAfter.activeLoans)
+        assertNull("Investiční úvěr na vlaky must remain available", investicniReason)
+
+        vm.takeBankLoan(500_000L, 65_000L, 10, "Malý provozní úvěr")
+        assertEquals("Duplicate loan must be rejected by ViewModel", 1, vm.gameState.value.activeLoans.size)
+        assertTrue(vm.userMessage.value?.contains("již máte aktivně sjednán") == true)
+    }
+
+    @Test
+    fun verifyThreeActiveLoansLimitDisablesAllOffersWithCeilingReason() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        vm.takeBankLoan(500_000L, 65_000L, 10, "Malý provozní úvěr")
+        vm.takeBankLoan(2_000_000L, 230_000L, 10, "Investiční úvěr na vlaky")
+        vm.takeBankLoan(250_000L, 30_000L, 10, "Rozvojový úvěr ČSOB")
+
+        val state = vm.gameState.value
+        assertEquals("Must have exactly 3 active loans", 3, state.activeLoans.size)
+
+        assertEquals("Tento úvěr již máte sjednaný.", LoanOfferRules.getDisabledReason("Malý provozní úvěr", state.activeLoans))
+        assertEquals("Tento úvěr již máte sjednaný.", LoanOfferRules.getDisabledReason("Investiční úvěr na vlaky", state.activeLoans))
+
+        val newProductReason = LoanOfferRules.getDisabledReason("Komerční syndikovaný úvěr", state.activeLoans)
+        assertEquals("Dosáhli jste limitu 3 aktivních úvěrů.", newProductReason)
+
+        vm.takeBankLoan(300_000L, 40_000L, 10, "Čtvrtý úvěr")
+        assertEquals("4th loan must be rejected", 3, vm.gameState.value.activeLoans.size)
+        assertTrue(vm.userMessage.value?.contains("více než 3 souběžné úvěry") == true)
+    }
+
+    @Test
+    fun verifyLoanOffersReenabledAfterEarlyRepaymentAndNormalCompletion() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+
+        val flowField = GameViewModel::class.java.getDeclaredField("_gameState")
+        flowField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val flow = flowField.get(vm) as MutableStateFlow<GameState>
+        flow.value = flow.value.copy(money = 5_000_000L)
+
+        vm.takeBankLoan(500_000L, 65_000L, 10, "Malý provozní úvěr")
+        vm.takeBankLoan(2_000_000L, 230_000L, 10, "Investiční úvěr na vlaky")
+
+        assertEquals(2, vm.gameState.value.activeLoans.size)
+        assertEquals("Tento úvěr již máte sjednaný.", LoanOfferRules.getDisabledReason("Malý provozní úvěr", vm.gameState.value.activeLoans))
+        assertEquals("Tento úvěr již máte sjednaný.", LoanOfferRules.getDisabledReason("Investiční úvěr na vlaky", vm.gameState.value.activeLoans))
+
+        val malyLoan = vm.gameState.value.activeLoans.find { it.name == "Malý provozní úvěr" }!!
+        vm.repayLoanEarly(malyLoan)
+
+        val stateAfterEarlyRepay = vm.gameState.value
+        assertEquals(1, stateAfterEarlyRepay.activeLoans.size)
+        assertNull("Malý provozní úvěr must be re-enabled after early repayment",
+            LoanOfferRules.getDisabledReason("Malý provozní úvěr", stateAfterEarlyRepay.activeLoans))
+        assertEquals("Investiční úvěr must still be disabled",
+            "Tento úvěr již máte sjednaný.", LoanOfferRules.getDisabledReason("Investiční úvěr na vlaky", stateAfterEarlyRepay.activeLoans))
+
+        repeat(10) { vm.executeRound() }
+
+        val stateAfterCompletion = vm.gameState.value
+        assertEquals("All loans must be paid off", 0, stateAfterCompletion.activeLoans.size)
+        assertNull("Malý provozní úvěr must be available",
+            LoanOfferRules.getDisabledReason("Malý provozní úvěr", stateAfterCompletion.activeLoans))
+        assertNull("Investiční úvěr na vlaky must be available after full maturity",
+            LoanOfferRules.getDisabledReason("Investiční úvěr na vlaky", stateAfterCompletion.activeLoans))
+    }
+
+    // =========================================================================
+    // ETAPA 4 REGRESNÍ TESTY: OCHRANA NAVIGACE V KOLE 0 (DRÁŽNÍ ÚŘAD)
+    // =========================================================================
+
+    @Test
+    fun verifyRound0BlocksAllNavigationAwayFromStoryOffice() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        vm.resetGame()
+
+        assertEquals(0, vm.gameState.value.currentRound)
+        assertFalse(vm.gameState.value.hasTransportLicense)
+        assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        // Attempt navigation to DASHBOARD (simulating BackHandler or TopBar click)
+        vm.navigateTo(AppScreen.DASHBOARD)
+        assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+        assertTrue("User message must warn about completing Round 0 interview",
+            vm.userMessage.value?.contains("nejprve dokončit licenční rozhovor") == true)
+
+        // Attempt navigation to other functional subscreens
+        vm.navigateTo(AppScreen.DEPOT)
+        assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.ROUTES)
+        assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.PERSONNEL)
+        assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.FINANCE)
+        assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.LEADERBOARD)
+        assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.ACHIEVEMENTS)
+        assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        // Navigation to STORY_OFFICE itself is valid
+        vm.navigateTo(AppScreen.STORY_OFFICE)
+        assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+    }
+
+    @Test
+    fun verifyRound0NavigationUnlocksImmediatelyUponCompletingInterview() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        vm.resetGame()
+
+        assertEquals(0, vm.gameState.value.currentRound)
+        assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        // 1. Grant license from requirements node
+        val reqNode = DrazniUradScript.getNode("license_requirements")
+        val grantOption = reqNode.options.first { it.grantsLicense }
+        vm.advanceStory(grantOption)
+
+        // 2. Complete Round 0 from outcome node
+        val finishNode = DrazniUradScript.getNode(grantOption.nextNodeId)
+        val completeOption = finishNode.options.first { it.completesRound0 }
+        vm.advanceStory(completeOption)
+
+        val stateAfter = vm.gameState.value
+        assertEquals("Current round must be 1", 1, stateAfter.currentRound)
+        assertTrue("Must have transport license", stateAfter.hasTransportLicense)
+        assertEquals("Must navigate to DASHBOARD on Round 0 completion", AppScreen.DASHBOARD, vm.currentScreen.value)
+
+        // Normal navigation is now fully unlocked across all subscreens
+        vm.navigateTo(AppScreen.DEPOT)
+        assertEquals(AppScreen.DEPOT, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.ROUTES)
+        assertEquals(AppScreen.ROUTES, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.PERSONNEL)
+        assertEquals(AppScreen.PERSONNEL, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.FINANCE)
+        assertEquals(AppScreen.FINANCE, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.STORY_OFFICE)
+        assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+        vm.navigateTo(AppScreen.DASHBOARD)
+        assertEquals(AppScreen.DASHBOARD, vm.currentScreen.value)
+    }
+
+    @Test
+    fun verifySavedGameReloadInRound0PreservesStoryOfficeScreenAndConsistency() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = GameRepository(context)
+        repo.clearGameState()
+
+        val round0Json = org.json.JSONObject().apply {
+            put("version", 1)
+            put("companyName", "České dráhy a.s.")
+            put("money", 1_500_000L)
+            put("currentRound", 0)
+            put("hasTransportLicense", false)
+            put("hasSafetyCertificate", false)
+            put("currentDialogNodeId", "safety_cert_form")
+        }
+
+        val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("saved_state", round0Json.toString()).commit()
+
+        val vm = GameViewModel(context as android.app.Application)
+
+        assertEquals("Round 0 saved state must restore to STORY_OFFICE screen",
+            AppScreen.STORY_OFFICE, vm.currentScreen.value)
+        assertEquals(0, vm.gameState.value.currentRound)
+        assertEquals("safety_cert_form", vm.gameState.value.currentDialogNodeId)
+        assertFalse(vm.gameState.value.hasTransportLicense)
+
+        vm.navigateTo(AppScreen.DASHBOARD)
+        assertEquals("Navigation must still be blocked after reload", AppScreen.STORY_OFFICE, vm.currentScreen.value)
     }
 }

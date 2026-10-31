@@ -55,7 +55,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _gameState.value = verified
             if (verified.isGameOver) {
                 _currentScreen.value = AppScreen.GAME_OVER
-            } else if (verified.currentRound == 0 && !verified.hasTransportLicense) {
+            } else if (verified.currentRound == 0) {
                 _currentScreen.value = AppScreen.STORY_OFFICE
             } else {
                 _currentScreen.value = AppScreen.DASHBOARD
@@ -73,6 +73,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigateTo(screen: AppScreen) {
+        val state = _gameState.value
+        if (state.currentRound == 0 && screen != AppScreen.STORY_OFFICE) {
+            _userMessage.value = "V Kole 0 musíte nejprve dokončit licenční rozhovor na Drážním úřadě!"
+            return
+        }
         _currentScreen.value = screen
     }
 
@@ -329,6 +334,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // Player completes round 0: clean start with 0 trains, 0 drivers, 0 routes!
             val stateAfterRound0 = updatedState.copy(
                 currentRound = 1,
+                hasTransportLicense = true,
                 currentDialogNodeId = "completed",
                 lastSavedTimestamp = System.currentTimeMillis()
             )

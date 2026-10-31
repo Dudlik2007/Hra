@@ -187,6 +187,10 @@ fun MainAppContent(viewModel: GameViewModel) {
     // Handle back button to return to Dashboard if inside a subscreen
     if (currentScreen != AppScreen.DASHBOARD && currentScreen != AppScreen.GAME_OVER) {
         BackHandler {
+            if (state.currentRound == 0) {
+                // V Kole 0 nelze opustit licenční rozhovor na Drážním úřadě
+                return@BackHandler
+            }
             viewModel.navigateTo(AppScreen.DASHBOARD)
         }
     }
@@ -224,7 +228,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                 }
             },
             bottomBar = {
-                if (!isTablet && currentScreen != AppScreen.GAME_OVER) {
+                if (!isTablet && currentScreen != AppScreen.GAME_OVER && state.currentRound > 0) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         tonalElevation = 6.dp,
@@ -291,7 +295,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (isTablet && currentScreen != AppScreen.GAME_OVER) {
+                if (isTablet && currentScreen != AppScreen.GAME_OVER && state.currentRound > 0) {
                     // Tablet NavigationRail
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,

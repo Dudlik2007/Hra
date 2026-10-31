@@ -537,6 +537,9 @@ fun FinanceScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
+        val malyUverDisabledReason = LoanOfferRules.getDisabledReason("Malý provozní úvěr", state.activeLoans)
+        val investicniUverDisabledReason = LoanOfferRules.getDisabledReason("Investiční úvěr na vlaky", state.activeLoans)
+
         // Available loan offers
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -548,6 +551,8 @@ fun FinanceScreen(
                 repayment = 65_000L,
                 rounds = 10,
                 modifier = Modifier.weight(1f),
+                enabled = malyUverDisabledReason == null,
+                disabledReason = malyUverDisabledReason,
                 onTake = { onTakeLoan(500_000L, 65_000L, 10, "Malý provozní úvěr") }
             )
 
@@ -557,6 +562,8 @@ fun FinanceScreen(
                 repayment = 230_000L,
                 rounds = 10,
                 modifier = Modifier.weight(1f),
+                enabled = investicniUverDisabledReason == null,
+                disabledReason = investicniUverDisabledReason,
                 onTake = { onTakeLoan(2_000_000L, 230_000L, 10, "Investiční úvěr na vlaky") }
             )
         }
@@ -571,6 +578,8 @@ private fun LoanOfferCard(
     repayment: Long,
     rounds: Int,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    disabledReason: String? = null,
     onTake: () -> Unit
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
@@ -583,18 +592,52 @@ private fun LoanOfferCard(
         Column(modifier = Modifier.padding(12.dp)) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            Text("${numberFormat.format(amount)} Kč", fontWeight = FontWeight.Bold, color = SignalAmber, fontSize = 14.sp)
+            Text(
+                "${numberFormat.format(amount)} Kč",
+                fontWeight = FontWeight.Bold,
+                color = if (enabled) SignalAmber else SignalAmber.copy(alpha = 0.5f),
+                fontSize = 14.sp
+            )
             Spacer(modifier = Modifier.height(2.dp))
-            Text("Splátka: ${numberFormat.format(repayment)} Kč / $rounds kol", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Splátka: ${numberFormat.format(repayment)} Kč / $rounds kol",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Spacer(modifier = Modifier.height(8.dp))
             Button(
                 onClick = onTake,
+                enabled = enabled,
                 shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ModuleFinanceColor),
-                modifier = Modifier.fillMaxWidth()
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ModuleFinanceColor,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("loan_take_button_${if (title.contains("Malý")) "maly" else "investicni"}")
             ) {
-                Text("Čerpat", fontSize = 11.sp)
+                Text(if (enabled) "Čerpat" else "Nelze čerpat", fontSize = 11.sp)
+            }
+            if (disabledReason != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = disabledReason,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    lineHeight = 12.sp
+                )
             }
         }
+    }
+}
+
+object LoanOfferRules {
+    fun getDisabledReason(productTitle: String, activeLoans: List<BankLoan>): String? {
+        val isAlreadyActive = activeLoans.any { it.name.trim().equals(productTitle.trim(), ignoreCase = true) }
+        if (isAlreadyActive) return "Tento úvěr již máte sjednaný."
+        if (activeLoans.size >= 3) return "Dosáhli jste limitu 3 aktivních úvěrů."
+        return null
     }
 }
