@@ -29,7 +29,8 @@ fun GameOverScreen(
     state: GameState,
     onRestartGame: () -> Unit,
     onContinueEndless: () -> Unit = {},
-    onViewLeaderboard: () -> Unit = {}
+    onViewLeaderboard: () -> Unit = {},
+    onReturnToMainMenu: () -> Unit = {}
 ) {
     val isVictory = state.money >= 0
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
@@ -160,6 +161,25 @@ fun GameOverScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "ZALOŽIT NOVÉHO DOPRAVCE (NOVÁ HRA)",
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Return to Main Menu
+        OutlinedButton(
+            onClick = onReturnToMainMenu,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("game_over_main_menu_button"),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Default.Home, contentDescription = null, tint = ModuleDispatchColor)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "HLAVNÍ MENU",
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
             )
         }

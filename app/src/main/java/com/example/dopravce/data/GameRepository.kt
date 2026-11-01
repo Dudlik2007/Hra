@@ -214,7 +214,68 @@ class GameRepository(context: Context) {
             .remove("saved_state")
             .remove("saved_state_backup")
             .remove("saved_state_corrupted")
+            .remove("saved_state_pre_restore")
             .apply()
+    }
+
+    fun getShowMainMenuOnStart(): Boolean {
+        return prefs.getBoolean("show_main_menu_on_start", true)
+    }
+
+    fun setShowMainMenuOnStart(enabled: Boolean) {
+        prefs.edit().putBoolean("show_main_menu_on_start", enabled).apply()
+    }
+
+    fun hasSavedGame(): Boolean {
+        val primary = prefs.getString("saved_state", null)
+        if (!primary.isNullOrBlank()) {
+            if (parseGameStateJson(primary) != null) return true
+        }
+        val backup = prefs.getString("saved_state_backup", null)
+        if (!backup.isNullOrBlank()) {
+            if (parseGameStateJson(backup) != null) return true
+        }
+        return false
+    }
+
+    fun hasPrimarySave(): Boolean {
+        val primary = prefs.getString("saved_state", null) ?: return false
+        return parseGameStateJson(primary) != null
+    }
+
+    fun loadPrimaryGameState(): GameState? {
+        val primary = prefs.getString("saved_state", null) ?: return null
+        return parseGameStateJson(primary)
+    }
+
+    fun hasBackupSave(): Boolean {
+        val backup = prefs.getString("saved_state_backup", null) ?: return false
+        return parseGameStateJson(backup) != null
+    }
+
+    fun loadBackupGameState(): GameState? {
+        val backup = prefs.getString("saved_state_backup", null) ?: return null
+        return parseGameStateJson(backup)
+    }
+
+    /**
+     * Bezpečné obnovení ze zálohy:
+     * 1. Předem ověří JSON zálohy a schopnost parsování do validního GameState.
+     * 2. Nikdy nepřepisuje primární pozici neověřenými daty.
+     * 3. Uchová předchozí primární stav v "saved_state_pre_restore" pro možnost záchrany.
+     */
+    fun restoreBackupSafely(): Boolean {
+        val backupStr = prefs.getString("saved_state_backup", null) ?: return false
+        val parsedBackup = parseGameStateJson(backupStr) ?: return false
+
+        val currentPrimary = prefs.getString("saved_state", null)
+        val editor = prefs.edit()
+        if (!currentPrimary.isNullOrBlank()) {
+            editor.putString("saved_state_pre_restore", currentPrimary)
+        }
+        editor.putString("saved_state", backupStr)
+        editor.apply()
+        return true
     }
 
     fun loadGameState(): GameState? {

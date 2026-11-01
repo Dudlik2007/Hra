@@ -2,6 +2,7 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -45,7 +46,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         com.example.dopravce.games.PlayGamesManager.initialize(applicationContext)
         com.example.dopravce.games.PlayGamesManager.checkAuthentication(this)
         setContent {
@@ -61,9 +71,11 @@ fun MainAppContent(viewModel: GameViewModel) {
     val state by viewModel.gameState.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
+    val showMainMenuOnStart by viewModel.showMainMenuOnStart.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    var navigatedFromMainMenu by remember { mutableStateOf(false) }
     var initialNameInput by remember { mutableStateOf(state.companyName) }
     var selectedRounds by remember { mutableStateOf(25) }
     var isEndlessChosen by remember { mutableStateOf(false) }
@@ -79,8 +91,8 @@ fun MainAppContent(viewModel: GameViewModel) {
         }
     }
 
-    // Initial company name selection dialog
-    if (!state.hasChosenInitialName && state.currentRound == 0) {
+    // Initial company name selection dialog (only shown inside the game, not on Main Menu)
+    if (currentScreen != AppScreen.MAIN_MENU && !state.hasChosenInitialName && state.currentRound == 0) {
         AlertDialog(
             onDismissRequest = { /* Force confirmation */ },
             title = {
@@ -184,14 +196,19 @@ fun MainAppContent(viewModel: GameViewModel) {
         )
     }
 
-    // Handle back button to return to Dashboard if inside a subscreen
-    if (currentScreen != AppScreen.DASHBOARD && currentScreen != AppScreen.GAME_OVER) {
+    // Handle back button to return to Dashboard or Main Menu if inside a subscreen
+    if (currentScreen != AppScreen.DASHBOARD && currentScreen != AppScreen.GAME_OVER && currentScreen != AppScreen.MAIN_MENU) {
         BackHandler {
             if (state.currentRound == 0) {
-                // V Kole 0 nelze opustit licenční rozhovor na Drážním úřadě
+                // V Kole 0 nelze opustit licenční rozhovor na Drážním úřadě do jiné herní obrazovky
                 return@BackHandler
             }
-            viewModel.navigateTo(AppScreen.DASHBOARD)
+            if (navigatedFromMainMenu) {
+                navigatedFromMainMenu = false
+                viewModel.navigateTo(AppScreen.MAIN_MENU)
+            } else {
+                viewModel.navigateTo(AppScreen.DASHBOARD)
+            }
         }
     }
 
@@ -213,8 +230,9 @@ fun MainAppContent(viewModel: GameViewModel) {
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                if (currentScreen != AppScreen.GAME_OVER) {
+                if (currentScreen != AppScreen.GAME_OVER && currentScreen != AppScreen.MAIN_MENU) {
                     FinancialTopBar(
                         state = state,
                         onTitleClick = { viewModel.navigateTo(AppScreen.DASHBOARD) },
@@ -223,12 +241,13 @@ fun MainAppContent(viewModel: GameViewModel) {
                         onOpenLeaderboard = { viewModel.navigateTo(AppScreen.LEADERBOARD) },
                         onOpenTutorial = { showTutorialDialog = true },
                         onOpenOffice = { viewModel.navigateTo(AppScreen.STORY_OFFICE) },
-                        onOpenAchievements = { viewModel.navigateTo(AppScreen.ACHIEVEMENTS) }
+                        onOpenAchievements = { viewModel.navigateTo(AppScreen.ACHIEVEMENTS) },
+                        onOpenMainMenu = { viewModel.openMainMenu() }
                     )
                 }
             },
             bottomBar = {
-                if (!isTablet && currentScreen != AppScreen.GAME_OVER && state.currentRound > 0) {
+                if (!isTablet && currentScreen != AppScreen.GAME_OVER && currentScreen != AppScreen.MAIN_MENU && state.currentRound > 0) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         tonalElevation = 6.dp,
@@ -241,7 +260,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                             NavigationBar(
                                 containerColor = Color.Transparent,
                                 tonalElevation = 0.dp,
-                                windowInsets = WindowInsets.navigationBars,
+                                windowInsets = NavigationBarDefaults.windowInsets,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 640.dp)
@@ -294,8 +313,9 @@ fun MainAppContent(viewModel: GameViewModel) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
             ) {
-                if (isTablet && currentScreen != AppScreen.GAME_OVER && state.currentRound > 0) {
+                if (isTablet && currentScreen != AppScreen.GAME_OVER && currentScreen != AppScreen.MAIN_MENU && state.currentRound > 0) {
                     // Tablet NavigationRail
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
@@ -334,6 +354,32 @@ fun MainAppContent(viewModel: GameViewModel) {
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     when (currentScreen) {
+                        AppScreen.MAIN_MENU -> {
+                            MainMenuScreen(
+                                state = state,
+                                hasSavedGame = viewModel.hasSavedGame(),
+                                hasBackupSave = viewModel.hasBackupSave(),
+                                primarySaveSummary = viewModel.getPrimarySaveSummary(),
+                                backupSaveSummary = viewModel.getBackupSaveSummary(),
+                                showMainMenuOnStart = showMainMenuOnStart,
+                                onContinueGame = { viewModel.continueGame() },
+                                onStartNewGame = { name, rounds, endless ->
+                                    viewModel.startNewGame(name, rounds, endless)
+                                },
+                                onRestoreBackup = { viewModel.restoreBackupSafely() },
+                                onToggleShowMenuOnStart = { viewModel.setShowMainMenuOnStart(it) },
+                                onOpenAchievements = {
+                                    navigatedFromMainMenu = true
+                                    viewModel.navigateTo(AppScreen.ACHIEVEMENTS)
+                                },
+                                onOpenLeaderboard = {
+                                    navigatedFromMainMenu = true
+                                    viewModel.navigateTo(AppScreen.LEADERBOARD)
+                                },
+                                onOpenPrivacyPolicy = { showPrivacyDialog = true }
+                            )
+                        }
+
                         AppScreen.DASHBOARD -> {
                             DashboardScreen(
                                 state = state,
@@ -418,7 +464,14 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 state = state,
                                 leaderboardEntries = viewModel.getLeaderboard(),
                                 hallOfFameRecords = hallOfFame,
-                                onBack = { viewModel.navigateTo(AppScreen.DASHBOARD) },
+                                onBack = {
+                                    if (navigatedFromMainMenu || state.currentRound == 0) {
+                                        navigatedFromMainMenu = false
+                                        viewModel.navigateTo(AppScreen.MAIN_MENU)
+                                    } else {
+                                        viewModel.navigateTo(AppScreen.DASHBOARD)
+                                    }
+                                },
                                 onFinishEndlessMode = { viewModel.finishEndlessModeManually() }
                             )
                         }
@@ -426,7 +479,14 @@ fun MainAppContent(viewModel: GameViewModel) {
                         AppScreen.ACHIEVEMENTS -> {
                             AchievementsScreen(
                                 state = state,
-                                onBack = { viewModel.navigateTo(AppScreen.DASHBOARD) }
+                                onBack = {
+                                    if (navigatedFromMainMenu || state.currentRound == 0) {
+                                        navigatedFromMainMenu = false
+                                        viewModel.navigateTo(AppScreen.MAIN_MENU)
+                                    } else {
+                                        viewModel.navigateTo(AppScreen.DASHBOARD)
+                                    }
+                                }
                             )
                         }
 
@@ -442,7 +502,8 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 state = state,
                                 onRestartGame = { viewModel.resetGame() },
                                 onContinueEndless = { viewModel.continueInEndlessMode() },
-                                onViewLeaderboard = { viewModel.navigateTo(AppScreen.LEADERBOARD) }
+                                onViewLeaderboard = { viewModel.navigateTo(AppScreen.LEADERBOARD) },
+                                onReturnToMainMenu = { viewModel.openMainMenu() }
                             )
                         }
                     }

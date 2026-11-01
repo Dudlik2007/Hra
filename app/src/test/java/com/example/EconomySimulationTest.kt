@@ -1895,6 +1895,9 @@ class EconomySimulationTest {
         prefs.edit().putString("saved_state", round0Json.toString()).commit()
 
         val vm = GameViewModel(context as android.app.Application)
+        if (vm.currentScreen.value == AppScreen.MAIN_MENU) {
+            vm.continueGame()
+        }
 
         assertEquals("Round 0 saved state must restore to STORY_OFFICE screen",
             AppScreen.STORY_OFFICE, vm.currentScreen.value)

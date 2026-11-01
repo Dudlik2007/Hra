@@ -45,7 +45,8 @@ fun FinancialTopBar(
     onOpenLeaderboard: () -> Unit = {},
     onOpenTutorial: () -> Unit = {},
     onOpenOffice: () -> Unit = {},
-    onOpenAchievements: () -> Unit = {}
+    onOpenAchievements: () -> Unit = {},
+    onOpenMainMenu: () -> Unit = {}
 ) {
     val numberFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("cs-CZ")) }
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.forLanguageTag("cs-CZ")) }
@@ -59,10 +60,15 @@ fun FinancialTopBar(
         shadowElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
             .testTag("financial_top_bar")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                )
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -220,6 +226,13 @@ fun FinancialTopBar(
                             onClick = { showOverflowMenu = false; onOpenPrivacyPolicy() },
                             leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
                             modifier = Modifier.testTag("menu_item_privacy")
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Hlavní menu") },
+                            onClick = { showOverflowMenu = false; onOpenMainMenu() },
+                            leadingIcon = { Icon(Icons.Default.Home, contentDescription = null, tint = ModuleDispatchColor) },
+                            modifier = Modifier.testTag("menu_item_main_menu")
                         )
                     }
                 }

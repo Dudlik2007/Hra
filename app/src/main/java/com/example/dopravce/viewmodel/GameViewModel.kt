@@ -16,6 +16,7 @@ import java.util.UUID
 import kotlin.random.Random
 
 enum class AppScreen(val title: String) {
+    MAIN_MENU("Hlavní menu"),
     DASHBOARD("Dispečink"),
     STORY_OFFICE("Drážní úřad"),
     DEPOT("Vozové depo"),
@@ -34,7 +35,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _gameState = MutableStateFlow(GameState())
     val gameState: StateFlow<GameState> = _gameState.asStateFlow()
 
-    private val _currentScreen = MutableStateFlow(AppScreen.DASHBOARD)
+    private val _currentScreen = MutableStateFlow(AppScreen.MAIN_MENU)
     val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
 
     private val _hallOfFame = MutableStateFlow<List<HallOfFameRecord>>(emptyList())
@@ -43,6 +44,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
+    private val _showMainMenuOnStart = MutableStateFlow(repository.getShowMainMenuOnStart())
+    val showMainMenuOnStart: StateFlow<Boolean> = _showMainMenuOnStart.asStateFlow()
+
     init {
         loadSavedGame()
     }
@@ -50,19 +54,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadSavedGame() {
         _hallOfFame.value = repository.getHallOfFameRecords()
         val saved = repository.loadGameState()
+        val showMenu = repository.getShowMainMenuOnStart()
+
         if (saved != null) {
             val verified = checkAchievements(saved)
             _gameState.value = verified
-            if (verified.isGameOver) {
-                _currentScreen.value = AppScreen.GAME_OVER
-            } else if (verified.currentRound == 0) {
-                _currentScreen.value = AppScreen.STORY_OFFICE
+            if (showMenu) {
+                _currentScreen.value = AppScreen.MAIN_MENU
             } else {
-                _currentScreen.value = AppScreen.DASHBOARD
+                if (verified.isGameOver) {
+                    _currentScreen.value = AppScreen.GAME_OVER
+                } else if (verified.currentRound == 0) {
+                    _currentScreen.value = AppScreen.STORY_OFFICE
+                } else {
+                    _currentScreen.value = AppScreen.DASHBOARD
+                }
             }
         } else {
-            // First time launching - automatically guide into Kolo 0 Drážní úřad
-            _currentScreen.value = AppScreen.STORY_OFFICE
+            // First time launching or no save - always safely open main menu
+            _currentScreen.value = AppScreen.MAIN_MENU
         }
 
         if (_gameState.value.usedMarketListings.isEmpty()) {
@@ -72,9 +82,71 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setShowMainMenuOnStart(enabled: Boolean) {
+        repository.setShowMainMenuOnStart(enabled)
+        _showMainMenuOnStart.value = enabled
+    }
+
+    fun hasSavedGame(): Boolean = repository.hasSavedGame()
+    fun hasBackupSave(): Boolean = repository.hasBackupSave()
+    fun getPrimarySaveSummary(): GameState? = repository.loadPrimaryGameState()
+    fun getBackupSaveSummary(): GameState? = repository.loadBackupGameState()
+
+    fun restoreBackupSafely(): Boolean {
+        val success = repository.restoreBackupSafely()
+        if (success) {
+            val restored = repository.loadGameState()
+            if (restored != null) {
+                _gameState.value = checkAchievements(restored)
+                _userMessage.value = "Záloha byla úspěšně obnovena."
+                return true
+            }
+        }
+        _userMessage.value = "Obnova zálohy selhala – data nebyla platná."
+        return false
+    }
+
+    fun continueGame() {
+        val state = _gameState.value
+        if (!hasSavedGame()) {
+            _userMessage.value = "Žádná rozehraná hra není k dispozici."
+            return
+        }
+        if (state.isGameOver) {
+            _currentScreen.value = AppScreen.GAME_OVER
+        } else if (state.currentRound == 0) {
+            _currentScreen.value = AppScreen.STORY_OFFICE
+        } else {
+            _currentScreen.value = AppScreen.DASHBOARD
+        }
+    }
+
+    fun openMainMenu() {
+        persist()
+        _currentScreen.value = AppScreen.MAIN_MENU
+    }
+
+    fun startNewGame(companyName: String, rounds: Int, isEndless: Boolean) {
+        repository.clearSavedGame()
+        val newState = GameState(
+            companyName = companyName.trim().ifBlank { "RegioBohemia s.r.o." },
+            hasChosenInitialName = true,
+            maxRounds = if (isEndless) 9999 else rounds,
+            isEndlessMode = isEndless,
+            gameModeRounds = rounds,
+            currentRound = 0,
+            currentDialogNodeId = "entry",
+            usedMarketListings = TrainCatalog.generateUsedMarketListings(1)
+        )
+        _gameState.value = newState
+        _currentScreen.value = AppScreen.STORY_OFFICE
+        _userMessage.value = "Nová kariéra zahájena! Začínáte Kolo 0 na Drážním úřadě."
+        persist()
+    }
+
     fun navigateTo(screen: AppScreen) {
         val state = _gameState.value
-        if (state.currentRound == 0 && screen != AppScreen.STORY_OFFICE) {
+        if (state.currentRound == 0 && screen != AppScreen.STORY_OFFICE && screen != AppScreen.MAIN_MENU) {
             _userMessage.value = "V Kole 0 musíte nejprve dokončit licenční rozhovor na Drážním úřadě!"
             return
         }

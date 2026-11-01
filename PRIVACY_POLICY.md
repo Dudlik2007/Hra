@@ -2,111 +2,91 @@
 
 **Aplikace:** Dopravce (Dopravce v osobní dopravě)  
 **Identifikátor aplikace (Application ID):** `com.aistudio.dopravce.xkpzwa`  
-**Datum účinnosti:** 24. října 2026  
-**Verze:** 6.0  
+**Datum poslední aktualizace:** 1. listopadu 2026  
+**Verze:** 9.0  
 
 ---
 
-Tyto Zásady ochrany soukromí popisují, jakým způsobem mobilní aplikace **Dopravce** (dále jen „Aplikace“) nakládá s vašimi údaji. Ochrana vašeho soukromí a osobních údajů je pro nás naprostou prioritou. 
+Tyto Zásady ochrany soukromí srozumitelně popisují, jakým způsobem mobilní hra **Dopravce** (dále jen „Aplikace“) nakládá s daty. Ochrana vašeho soukromí je naší prioritou a aplikace je postavena na principu ochrany soukromí již od návrhu (*Privacy by Design*).
 
-Stručné shrnutí: **Aplikace neshromažďuje, neprodává ani nesdílí se třetími stranami žádné vaše osobní údaje.** Hra běží primárně lokálně na vašem zařízení s volitelnou možností synchronizace herních úspěchů prostřednictvím Google Play Games Services.
+Stručné shrnutí: **Aplikace neshromažďuje, neprodává ani neodesílá žádné vaše osobní údaje. Hra funguje 100% offline, nemá vlastní server ani cloudovou databázi.**
 
 ---
 
-## 1. Správce a provozovatel aplikace
+## 1. Správce a kontakt
 - **Název aplikace:** Dopravce (Dopravce v osobní dopravě)
 - **Balíček (Package Name):** `com.aistudio.dopravce.xkpzwa`
-- **Typ aplikace:** Strategická a manažerská železniční hra pro operační systém Android
-- **Kontakt pro dotazy:** info@dopravce-app.cz (nebo kontaktní formulář na stránce aplikace v obchodě Google Play)
+- **Typ aplikace:** Samostatná offline železniční manažerská a strategická hra pro systém Android
+- **Kontakt pro dotazy k ochraně soukromí:** `minibrzda@googlegroups.com` (nebo kontaktní formulář na stránce aplikace v obchodě Google Play)
 
 ---
 
-## 2. Jaké údaje aplikace shromažďuje
-Aplikace je navržena podle principu minimalizace dat a ochrany soukromí již od návrhu (*Privacy by Design*):
+## 2. Jaké údaje aplikace zpracovává a kde je ukládá
 
-1. **Žádné osobní identifikační údaje:**  
-   Aplikace nevyžaduje registraci u provozovatele aplikace. Neshromažďujeme vaše jméno, příjmení, e-mailovou adresu, telefonní číslo, rodné číslo ani žádné jiné soukromé identifikační údaje.
+1. **Žádné osobní identifikační údaje a žádná registrace:**  
+   Aplikace nevyžaduje registraci, uživatelský účet ani přihlášení. Neshromažďujeme vaše jméno, příjmení, e-mail, telefonní číslo, hesla ani jiné soukromé identifikační údaje.
 
-2. **Žádné lokalizační údaje:**  
-   Aplikace nepřistupuje ke geografické poloze vašeho zařízení (GPS, Wi-Fi lokalizace, mobilní sítě). Všechny železniční trasy a stanice uvedené ve hře (např. linky S, R, Ex v ČR) jsou výhradně fiktivní herní databází a nemají vazbu na vaši reálnou polohu.
+2. **Název dopravní společnosti (doporučení pro hráče):**  
+   Při založení nového dopravce zadává hráč název společnosti jako volný text. Doporučujeme používat fiktivní, smyšlený herní název (např. *RegioBohemia s.r.o.*) a nezadávat do názvu své reálné jméno, příjmení ani jiné osobní či kontaktní údaje.
 
-3. **Žádný přístup k citlivým funkcím zařízení:**  
-   Aplikace nepřistupuje k fotoaparátu, mikrofonu, kontaktům, kalendáři, SMS zprávám ani k fotografiím a multimédiím v úložišti.
+3. **Herní postup a lokální úložiště (SharedPreferences):**  
+   Veškerý herní postup (název dopravce, stav pokladny a financí, soupravy a lokomotivy, zaměstnanci, licence, tratě, herní statistiky a odemčené úspěchy) se ukládá **výhradně lokálně ve vašem zařízení** prostřednictvím systémového úložiště `SharedPreferences`. Aplikace neprovozuje žádný vlastní server ani databázi v cloudu a herní data sama nikam neodesílá.
 
-4. **Žádné sledovací identifikátory:**  
-   Aplikace neshromažďuje IMEI, Android ID, MAC adresu, reklamní ID (Advertising ID) ani jiné jedinečné identifikátory pro účely sledování chování uživatele či profilování.
+4. **Systémové zálohování operačním systémem Android:**  
+   V závislosti na nastavení vašeho zařízení a vašeho účtu Google v systému Android může operační systém zahrnout data aplikace (soubory `SharedPreferences`) do své automatické systémové zálohy zařízení (Android Auto Backup) či systémového přenosu dat do nového telefonu. Toto zálohování zajišťuje a řídí přímo operační systém Android podle vašeho nastavení, nikoliv servery vývojáře.
 
----
+5. **Žádné údaje o reálné poloze (GPS):**  
+   Aplikace nepřistupuje ke geografické poloze vašeho zařízení (GPS, Wi-Fi ani BTS). Všechny železniční linky a stanice ve hře (ČR) jsou součástí fiktivního herního katalogu.
 
-## 3. Herní data a lokální ukládání (Local Storage)
-Veškerá herní data – stav virtuální železniční společnosti, název dopravce, pořízené motorové vozy a soupravy, zaměstnaní strojvedoucí a vlakové čety, stav financí a odemčené úspěchy:
+6. **Žádný přístup k citlivým senzorům a médiím:**  
+   Aplikace nepřistupuje k fotoaparátu, mikrofonu, kontaktům, kalendáři, SMS zprávám ani fotografiím či multimédiím v úložišti.
 
-- jsou uložena **výhradně lokálně ve vašem zařízení** v zabezpečené interní databázi aplikace (Room / SQLite);
-- **nejsou přenášena** na žádné servery vývojáře;
-- jsou chráněna standardním sandboxovým zabezpečením operačního systému Android, které zabraňuje jiným aplikacím v přístupu k těmto datům.
-
----
-
-## 4. Služby Google Play Games (volitelná integrace)
-Aplikace integruje oficiální knihovnu **Google Play Games Services v2** (`com.google.android.gms:play-services-games-v2`), která hráčům umožňuje:
-- Odemykat a synchronizovat herní úspěchy (trofeje a achievementy) napříč zařízeními spojenými s jejich herním profilem Google Play.
-- Zobrazovat oficiální přehled achievementů v rozhraní Google Play Games.
-
-**Podmínky zpracování u Google Play Games:**
-- Přihlášení do Google Play Games je zcela **dobrovolné**. Pokud hráč není přihlášen, hra funguje 100% offline a achievementy se ukládají lokálně.
-- Autentizace, správa herního profilu a ukládání trofejí probíhá na serverech společnosti Google LLC v souladu s [Zásadami ochrany soukromí společnosti Google](https://policies.google.com/privacy).
-- Vývojář aplikace **nemá přístup** k vašemu heslu, e-mailu ani platebním údajům spojeným s Google účtem.
+7. **Žádné sledovací identifikátory:**  
+   Aplikace nesbírá reklamní ID (Google Advertising ID), IMEI, MAC adresu ani jiné jedinečné identifikátory pro profilování či sledování uživatelů.
 
 ---
 
-## 5. Oprávnění aplikace (Android Permissions)
-Aplikace požaduje pouze základní technická oprávnění nezbytná pro běh aplikace na platformě Android. **Nevyžaduje žádná nebezpečná (tzv. Dangerous Runtime) oprávnění.** 
+## 3. Služby Google Play Games
 
-V manifestu aplikace nejsou deklarována ani vyžadována oprávnění pro:
-- `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` (Poloha)
-- `CAMERA` (Fotoaparát)
-- `RECORD_AUDIO` (Mikrofon)
-- `READ_CONTACTS` (Kontakty)
-- `READ_EXTERNAL_STORAGE` / `READ_MEDIA_*` (Přístup k médiím a souborům)
+V současné verzi aplikace **není služba Google Play Games funkčně integrována** (ve zdrojovém kódu aplikace se nachází pouze neaktivní příprava). Celá hra, včetně systému herních úspěchů a statistik, funguje 100% offline a žádná data se do služeb Google Play Games neodesílají ani nesynchronizují.
 
 ---
 
-## 6. Reklamy a monetizace
-1. **Žádné reklamy (Ad-Free):** Aplikace neobsahuje žádné reklamní systémy, bannery ani videoreklamy třetích stran (např. Google AdMob, Unity Ads, Facebook Audience Network).
-2. **Žádné sledovací analytické nástroje:** Aplikace nepoužívá profilovací nástroje ani sledovací pixely pro sledování vašeho chování napříč aplikacemi.
+## 4. Systémová oprávnění (Android Permissions)
+
+Aplikace **nevyžaduje žádná běžná uživatelská oprávnění** (tzv. *Dangerous Runtime Permissions*) vyžadující potvrzení uživatelem v dialogu systému Android. V manifestu aplikace nejsou deklarována oprávnění pro polohu, fotoaparát, mikrofon, kontakty ani úložiště médií. Případné technické interní podpisové oprávnění generované systémovými knihovnami slouží výhradně pro vnitřní ochranu meziprocesové komunikace Androidu a neposkytuje přístup k žádným uživatelským údajům.
 
 ---
 
-## 7. Ochrana soukromí dětí (Children's Privacy / COPPA & GDPR)
-Aplikace je vhodná a bezpečná pro uživatele všech věkových kategorií, včetně dětí. V souladu se zákonem o ochraně soukromí dětí na internetu (COPPA) a nařízením GDPR:
-- Vědomě neshromažďujeme žádné osobní údaje od dětí mladších 13 (respektive 16) let.
-- Pokud jste rodič nebo zákonný zástupce a máte jakékoliv dotazy ohledně aplikace, můžete nás kdykoliv kontaktovat.
+## 5. Reklamy a analytika
+
+- **Zcela bez reklam:** Hra neobsahuje žádné reklamní systémy, bannery ani videoreklamy třetích stran.
+- **Bez analytických a sledovacích nástrojů:** Hra neobsahuje analytické SDK ani měřicí kódy sledující chování uživatelů.
+- **Bez crash reportingu třetích stran:** Aplikace neodesílá žádné automatické hlášení o pádech na externí servery.
 
 ---
 
-## 8. Práva uživatelů podle GDPR a výmaz dat
-Podle Obecného nařízení o ochraně osobních údajů (GDPR) mají uživatelé právo na přístup k údajům, jejich opravu, přenositelnost a výmaz.
+## 6. Ochrana soukromí dětí (COPPA a GDPR)
 
-Jelikož vývojář Aplikace neshromažďuje ani neuchovává žádné osobní údaje na svých serverech, plná kontrola nad herními daty spočívá výhradně ve vašich rukou:
-- **Okamžitý výmaz všech herních dat:** Kdykoliv můžete smazat veškerá herní data přímo v aplikaci restartem hry, vymazáním dat aplikace v nastavení systému Android (*Nastavení → Aplikace → Dopravce → Úložiště → Vymazat data*) nebo prostým odinstalováním aplikace ze zařízení.
-- **Správa Google Play Games:** Data spojená s vaším Google Play herním profilem můžete kdykoliv spravovat nebo smazat v aplikaci *Hry Google Play* na svém zařízení.
+Hra je bezpečná a vhodná pro uživatele všech věkových kategorií včetně dětí. Vzhledem k plně offline fungování a absenci jakéhokoliv sběru dat vědomě neshromažďujeme žádné osobní údaje dětí mladších 13 (respektive 16) let.
 
 ---
 
-## 9. Zabezpečení dat
-Lokální data hry jsou zabezpečena v souladu s osvědčenými postupy platformy Android. Aplikace nepoužívá nezabezpečenou síťovou komunikaci ani dynamické načítání externího spustitelného kódu.
+## 7. Správa dat: Zahájení nové hry vs. úplné odstranění dat
+
+Jelikož se veškerá herní data nacházejí pouze ve vašem zařízení, máte nad nimi plnou kontrolu:
+
+1. **Zahájení nové hry v aplikaci:**  
+   Volba „Nová hra“ v hlavním menu resetuje aktivní herní stav a uloženou pozici a zahájí novou kariéru od začátku. Pro zachování dlouhodobých výsledků ponechává historickou Síň slávy a uživatelské nastavení zobrazení hlavního menu.
+2. **Úplné a trvalé odstranění veškerých dat aplikace:**  
+   Chcete-li smazat úplně všechna data aplikace (včetně Síně slávy a nastavení), můžete tak učinit kdykoliv v systémovém nastavení telefonu:  
+   *Nastavení → Aplikace → Dopravce → Úložiště → Vymazat data (úložiště)*  
+   nebo prostým odinstalováním aplikace ze zařízení.
 
 ---
 
-## 10. Změny těchto zásad ochrany soukromí
-Vyhrazujeme si právo tyto Zásady ochrany soukromí příležitostně aktualizovat (například při vydání nové verze aplikace nebo změně legislativy). Datum poslední aktualizace bude vždy uvedeno v záhlaví tohoto dokumentu.
+## 8. Kontakt
 
----
-
-## 11. Kontakt
-Máte-li jakékoli dotazy, připomínky nebo žádosti týkající se těchto Zásad ochrany soukromí, kontaktujte nás prostřednictvím:
-- **E-mail:** `privacy@dopravce-app.cz`
-- **Google Play:** Sekce kontaktních informací vývojáře na stránce aplikace v obchodě Google Play
-
----
-*Dokument byl vytvořen a zkontrolován v souladu s požadavky zásad pro vývojáře Google Play (Developer Program Policy).*
+Máte-li jakékoli dotazy nebo připomínky týkající se těchto Zásad ochrany soukromí, kontaktujte nás na adrese:
+- **E-mail:** `minibrzda@googlegroups.com`
+- **Google Play:** Stránka aplikace v obchodě Google Play (sekce Kontakt na vývojáře)

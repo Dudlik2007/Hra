@@ -1,10 +1,16 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.dopravce.data.GameRepository
 import com.example.dopravce.model.*
+import com.example.dopravce.viewmodel.AppScreen
+import com.example.dopravce.viewmodel.GameViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +21,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
 
   @Test
   fun `read string from context verifies app_name`() {
@@ -716,5 +723,412 @@ class ExampleRobolectricTest {
     assertEquals(72, migrated?.reputation) // Preserved reputation
     assertTrue(migrated?.fuelPrices?.dieselPerLiter ?: 0.0 > 0.0)
   }
+
+  @Test
+  fun `verifyDispatchDesignSystemTokensTypographyAndShapes`() {
+    // 1. Verify M3 Shapes conformity
+    assertEquals(RoundedCornerShape(4.dp), com.example.ui.theme.Shapes.extraSmall)
+    assertEquals(RoundedCornerShape(8.dp), com.example.ui.theme.Shapes.small)
+    assertEquals(RoundedCornerShape(12.dp), com.example.ui.theme.Shapes.medium)
+    assertEquals(RoundedCornerShape(16.dp), com.example.ui.theme.Shapes.large)
+    assertEquals(RoundedCornerShape(24.dp), com.example.ui.theme.Shapes.extraLarge)
+
+
+    // 2. Verify Spacing and Android accessibility standards (MinTouchTarget = 48.dp)
+    assertEquals(48.dp, com.example.ui.theme.DispatchDimensions.MinTouchTarget)
+    assertEquals(2.dp, com.example.ui.theme.Spacing.xxs)
+    assertEquals(8.dp, com.example.ui.theme.Spacing.sm)
+    assertEquals(16.dp, com.example.ui.theme.Spacing.lg)
+    assertEquals(24.dp, com.example.ui.theme.Spacing.xl)
+
+    // 3. Verify Typography scale definition
+    val typo = com.example.ui.theme.Typography
+    assertEquals(40.sp, typo.displayLarge.fontSize)
+    assertEquals(24.sp, typo.headlineLarge.fontSize)
+    assertEquals(18.sp, typo.titleLarge.fontSize)
+    assertEquals(16.sp, typo.bodyLarge.fontSize)
+    assertEquals(14.sp, typo.labelLarge.fontSize)
+
+    // 4. Verify Dispatch semantic colors default contrast and variants
+    val colors = com.example.ui.theme.DispatchSemanticColors()
+    assertNotNull(colors.positive)
+    assertNotNull(colors.warning)
+    assertNotNull(colors.critical)
+    assertNotNull(colors.info)
+    assertNotNull(colors.surfaceBase)
+    assertEquals(com.example.ui.theme.DispatchDarkBase, colors.surfaceBase)
+  }
+
+  @Test
+  fun `verifyMainMenuShownOnFirstLaunchWithoutSave`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    repository.clearGameState()
+
+    val vm = GameViewModel(context as android.app.Application)
+    assertEquals(AppScreen.MAIN_MENU, vm.currentScreen.value)
+    assertFalse(vm.hasSavedGame())
+    assertFalse(vm.hasBackupSave())
+  }
+
+  @Test
+  fun `verifyContinueGameRestoresProperScreenForNormalAndRound0Game`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+
+    // Case A: Game in regular round 4 -> continueGame goes to DASHBOARD
+    repository.saveGameState(
+      GameState(
+        currentRound = 4,
+        companyName = "Slezská dráha s.r.o.",
+        money = 2_000_000L,
+        hasSafetyCertificate = true,
+        hasTransportLicense = true,
+        hasChosenInitialName = true
+      )
+    )
+
+    val vmRegular = GameViewModel(context as android.app.Application)
+    assertEquals(AppScreen.MAIN_MENU, vmRegular.currentScreen.value)
+    assertTrue(vmRegular.hasSavedGame())
+    vmRegular.continueGame()
+    assertEquals(AppScreen.DASHBOARD, vmRegular.currentScreen.value)
+    assertEquals("Slezská dráha s.r.o.", vmRegular.gameState.value.companyName)
+
+    // Case B: Game in Round 0 on Drážní úřad -> continueGame goes to STORY_OFFICE with exact dialog node
+    repository.saveGameState(
+      GameState(
+        currentRound = 0,
+        companyName = "Nový dopravce",
+        currentDialogNodeId = "license_requirements",
+        hasSafetyCertificate = false,
+        hasTransportLicense = false,
+        hasChosenInitialName = true
+      )
+    )
+
+    val vmRound0 = GameViewModel(context as android.app.Application)
+    assertEquals(AppScreen.MAIN_MENU, vmRound0.currentScreen.value)
+    assertTrue(vmRound0.hasSavedGame())
+    vmRound0.continueGame()
+    assertEquals(AppScreen.STORY_OFFICE, vmRound0.currentScreen.value)
+    assertEquals(0, vmRound0.gameState.value.currentRound)
+    assertEquals("license_requirements", vmRound0.gameState.value.currentDialogNodeId)
+  }
+
+  @Test
+  fun `verifyNewGameFlowAndSavePreservation`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+
+    // Initial existing save
+    val initialSave = GameState(
+      currentRound = 8,
+      companyName = "Původní společnost a.s.",
+      money = 3_500_000L,
+      hasSafetyCertificate = true,
+      hasTransportLicense = true,
+      hasChosenInitialName = true
+    )
+    repository.saveGameState(initialSave)
+
+    val vm = GameViewModel(context as android.app.Application)
+    assertTrue(vm.hasSavedGame())
+    // Save remains completely preserved while player is viewing the menu
+    assertEquals("Původní společnost a.s.", vm.getPrimarySaveSummary()?.companyName)
+
+    // Starting new game explicitly wipes old save and sets up new state
+    vm.startNewGame("Expres Bohemia s.r.o.", 15, false)
+    assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+    assertEquals("Expres Bohemia s.r.o.", vm.gameState.value.companyName)
+    assertEquals(0, vm.gameState.value.currentRound)
+    assertEquals(15, vm.gameState.value.maxRounds)
+    assertFalse(vm.gameState.value.isEndlessMode)
+    assertEquals("entry", vm.gameState.value.currentDialogNodeId)
+  }
+
+  @Test
+  fun `verifySafeBackupInspectionAndRestoration`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val prefs = context.getSharedPreferences("dopravce_game_prefs", Context.MODE_PRIVATE)
+
+    // Active save
+    val activeJson = """
+      {
+        "currentRound": 6,
+        "companyName": "Aktivní Společnost s.r.o.",
+        "money": 1000000
+      }
+    """.trimIndent()
+
+    // Valid backup save
+    val backupJson = """
+      {
+        "currentRound": 5,
+        "companyName": "Záložní Společnost s.r.o.",
+        "money": 1500000
+      }
+    """.trimIndent()
+
+    prefs.edit()
+      .putString("saved_state", activeJson)
+      .putString("saved_state_backup", backupJson)
+      .apply()
+
+    val vm = GameViewModel(context as android.app.Application)
+    assertTrue(vm.hasSavedGame())
+    assertTrue(vm.hasBackupSave())
+    assertEquals("Aktivní Společnost s.r.o.", vm.getPrimarySaveSummary()?.companyName)
+    assertEquals("Záložní Společnost s.r.o.", vm.getBackupSaveSummary()?.companyName)
+
+    // Safe restore
+    val restored = vm.restoreBackupSafely()
+    assertTrue(restored)
+    assertEquals("Záložní Společnost s.r.o.", vm.gameState.value.companyName)
+    assertEquals(5, vm.gameState.value.currentRound)
+
+    // Attempting restore with corrupted backup is rejected and leaves active save safe
+    prefs.edit().putString("saved_state_backup", "{ corrupted: json").apply()
+    val corruptRestoreSuccess = vm.restoreBackupSafely()
+    assertFalse(corruptRestoreSuccess)
+    // Primary save is still the valid state
+    assertEquals("Záložní Společnost s.r.o.", vm.gameState.value.companyName)
+  }
+
+  @Test
+  fun `verifyMainMenuStartPreferencePersistence`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+
+    repository.saveGameState(
+      GameState(
+        currentRound = 3,
+        companyName = "Test Přepínače s.r.o.",
+        hasSafetyCertificate = true,
+        hasTransportLicense = true,
+        hasChosenInitialName = true
+      )
+    )
+
+    // Default: show menu on start is true
+    repository.setShowMainMenuOnStart(true)
+    val vm1 = GameViewModel(context as android.app.Application)
+    assertEquals(AppScreen.MAIN_MENU, vm1.currentScreen.value)
+
+    // Turn off show menu on start
+    vm1.setShowMainMenuOnStart(false)
+    assertFalse(repository.getShowMainMenuOnStart())
+
+    // Next launch goes straight to DASHBOARD because saved game exists
+    val vm2 = GameViewModel(context as android.app.Application)
+    assertEquals(AppScreen.DASHBOARD, vm2.currentScreen.value)
+
+    // Turn back on
+    vm2.setShowMainMenuOnStart(true)
+    assertTrue(repository.getShowMainMenuOnStart())
+    val vm3 = GameViewModel(context as android.app.Application)
+    assertEquals(AppScreen.MAIN_MENU, vm3.currentScreen.value)
+
+    // If no save exists even with preference false, it safely falls back to MAIN_MENU
+    repository.clearGameState()
+    repository.setShowMainMenuOnStart(false)
+    val vm4 = GameViewModel(context as android.app.Application)
+    assertEquals(AppScreen.MAIN_MENU, vm4.currentScreen.value)
+  }
+
+  @Test
+  fun `verifyReopeningMainMenuAndRound0NavigationRules`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+
+    // Round 0 save
+    repository.saveGameState(
+      GameState(
+        currentRound = 0,
+        companyName = "Začátečník s.r.o.",
+        hasSafetyCertificate = false,
+        hasTransportLicense = false,
+        hasChosenInitialName = true
+      )
+    )
+
+    val vm = GameViewModel(context as android.app.Application)
+    vm.continueGame()
+    assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+    // In Round 0, opening Main Menu is allowed
+    vm.openMainMenu()
+    assertEquals(AppScreen.MAIN_MENU, vm.currentScreen.value)
+
+    // Return back to game in Round 0
+    vm.continueGame()
+    assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+
+    // In Round 0, direct navigateTo(MAIN_MENU) is allowed
+    vm.navigateTo(AppScreen.MAIN_MENU)
+    assertEquals(AppScreen.MAIN_MENU, vm.currentScreen.value)
+
+    // In Round 0, attempting to navigate to DEPOT is blocked
+    vm.continueGame()
+    assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+    vm.navigateTo(AppScreen.DEPOT)
+    assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
+    assertEquals(
+      "V Kole 0 musíte nejprve dokončit licenční rozhovor na Drážním úřadě!",
+      vm.userMessage.value
+    )
+  }
+
+  @Test
+  fun `verifyPrivacyPolicyDocumentationAndContactEmail`() {
+    val privacyMd = listOf(java.io.File("PRIVACY_POLICY.md"), java.io.File("../PRIVACY_POLICY.md")).firstOrNull { it.exists() }
+    assertNotNull("PRIVACY_POLICY.md must exist", privacyMd)
+    val content = privacyMd!!.readText()
+    assertTrue("Must contain minibrzda@googlegroups.com", content.contains("minibrzda@googlegroups.com"))
+    assertFalse("Must NOT contain outdated dopravce-app.cz", content.contains("dopravce-app.cz"))
+    assertTrue("Must explain SharedPreferences", content.contains("SharedPreferences"))
+    assertTrue("Must explain Android Auto Backup", content.contains("Auto Backup"))
+    assertTrue("Must clarify Google Play Games is not functionally integrated", content.contains("není služba Google Play Games funkčně integrována"))
+    assertTrue("Must recommend fictitious company name", content.contains("fiktivní"))
+  }
+
+  @Test
+  fun `verifyPrivacyPolicyDialogSourceContentAndTag`() {
+    val dialogFile = listOf(
+      java.io.File("src/main/java/com/example/dopravce/ui/components/PrivacyPolicyDialog.kt"),
+      java.io.File("app/src/main/java/com/example/dopravce/ui/components/PrivacyPolicyDialog.kt"),
+      java.io.File("../app/src/main/java/com/example/dopravce/ui/components/PrivacyPolicyDialog.kt")
+    ).firstOrNull { it.exists() }
+    assertNotNull("PrivacyPolicyDialog.kt must exist", dialogFile)
+    val code = dialogFile!!.readText()
+    assertTrue("Must contain minibrzda@googlegroups.com", code.contains("minibrzda@googlegroups.com"))
+    assertFalse("Must NOT contain outdated privacy@dopravce-app.cz", code.contains("privacy@dopravce-app.cz"))
+    assertTrue("Must have privacy_policy_dialog testTag", code.contains("\"privacy_policy_dialog\""))
+    assertTrue("Must have privacy_policy_close_icon testTag", code.contains("\"privacy_policy_close_icon\""))
+    assertTrue("Must have privacy_policy_confirm_button testTag", code.contains("\"privacy_policy_confirm_button\""))
+    assertTrue("Must have Rozumím confirmation button", code.contains("\"Rozumím\""))
+    assertTrue("Must mention SharedPreferences", code.contains("SharedPreferences"))
+    assertTrue("Must mention 100% offline", code.contains("100% offline"))
+  }
+
+  @Test
+  fun `verifyDashboardFinancialMetricsDistinction`() {
+    val trainSpec = TrainCatalog.SPEC_810
+    val ownedUnit = OwnedTrainUnit(
+      id = "unit_810_test",
+      specId = trainSpec.id,
+      customName = "Test 810",
+      conditionPercent = 80
+    )
+    val loan = BankLoan(
+      id = "loan_test",
+      principal = 200_000L,
+      roundRepayment = 20_000L,
+      roundsRemaining = 10,
+      name = "Investiční úvěr",
+      initialRounds = 10,
+      remainingPrincipal = 150_000L
+    )
+
+    val state = GameState(
+      currentRound = 3,
+      money = 500_000L,
+      ownedTrains = listOf(ownedUnit),
+      activeLoans = listOf(loan)
+    )
+
+    // Expected fleet value: 350_000 * 0.80 = 280_000
+    val expectedFleetValue = (trainSpec.purchaseCost * 0.80).toLong()
+    assertEquals(280_000L, state.totalFleetValue)
+    assertEquals(expectedFleetValue, state.totalFleetValue)
+
+    // Expected debt: remainingPrincipal = 150_000
+    assertEquals(150_000L, state.totalDebt)
+
+    // Expected cash: 500_000
+    assertEquals(500_000L, state.money)
+
+    // Expected net worth: 500_000 + 280_000 - 150_000 = 630_000
+    assertEquals(630_000L, state.totalCompanyWealth)
+
+    // Verify values are strictly distinct and not confused
+    assertTrue(state.money != state.totalCompanyWealth)
+    assertTrue(state.totalDebt != state.totalCompanyWealth)
+    assertTrue(state.totalFleetValue != state.money)
+  }
+
+  @Test
+  fun `verifyDashboardScreenSourceContentAndTags`() {
+    val dashboardFile = listOf(
+      java.io.File("src/main/java/com/example/dopravce/ui/screens/DashboardScreen.kt"),
+      java.io.File("app/src/main/java/com/example/dopravce/ui/screens/DashboardScreen.kt"),
+      java.io.File("../app/src/main/java/com/example/dopravce/ui/screens/DashboardScreen.kt")
+    ).firstOrNull { it.exists() }
+    assertNotNull("DashboardScreen.kt must exist", dashboardFile)
+    val code = dashboardFile!!.readText()
+
+    // Test tags required by Fáze 4B
+    assertTrue("Must have dashboard_screen testTag", code.contains("\"dashboard_screen\""))
+    assertTrue("Must have run_round_button testTag", code.contains("\"run_round_button\""))
+    assertTrue("Must have dispatch_readiness_card testTag", code.contains("\"dispatch_readiness_card\""))
+    assertTrue("Must have dashboard_tutorial_banner testTag", code.contains("\"dashboard_tutorial_banner\""))
+    assertTrue("Must have dashboard_privacy_policy_button testTag", code.contains("\"dashboard_privacy_policy_button\""))
+
+    // Design system integration
+    assertTrue("Must use DispatchCard", code.contains("DispatchCard"))
+    assertTrue("Must use DispatchBadge", code.contains("DispatchBadge"))
+    assertTrue("Must use DispatchButton", code.contains("DispatchButton"))
+
+    // 5 core operational areas
+    assertTrue("Must contain company cockpit", code.contains("DISPEČINK SPOLEČNOSTI"))
+    assertTrue("Must contain financial balance area", code.contains("FINANČNÍ ROZVAHA SPOLEČNOSTI"))
+    assertTrue("Must contain readiness check area", code.contains("PŘEDODJEZDOVÁ PROVOZNÍ KONTROLA"))
+    assertTrue("Must contain fleet monitor", code.contains("VOZOVÝ PARK"))
+    assertTrue("Must contain routes monitor", code.contains("LINKY A PROVOZ"))
+
+    // Financial distinction
+    assertTrue("Must distinguish cash/pokladna", code.contains("Hotovost (Pokladna)") || code.contains("Pokladna"))
+    assertTrue("Must distinguish fleet value", code.contains("Hodnota vozového parku") || code.contains("Vozový park"))
+    assertTrue("Must distinguish debt", code.contains("Nesplacený dluh"))
+    assertTrue("Must distinguish net worth", code.contains("Čisté jmění"))
+
+    // OCC / SCADA Telemetry Console checks (Fáze 4 Revize)
+    assertTrue("Must use DispatchConsoleCard", code.contains("DispatchConsoleCard"))
+    assertTrue("Must use DispatchConsoleLed", code.contains("DispatchConsoleLed"))
+    assertTrue("Must use DispatchConsoleMetricSegment", code.contains("DispatchConsoleMetricSegment"))
+    assertTrue("Must use DispatchDarkBase background", code.contains("DispatchDarkBase"))
+  }
+
+  @Test
+  fun `verifyDashboardRunRoundButtonExecutionFlow`() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val repository = GameRepository(context)
+    repository.saveGameState(
+      GameState(
+        currentRound = 1,
+        companyName = "Dispečink Express s.r.o.",
+        hasSafetyCertificate = true,
+        hasTransportLicense = true,
+        hasChosenInitialName = true
+      )
+    )
+    val vm = GameViewModel(context as android.app.Application)
+    vm.continueGame()
+    assertEquals(1, vm.gameState.value.currentRound)
+
+    // Track invocation of onRunRound callback
+    var callbackInvoked = false
+    val simulatedOnRunRound = {
+      callbackInvoked = true
+      vm.executeRound()
+    }
+
+    simulatedOnRunRound()
+    assertTrue("onRunRound callback must be invoked", callbackInvoked)
+    assertEquals("Current round should advance to 2", 2, vm.gameState.value.currentRound)
+  }
 }
+
+
 

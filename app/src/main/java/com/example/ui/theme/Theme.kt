@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
@@ -30,8 +31,12 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = SteelGray90,
     surfaceVariant = RailwayNavyCard,
     onSurfaceVariant = SteelGray80,
+    outline = SteelGray40,
+    outlineVariant = Color(0x3364748B),
     error = SignalRed,
-    onError = Color.White
+    onError = Color.White,
+    errorContainer = Color(0x26EF4444),
+    onErrorContainer = SignalRedLight
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -53,14 +58,18 @@ private val LightColorScheme = lightColorScheme(
     onSurface = SteelGray10,
     surfaceVariant = Color(0xFFE2E8F0),
     onSurfaceVariant = SteelGray40,
+    outline = SteelGray60,
+    outlineVariant = Color(0xFFCBD5E1),
     error = SignalRed,
-    onError = Color.White
+    onError = Color.White,
+    errorContainer = Color(0x26EF4444),
+    onErrorContainer = SignalRed
 )
 
 @Composable
 fun DopravceTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false, // Use our handcrafted railway palette by default
+    dynamicColor: Boolean = false, // Handcrafted railway dispatch palette preferred by default
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -69,12 +78,42 @@ fun DopravceTheme(
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         darkTheme -> DarkColorScheme
-        else -> DarkColorScheme // Railway dispatcher view looks great in rich dark mode by default
+        else -> LightColorScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    val dispatchColors = if (darkTheme) {
+        DispatchSemanticColors()
+    } else {
+        DispatchSemanticColors(
+            surfaceBase = SteelGray90,
+            surfacePanel = Color.White,
+            surfaceCard = Color.White,
+            surfaceCardElevated = Color(0xFFF8FAFC),
+            border = Color(0xFFCBD5E1),
+            borderSubtle = Color(0xFFE2E8F0),
+            positive = Color(0xFF059669),
+            positiveSubtle = Color(0x1A059669),
+            warning = Color(0xFFD97706),
+            warningSubtle = Color(0x1AD97706),
+            critical = Color(0xFFDC2626),
+            criticalSubtle = Color(0x1ADC2626),
+            info = Color(0xFF0284C7),
+            infoSubtle = Color(0x1A0284C7),
+            textPrimary = SteelGray10,
+            textSecondary = SteelGray40,
+            textMuted = SteelGray60,
+            accentAzure = Color(0xFF0284C7)
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalDispatchColors provides dispatchColors
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            shapes = Shapes,
+            content = content
+        )
+    }
 }

@@ -1,5 +1,6 @@
 package com.example.dopravce.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,10 +19,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.ui.theme.RailwayBlue40
-import com.example.ui.theme.SignalGreen
-import com.example.ui.theme.SteelGray80
+import com.example.ui.theme.*
 
+/**
+ * Informational dialog explaining data privacy, local storage, and Android backup handling.
+ * Complies with Google Play Developer Program Policies (transparency, no false claims).
+ */
 @Composable
 fun PrivacyPolicyDialog(
     onDismiss: () -> Unit
@@ -31,19 +34,20 @@ fun PrivacyPolicyDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(Spacing.lg),
             color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(DispatchDimensions.BorderThin, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             tonalElevation = 6.dp,
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.85f)
-                .padding(vertical = 16.dp)
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.88f)
+                .padding(vertical = Spacing.md)
                 .testTag("privacy_policy_dialog")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(20.dp)
+                    .padding(Spacing.lg)
             ) {
                 // Header
                 Row(
@@ -56,19 +60,19 @@ fun PrivacyPolicyDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Surface(
-                            color = SignalGreen.copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(10.dp)
+                            color = DispatchStatusPositive.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(Spacing.sm)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Security,
                                 contentDescription = null,
-                                tint = SignalGreen,
+                                tint = DispatchStatusPositive,
                                 modifier = Modifier
-                                    .padding(8.dp)
+                                    .padding(Spacing.sm)
                                     .size(24.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(Spacing.md))
                         Column {
                             Text(
                                 text = "Zásady ochrany soukromí",
@@ -77,7 +81,7 @@ fun PrivacyPolicyDialog(
                                 )
                             )
                             Text(
-                                text = "Dopravce • Google Play certifikace",
+                                text = "Dopravce v osobní dopravě • Lokální offline hra",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -93,37 +97,40 @@ fun PrivacyPolicyDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(Spacing.md))
 
                 // Scrollable Content
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     // Summary Banner
                     Surface(
-                        color = SignalGreen.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, SignalGreen.copy(alpha = 0.3f)),
+                        color = DispatchStatusPositive.copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(Spacing.sm),
+                        border = BorderStroke(DispatchDimensions.BorderThin, DispatchStatusPositive.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(Spacing.md),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = SignalGreen,
+                                tint = DispatchStatusPositive,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(Spacing.sm))
                             Text(
-                                text = "Aplikace neshromažďuje ani neprodává žádné osobní údaje. Hra běží primárně lokálně s volitelnou synchronizací úspěchů přes Google Play Games.",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
+                                text = "Aplikace neshromažďuje ani neprodává žádné osobní údaje. Hra běží 100% offline, nemá žádný vlastní server a herní data sama nikam neodesílá.",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -131,67 +138,79 @@ fun PrivacyPolicyDialog(
 
                     PrivacySection(
                         icon = Icons.Default.PersonOff,
-                        title = "1. Žádné osobní identifikační údaje",
-                        text = "Aplikace nevyžaduje žádnou registraci u vývojáře. Neshromažďujeme vaše jméno, e-mail, telefonní číslo, datum narození ani žádné jiné soukromé identifikační údaje."
+                        title = "1. Žádná registrace ani osobní údaje",
+                        text = "Aplikace nevyžaduje žádnou registraci, uživatelský účet ani přihlašování. Vývojář neshromažďuje ani nezpracovává vaše jméno, příjmení, e-mailovou adresu, telefonní číslo, hesla ani žádné jiné osobní identifikační údaje."
                     )
 
                     PrivacySection(
-                        icon = Icons.Default.LocationOff,
-                        title = "2. Žádný přístup k poloze ani senzorům",
-                        text = "Aplikace nepřistupuje ke GPS poloze, fotoaparátu, mikrofonu, kontaktům ani k médiím v zařízení. Všechny železniční tratě v ČR jsou součástí fiktivního herního katalogu."
+                        icon = Icons.Default.DirectionsTransit,
+                        title = "2. Název společnosti a doporučení pro hráče",
+                        text = "Název své dopravní společnosti zadáváte při zahájení hry jako volný text. Důrazně doporučujeme používat fiktivní herní název (např. RegioBohemia s.r.o.) a nezadávat do něj své reálné osobní jméno ani žádné soukromé kontaktní údaje."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.Storage,
-                        title = "3. Lokální ukládání herního postupu",
-                        text = "Herní stav (název dopravce, vlaky, finance, personál a tratě) je bezpečně uložen v chráněném interním úložišti (SharedPreferences) výhradně na vašem zařízení. Žádná herní data se nepřenášejí na externí servery vývojáře."
+                        title = "3. Lokální ukládání dat v zařízení (SharedPreferences)",
+                        text = "Veškerý herní postup (název dopravce, stav financí, pořízená vozidla, personál, aktivní smlouvy, historie kol, statistiky a odemčené úspěchy) se ukládá výhradně lokálně ve vašem zařízení prostřednictvím systémového úložiště SharedPreferences. Aplikace neprovozuje žádný server ani cloudovou databázi a herní data sama nikam neodesílá."
                     )
 
                     PrivacySection(
-                        icon = Icons.Default.EmojiEvents,
-                        title = "4. Volitelné Google Play Games Services",
-                        text = "Aplikace obsahuje volitelnou integraci Google Play Games pro synchronizaci herních úspěchů (achievementů). Autentizace a správa herního profilu probíhá přímo přes systémové rozhraní Google. Vývojář nemá přístup k vašemu Google účtu ani heslům. Pokud Play Games nepoužíváte, systém úspěchů funguje plně offline."
+                        icon = Icons.Default.CloudQueue,
+                        title = "4. Systémové zálohování operačním systémem Android",
+                        text = "V závislosti na nastavení vašeho zařízení a vašeho Google účtu v systému Android může operační systém zahrnout data aplikace (soubory SharedPreferences) do své automatické systémové zálohy zařízení (Auto Backup) či přenosu dat do nového telefonu. Toto zálohování zajišťuje a řídí přímo systém Android, nikoliv vlastní servery vývojáře."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.Block,
-                        title = "5. Hra bez reklam a sledování",
-                        text = "Aplikace neobsahuje žádné reklamní SDK třetích stran, reklamní bannery ani analytické nástroje sledující chování uživatelů napříč aplikacemi."
+                        title = "5. Hra bez reklam, analytiky a sledování",
+                        text = "Hra je zcela bez reklam (Ad-Free). Neobsahuje žádná reklamní SDK, reklamní bannery, analytické nástroje ani měřicí kódy pro sledování chování uživatele napříč aplikacemi. Neshromažďujeme reklamní ID (GAID) ani identifikátory zařízení."
+                    )
+
+                    PrivacySection(
+                        icon = Icons.Default.Security,
+                        title = "6. Systémová oprávnění zařízení",
+                        text = "Aplikace nevyžaduje žádná běžná uživatelská oprávnění (tzv. Dangerous Runtime Permissions) – nepřistupuje k poloze (GPS), fotoaparátu, mikrofonu, kontaktům ani k médiím v úložišti. Případná technická podpisová oprávnění systému Android slouží pouze vnitřní bezpečnostní ochraně komponent a nevyžadují souhlas uživatele."
+                    )
+
+                    PrivacySection(
+                        icon = Icons.Default.EmojiEvents,
+                        title = "7. Google Play Games (příprava do budoucna)",
+                        text = "V současné verzi hry není služba Google Play Games funkčně integrována (ve zdrojovém kódu se nachází pouze neaktivní příprava). Hra i systém úspěchů fungují 100% offline a žádná data se do služeb Google Play Games neodesílají ani nesynchronizují."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.FamilyRestroom,
-                        title = "6. Ochrana soukromí dětí (COPPA & GDPR)",
-                        text = "Hra je bezpečná a vhodná pro uživatele všech věkových kategorií včetně dětí. Vědomě neshromažďujeme žádné údaje dětí mladších 13 (respektive 16) let."
+                        title = "8. Ochrana soukromí dětí",
+                        text = "Hra je bezpečná a vhodná pro všechny věkové kategorie včetně dětí. Vzhledem k plně offline fungování a absenci jakéhokoliv sběru dat vědomě neshromažďujeme žádné osobní údaje dětí mladších 13 (respektive 16) let."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.DeleteOutline,
-                        title = "7. Správa a okamžitý výmaz dat",
-                        text = "Uživatel má nad daty absolutní kontrolu. Veškerá lokální data můžete kdykoliv trvale smazat zahájením nové hry v aplikaci, smazáním dat v systémovém nastavení Androidu nebo odinstalováním aplikace."
+                        title = "9. Nová hra vs. úplné odstranění dat",
+                        text = "Založení „Nové hry“ v aplikaci resetuje aktivní herní kariéru a uloženou pozici (ponechává Síň slávy a nastavení zobrazení menu). Pokud chcete trvale a kompletně odstranit veškerá data aplikace včetně Síně slávy, můžete tak učinit v nastavení systému Android (Nastavení → Aplikace → Dopravce → Úložiště → Vymazat data) nebo odinstalováním aplikace ze zařízení."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.MailOutline,
-                        title = "8. Kontakt pro dotazy k ochraně soukromí",
-                        text = "V případě jakýchkoli dotazů nás můžete kontaktovat na e-mailu: privacy@dopravce-app.cz nebo prostřednictvím vývojářského profilu v Google Play."
+                        title = "10. Kontakt pro dotazy k ochraně soukromí",
+                        text = "V případě dotazů nebo podnětů k ochraně soukromí nás můžete kontaktovat na e-mailové adrese: minibrzda@googlegroups.com nebo prostřednictvím vývojářského profilu v obchodě Google Play."
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(Spacing.md))
 
                 // Bottom confirmation button
-                Button(
+                DispatchButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = RailwayBlue40),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("privacy_policy_confirm_button")
+                    icon = Icons.Default.Done,
+                    testTag = "privacy_policy_confirm_button",
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Done, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Rozumím, pokračovat do hry", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Rozumím",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -204,40 +223,43 @@ private fun PrivacySection(
     title: String,
     text: String
 ) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+    DispatchCard(
+        shape = RoundedCornerShape(Spacing.sm),
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        contentPadding = PaddingValues(Spacing.md),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = RailwayBlue40,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .size(20.dp)
                     .padding(top = 2.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
+            Spacer(modifier = Modifier.width(Spacing.sm))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
-                    )
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(Spacing.xs))
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
-                    lineHeight = 16.sp
+                    lineHeight = 16.5.sp
                 )
             }
         }
