@@ -21,6 +21,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
 
+// SCADA Telemetry & Console standard design token aliases
+val DispatchBackground: Color = DispatchDarkBase
+val DispatchDarkNavy: Color = DispatchNavySurface
+val DispatchNavy: Color = DispatchPanel
+val DispatchConsoleSurface: Color = DispatchCardSurface
+val DispatchTextLight: Color = DispatchTextPrimary
+val DispatchSubtext: Color = DispatchTextMuted
+val DispatchGreen: Color = DispatchStatusPositive
+val DispatchAmber: Color = DispatchStatusWarning
+val DispatchRed: Color = DispatchStatusCritical
+
 /**
  * Dispatch Badge and Indicator semantic status variants.
  */

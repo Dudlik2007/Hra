@@ -19,7 +19,7 @@ enum class AppScreen(val title: String) {
     MAIN_MENU("Hlavní menu"),
     DASHBOARD("Dispečink"),
     STORY_OFFICE("Drážní úřad"),
-    DEPOT("Vozové depo"),
+    DEPOT("Vozový park"),
     PERSONNEL("Personál"),
     ROUTES("Linky a soutěže"),
     FINANCE("Finance a služby"),
@@ -812,6 +812,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             lastSavedTimestamp = System.currentTimeMillis()
         )
         _userMessage.value = "Vůz ${car?.customName ?: ""} odpojen ze soupravy."
+        persist()
+    }
+
+    fun disassembleComposition(leadUnitId: String) {
+        val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
+        val lead = state.ownedTrains.find { it.id == leadUnitId } ?: return
+        val count = lead.attachedCarIds.size
+        if (count == 0) {
+            _userMessage.value = "Souprava ${lead.customName} nemá připojená žádná další vozidla."
+            return
+        }
+        val updatedTrains = state.ownedTrains.map { t ->
+            if (t.id == leadUnitId) t.copy(attachedCarIds = emptyList()) else t
+        }
+        _gameState.value = state.copy(
+            ownedTrains = updatedTrains,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Souprava ${lead.customName} byla rozpuštěna ($count odpojených vozidel zůstává ve vozovém parku)."
         persist()
     }
 

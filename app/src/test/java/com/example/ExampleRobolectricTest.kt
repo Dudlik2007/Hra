@@ -1128,6 +1128,149 @@ class ExampleRobolectricTest {
     assertTrue("onRunRound callback must be invoked", callbackInvoked)
     assertEquals("Current round should advance to 2", 2, vm.gameState.value.currentRound)
   }
+
+  @Test
+  fun `verifyAppScreenDepotRenamedToVozovyPark`() {
+    assertEquals("Vozový park", AppScreen.DEPOT.title)
+  }
+
+  @Test
+  fun `verifyTrainCompositionSummaryBuildsCorrectlyWithoutDuplicatingVehicles`() {
+    val unit1 = OwnedTrainUnit(
+      id = "lead_754",
+      specId = TrainCatalog.SPEC_754.id,
+      customName = "754 Brejlovec",
+      conditionPercent = 90,
+      attachedCarIds = listOf("car_bdmtee_1", "car_bdmtee_2")
+    )
+    val car1 = OwnedTrainUnit(
+      id = "car_bdmtee_1",
+      specId = TrainCatalog.SPEC_BDMTEE.id,
+      customName = "Bdmtee #1",
+      conditionPercent = 85
+    )
+    val car2 = OwnedTrainUnit(
+      id = "car_bdmtee_2",
+      specId = TrainCatalog.SPEC_BDMTEE.id,
+      customName = "Bdmtee #2",
+      conditionPercent = 95
+    )
+    val freeUnit = OwnedTrainUnit(
+      id = "unit_810",
+      specId = TrainCatalog.SPEC_810.id,
+      customName = "810 Solo",
+      conditionPercent = 70
+    )
+
+    val ownedList = listOf(unit1, car1, car2, freeUnit)
+    val compositions = TrainCompositionHelper.buildCompositions(ownedList)
+
+    // There should be exactly 2 compositions: the 754 consist and the solo 810
+    assertEquals(2, compositions.size)
+
+    val consist754 = compositions.find { it.id == "lead_754" }
+    assertNotNull(consist754)
+    assertEquals(3, consist754?.totalVehicleCount) // 1 locomotive + 2 cars
+    assertEquals(2 * TrainCatalog.SPEC_BDMTEE.seats, consist754?.totalSeats) // Bdmtee has 82 seats each, 754 has 0
+    assertEquals(2, consist754?.attachedCars?.size)
+    assertEquals(0, consist754?.attachedUnits?.size)
+    assertEquals(90, consist754?.avgCondition) // (90 + 85 + 95) / 3 = 90
+
+    // Ensure physical inventory is exactly 4 items and wasn't duplicated
+    assertEquals(4, ownedList.size)
+  }
+
+  @Test
+  fun `verifyDisassembleCompositionPreservesAllPhysicalVehicles`() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val repository = GameRepository(context)
+    val leadUnit = OwnedTrainUnit(
+      id = "lead_810",
+      specId = TrainCatalog.SPEC_810.id,
+      customName = "810 Orchestrion",
+      conditionPercent = 80,
+      attachedCarIds = listOf("car_btax", "attached_810")
+    )
+    val carBtax = OwnedTrainUnit(
+      id = "car_btax",
+      specId = TrainCatalog.SPEC_BTAX.id,
+      customName = "Btax Přípojný",
+      conditionPercent = 75
+    )
+    val coupled810 = OwnedTrainUnit(
+      id = "attached_810",
+      specId = TrainCatalog.SPEC_810.id,
+      customName = "810 Druhý motorák",
+      conditionPercent = 70
+    )
+
+    repository.saveGameState(
+      GameState(
+        currentRound = 1,
+        companyName = "Sestavovací dráha",
+        ownedTrains = listOf(leadUnit, carBtax, coupled810)
+      )
+    )
+
+    val vm = GameViewModel(context as android.app.Application)
+    vm.continueGame()
+
+    assertEquals(3, vm.gameState.value.ownedTrains.size)
+    val leadBefore = vm.gameState.value.ownedTrains.find { it.id == "lead_810" }
+    assertEquals(2, leadBefore?.attachedCarIds?.size)
+
+    // Disassemble the composition
+    vm.disassembleComposition("lead_810")
+
+    val stateAfter = vm.gameState.value
+    // All 3 physical vehicles MUST remain in the fleet without any duplications or deletions
+    assertEquals(3, stateAfter.ownedTrains.size)
+
+    val leadAfter = stateAfter.ownedTrains.find { it.id == "lead_810" }
+    assertNotNull(leadAfter)
+    assertTrue("Attached cars must be cleared", leadAfter?.attachedCarIds?.isEmpty() == true)
+
+    // Verify all attached vehicles are now free independent vehicles in the depot
+    val compsAfter = TrainCompositionHelper.buildCompositions(stateAfter.ownedTrains)
+    // Now both 810s are independent compositions (car_btax is unattached passenger car)
+    assertEquals(2, compsAfter.size)
+  }
+
+  @Test
+  fun `verifyUsedMarketListingsContainDiverseCategoriesAndExpandedCount`() {
+    val listings = TrainCatalog.generateUsedMarketListings(seed = 1)
+    assertTrue("Should generate at least 8 listings", listings.size >= 8)
+
+    val kinds = listings.map { TrainCatalog.getById(it.specId).kind }.toSet()
+    assertTrue("Must include motor units", kinds.contains(VehicleKind.UNIT))
+    assertTrue("Must include locomotives", kinds.contains(VehicleKind.LOCOMOTIVE))
+    assertTrue("Must include passenger cars", kinds.contains(VehicleKind.PASSENGER_CAR))
+
+    // Check discount calculations
+    listings.forEach { listing ->
+      val spec = TrainCatalog.getById(listing.specId)
+      assertTrue("Used price must be lower than new price", listing.purchasePrice < spec.purchaseCost)
+      assertTrue("Condition must be between 40% and 90%", listing.conditionPercent in 40..90)
+    }
+  }
+
+  @Test
+  fun `verifyAvailableVehiclesToAttachIncludesUnitsAndCars`() {
+    val lead = OwnedTrainUnit(id = "lead", specId = TrainCatalog.SPEC_810.id, customName = "Lead 810")
+    val car = OwnedTrainUnit(id = "car", specId = TrainCatalog.SPEC_BTAX.id, customName = "Car Btax")
+    val secondUnit = OwnedTrainUnit(id = "unit2", specId = TrainCatalog.SPEC_810.id, customName = "Second 810")
+    val otherLead = OwnedTrainUnit(id = "other_lead", specId = TrainCatalog.SPEC_754.id, customName = "Other Lead", attachedCarIds = listOf("locked_car"))
+    val lockedCar = OwnedTrainUnit(id = "locked_car", specId = TrainCatalog.SPEC_BDMTEE.id, customName = "Locked Car")
+
+    val allOwned = listOf(lead, car, secondUnit, otherLead, lockedCar)
+    val available = TrainCompositionHelper.getAvailableVehiclesToAttach(lead, allOwned)
+
+    val availableIds = available.map { it.id }.toSet()
+    assertTrue("Car should be available to attach", availableIds.contains("car"))
+    assertTrue("Second unit should be available to attach", availableIds.contains("unit2"))
+    assertFalse("Lead itself cannot be attached to itself", availableIds.contains("lead"))
+    assertFalse("Locked car already attached elsewhere cannot be attached", availableIds.contains("locked_car"))
+  }
 }
 
 

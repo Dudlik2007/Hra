@@ -268,7 +268,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                             ) {
                                 val navItems = listOf(
                                     AppNavItem(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink", ModuleDispatchColor),
-                                    AppNavItem(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo", ModuleDepotColor),
+                                    AppNavItem(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Vozový park", ModuleDepotColor),
                                     AppNavItem(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky", ModuleRoutesColor),
                                     AppNavItem(AppScreen.PERSONNEL, Icons.Default.Group, "Čety", ModulePersonnelColor),
                                     AppNavItem(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance", ModuleFinanceColor)
@@ -324,7 +324,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                     ) {
                         val railItems = listOf(
                             AppNavItem(AppScreen.DASHBOARD, Icons.Default.Dashboard, "Dispečink", ModuleDispatchColor),
-                            AppNavItem(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Depo", ModuleDepotColor),
+                            AppNavItem(AppScreen.DEPOT, Icons.Default.DirectionsTransit, "Vozový park", ModuleDepotColor),
                             AppNavItem(AppScreen.ROUTES, Icons.Default.AltRoute, "Linky", ModuleRoutesColor),
                             AppNavItem(AppScreen.PERSONNEL, Icons.Default.Group, "Čety", ModulePersonnelColor),
                             AppNavItem(AppScreen.FINANCE, Icons.Default.LocalGasStation, "Finance", ModuleFinanceColor),
@@ -420,6 +420,8 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 onRepairTrain = { viewModel.repairTrain(it) },
                                 onAttachCar = { leadId, carId -> viewModel.attachCarToTrain(leadId, carId) },
                                 onDetachCar = { leadId, carId -> viewModel.detachCarFromTrain(leadId, carId) },
+                                onDisassembleComposition = { viewModel.disassembleComposition(it) },
+                                onToggleTrainAssignment = { routeId, trainId -> viewModel.toggleTrainAssignment(routeId, trainId) },
                                 onRetrofitEtcs = { viewModel.retrofitTrainEtcs(it) },
                                 onRetrofitWifi = { viewModel.retrofitTrainWifi(it) },
                                 onRenameTrain = { unit, newName -> viewModel.renameTrain(unit.id, newName) }

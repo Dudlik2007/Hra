@@ -31,6 +31,48 @@ data class TrainSpecification(
     val category: VehicleKind get() = kind
     val canLeadTrain: Boolean get() = kind == VehicleKind.UNIT || kind == VehicleKind.LOCOMOTIVE
     val isPassengerCar: Boolean get() = kind == VehicleKind.PASSENGER_CAR
+
+    /**
+     * Determines power supply system based on Czech railway numbering rules:
+     * - Diesel: Diesel
+     * - Passenger car: Bez pohonu
+     * - Electric:
+     *   - Starts with 1: 3 kV DC (Stejnosměrná)
+     *   - Starts with 2: 25 kV AC (Střídavá)
+     *   - Starts with 3: 3 kV DC / 25 kV AC (Vícesystémová)
+     *   - Exception: Vectron 193 is vícesystémový (3 kV DC / 25 kV AC)
+     *   - Electric units: 4xx is 3 kV DC (Stejnosměrná), 5xx is 25 kV AC (Střídavá), 6xx is 3 kV DC / 25 kV AC (Vícesystémová)
+     */
+    val powerSystemDisplay: String
+        get() {
+            if (kind == VehicleKind.PASSENGER_CAR) return "Bez pohonu"
+            if (traction == TractionType.DIESEL) return "Diesel"
+
+            // Check Vectron exception (řada 193 / 383 Vectron)
+            if (modelName.contains("193") || nickname.contains("Vectron", ignoreCase = true) || modelName.contains("Vectron", ignoreCase = true)) {
+                return "3 kV DC / 25 kV AC (Vícesystémová)"
+            }
+
+            // Extract 3-digit number from modelName (e.g. "Lokomotiva 163" -> "163", "Řada 471" -> "471")
+            val numberMatch = Regex("""\b(\d{3})\b""").find(modelName)?.groupValues?.get(1)
+                ?: Regex("""\b(\d{3})\b""").find(nickname)?.groupValues?.get(1)
+
+            val firstDigit = numberMatch?.firstOrNull()
+            return when (firstDigit) {
+                '1', '4' -> "3 kV DC (Stejnosměrná)"
+                '2', '5' -> "25 kV AC (Střídavá)"
+                '3', '6' -> "3 kV DC / 25 kV AC (Vícesystémová)"
+                else -> {
+                    if (modelName.contains("163") || modelName.contains("150") || modelName.contains("151") || modelName.contains("111") || modelName.contains("141") || modelName.contains("471")) {
+                        "3 kV DC (Stejnosměrná)"
+                    } else if (modelName.contains("242") || modelName.contains("230") || modelName.contains("240") || modelName.contains("560")) {
+                        "25 kV AC (Střídavá)"
+                    } else {
+                        "3 kV DC / 25 kV AC (Vícesystémová)"
+                    }
+                }
+            }
+        }
 }
 
 data class OwnedTrainUnit(
@@ -324,7 +366,7 @@ object TrainCatalog {
                 specId = SPEC_810.id,
                 customName = "810 ${random.nextInt(100, 700)}-${random.nextInt(1, 9)} (Bazar)",
                 conditionPercent = random.nextInt(54, 72),
-                purchasePrice = (SPEC_810.purchaseCost * (random.nextInt(48, 62) / 100.0)).toLong(),
+                purchasePrice = (SPEC_810.purchaseCost * (random.nextInt(48, 60) / 100.0)).toLong(),
                 mileageKm = random.nextInt(320_000, 780_000).toLong(),
                 sellerNote = "Pojízdný motorový vůz z lokálky, spolehlivý motor LIAZ ML634, interiér původní."
             ),
@@ -332,9 +374,9 @@ object TrainCatalog {
                 id = "used_${seed}_2",
                 specId = SPEC_810.id,
                 customName = "810 ${random.nextInt(100, 700)}-${random.nextInt(1, 9)} (Depo výprodej)",
-                conditionPercent = random.nextInt(62, 78),
-                purchasePrice = (SPEC_810.purchaseCost * (random.nextInt(56, 70) / 100.0)).toLong(),
-                mileageKm = random.nextInt(250_000, 550_000).toLong(),
+                conditionPercent = random.nextInt(65, 80),
+                purchasePrice = (SPEC_810.purchaseCost * (random.nextInt(58, 68) / 100.0)).toLong(),
+                mileageKm = random.nextInt(220_000, 490_000).toLong(),
                 sellerNote = "Po lehké dílenské údržbě, zachovalé čalounění, vhodné k okamžitému nasazení."
             ),
             UsedTrainListing(
@@ -342,19 +384,76 @@ object TrainCatalog {
                 specId = SPEC_BTAX.id,
                 customName = "010 / Btax (Přívěs)",
                 conditionPercent = random.nextInt(50, 72),
-                purchasePrice = (SPEC_BTAX.purchaseCost * 0.52).toLong(),
+                purchasePrice = (SPEC_BTAX.purchaseCost * (random.nextInt(48, 58) / 100.0)).toLong(),
                 mileageKm = random.nextInt(380_000, 850_000).toLong(),
                 sellerNote = "Přípojný vůz pro posílení kapacity motoráku 810 na frekventovaných spojích."
             ),
             UsedTrainListing(
                 id = "used_${seed}_4",
                 specId = SPEC_814.id,
-                customName = "814/914 Regionova (Vyřazená z kraje)",
-                conditionPercent = random.nextInt(58, 74),
-                purchasePrice = (SPEC_814.purchaseCost * 0.55).toLong(),
-                mileageKm = random.nextInt(500_000, 950_000).toLong(),
+                customName = "814/914 Regionova (Z krajského depa)",
+                conditionPercent = random.nextInt(58, 75),
+                purchasePrice = (SPEC_814.purchaseCost * (random.nextInt(52, 64) / 100.0)).toLong(),
+                mileageKm = random.nextInt(450_000, 880_000).toLong(),
                 hasWifi = random.nextBoolean(),
-                sellerNote = "Dvouvozová jednotka s nízkopodlažním oddílem a vakuovým WC, nutno seřídit kompresor."
+                sellerNote = "Dvouvozová jednotka s nízkopodlažním oddílem a vakuovým WC, po revizi podvozků."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_5",
+                specId = SPEC_749.id,
+                customName = "749 ${random.nextInt(100, 260)}-${random.nextInt(1, 9)} (Bardotka)",
+                conditionPercent = random.nextInt(52, 70),
+                purchasePrice = (SPEC_749.purchaseCost * (random.nextInt(45, 58) / 100.0)).toLong(),
+                mileageKm = random.nextInt(750_000, 1_400_000).toLong(),
+                sellerNote = "Legendární šestiválec ČKD s nezaměnitelným zvukem. Vhodná pro nostalgii i nákladní zálohu."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_6",
+                specId = SPEC_754.id,
+                customName = "754 ${random.nextInt(10, 80)}-${random.nextInt(1, 9)} (Brejlovec)",
+                conditionPercent = random.nextInt(60, 76),
+                purchasePrice = (SPEC_754.purchaseCost * (random.nextInt(55, 68) / 100.0)).toLong(),
+                mileageKm = random.nextInt(600_000, 1_200_000).toLong(),
+                sellerNote = "Silná dieselhydraulická lokomotiva po střední opravě motoru K 12 V 230 DR."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_7",
+                specId = SPEC_BDMTEE.id,
+                customName = "Bdmtee (Honecker)",
+                conditionPercent = random.nextInt(55, 75),
+                purchasePrice = (SPEC_BDMTEE.purchaseCost * (random.nextInt(48, 62) / 100.0)).toLong(),
+                mileageKm = random.nextInt(500_000, 1_100_000).toLong(),
+                sellerNote = "Vysokokapacitní příměstský vůz (84 míst), dvousložkové vytápění, robustní stavba."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_8",
+                specId = SPEC_163.id,
+                customName = "163 ${random.nextInt(10, 110)}-${random.nextInt(1, 9)} (Peršing)",
+                conditionPercent = random.nextInt(62, 78),
+                purchasePrice = (SPEC_163.purchaseCost * (random.nextInt(56, 68) / 100.0)).toLong(),
+                mileageKm = random.nextInt(700_000, 1_500_000).toLong(),
+                hasEtcs = random.nextInt(100) < 35,
+                sellerNote = "Spolehlivá stejnosměrná lokomotiva 3 kV s pulsní tyristorovou regulací výkonu."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_9",
+                specId = SPEC_BMZ.id,
+                customName = "Bmz 21-91 (Eurofima dálkový)",
+                conditionPercent = random.nextInt(68, 85),
+                purchasePrice = (SPEC_BMZ.purchaseCost * (random.nextInt(62, 74) / 100.0)).toLong(),
+                mileageKm = random.nextInt(400_000, 900_000).toLong(),
+                sellerNote = "Klimatizovaný oddílový vůz RIC na 200 km/h, zásuvky 230V, velmi zachovalý interiér."
+            ),
+            UsedTrainListing(
+                id = "used_${seed}_10",
+                specId = SPEC_844.id,
+                customName = "844 RegioShark (Pesa Link)",
+                conditionPercent = random.nextInt(68, 82),
+                purchasePrice = (SPEC_844.purchaseCost * (random.nextInt(62, 72) / 100.0)).toLong(),
+                mileageKm = random.nextInt(350_000, 700_000).toLong(),
+                hasEtcs = true,
+                hasWifi = true,
+                sellerNote = "Moderní dvoudílná jednotka s motory MTU, kompletní klimatizace, vakuové WC, ETCS L2."
             )
         )
     }

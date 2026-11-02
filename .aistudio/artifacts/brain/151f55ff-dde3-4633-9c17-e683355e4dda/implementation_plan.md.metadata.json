@@ -1,6 +1,6 @@
 {
-  "summary":  "Plán implementace pro přejmenování vlaků v Depu a kompletní vizuální redesign obrazovky Vyhodnocení kola (SummaryScreen) podle poskytnutého grafického návrhu (hero karta s vlakem, ziskový/ztrátový odznak, 3-sloupcové provozní ukazatele, strukturované boxy pro Příjmy a Výdaje a zvýrazněný výsledek hospodaření).",
-  "updatedAt":  "2026-10-28T14:39:27.254482032Z",
+  "summary":  "Přepracovaný a detailní koncepční návrh modernizace Vozového parku na základě připomínek. Zahrnuje striktní oddělení fyzických vlastněných vozidel od logických souprav (bez duplikace majetku), zachování interního identifikátoru AppScreen.DEPOT, detailní analýzu a návrh Bazaru (8–12 nabídek, rotace, vzorce), konkrétní textové wireframy rozložení všech 4 oken pro mobil i tablet a strukturovaný 7etapový plán implementace s verifikací integrity dat.",
+  "updatedAt":  "2026-11-02T10:14:56.378383069Z",
   "requestFeedback":  true,
   "userFacing":  true
 }
