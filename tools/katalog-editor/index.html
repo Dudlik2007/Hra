@@ -35,7 +35,22 @@ const $=x=>document.getElementById(x),key='dopravce_catalog_editor_v1';let db;tr
 const val=id=>$(id).value, n=id=>Number(val(id))||0, q=id=>$(id).checked;
 function cleanLegacyFlags(obj){return Object.fromEntries(Object.entries(obj||{}).filter(([k])=>!/starter/i.test(k)))}
 
+function stripKotlinComments(source){
+  let out='',inString=false,escaped=false,lineComment=false,blockComment=false;
+  for(let i=0;i<source.length;i++){
+    const ch=source[i],next=source[i+1];
+    if(lineComment){if(ch==='\n'){lineComment=false;out+='\n'}else out+=' ';continue}
+    if(blockComment){if(ch==='*'&&next==='/'){blockComment=false;out+='  ';i++}else out+=ch==='\n'?'\n':' ';continue}
+    if(inString){out+=ch;if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')inString=false;continue}
+    if(ch==='"'){inString=true;out+=ch;continue}
+    if(ch==='/'&&next==='/'){lineComment=true;out+='  ';i++;continue}
+    if(ch==='/'&&next==='*'){blockComment=true;out+='  ';i++;continue}
+    out+=ch;
+  }
+  return out;
+}
 function kotlinCalls(source, className) {
+  source=stripKotlinComments(source);
   const out=[];
   const re=/\bval\s+([A-Z0-9_]+)\s*=\s*TrainSpecification\s*\(/g;
   const routeRe=/\bval\s+([A-Z0-9_]+)\s*=\s*RailwayRoute\s*\(/g;
