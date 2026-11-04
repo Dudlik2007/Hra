@@ -208,16 +208,16 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `catalog contains series 810 and starter route 162`() {
+  fun `catalog contains series 810 and route 162`() {
     val spec810 = TrainCatalog.SPEC_810
     assertEquals("Řada 810", spec810.modelName)
     assertEquals(48, spec810.seats)
     assertEquals(70, spec810.baseReliability)
 
-    val starterRoute = RouteCatalog.ROUTE_STARTER
-    assertEquals("route_162", starterRoute.id)
-    assertEquals(27, starterRoute.distanceKm)
-    assertTrue(starterRoute.isStarterRoute)
+    val route162 = RouteCatalog.ROUTE_162
+    assertEquals("route_162", route162.id)
+    assertEquals(27, route162.distanceKm)
+    assertEquals(1, route162.unlockRound)
   }
 
   @Test
@@ -290,7 +290,7 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
 
-    val starter = RouteCatalog.ROUTE_STARTER
+    val starter = RouteCatalog.ROUTE_162
     val testTrain = OwnedTrainUnit(
       id = "test_810",
       specId = TrainCatalog.SPEC_810.id,
@@ -338,7 +338,7 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
 
-    val starter = RouteCatalog.ROUTE_STARTER
+    val starter = RouteCatalog.ROUTE_162
     val testTrain = OwnedTrainUnit(
       id = "test_810",
       specId = TrainCatalog.SPEC_810.id,
