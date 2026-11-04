@@ -154,8 +154,8 @@ object InfrastructureCostCalculator {
                     stopsCountCat12 = (totalKm / 30).coerceIn(0, 2),
                     stopsCountCat13 = (totalKm / 20).coerceIn(1, 3),
                     stopsCountCat14 = (totalKm / 6).coerceIn(3, 18),
-                    stopsCountCat15 = if (route.isStarterRoute) 2 else 0,
-                    isRegionalSpecificTrať = route.isStarterRoute
+                    stopsCountCat15 = 0,
+                    isRegionalSpecificTrať = false
                 )
             }
         }
