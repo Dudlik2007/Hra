@@ -24,7 +24,6 @@ data class RailwayRoute(
     val subsidyPerVlKm: Double, // payment from Region / MDČR (CZK/vlkm)
     val ticketPrice: Double, // average ticket revenue per passenger
     val description: String,
-    val isStarterRoute: Boolean = false,
     val difficulty: String = "Střední",
     val availableFromRound: Int = 1
 ) {
@@ -49,7 +48,6 @@ data class RailwayRoute(
      * Kolo, od kterého je linka dostupná pro vypsání do soutěží (progresivní odemykání linek).
      */
     val unlockRound: Int get() {
-        if (isStarterRoute) return 1
         if (availableFromRound > 1) return availableFromRound
         return when (category) {
             RouteCategory.SUBURBAN -> when {
@@ -95,8 +93,8 @@ data class ActiveContract(
 }
 
 object RouteCatalog {
-    // --- STARTER ROUTE ---
-    val ROUTE_STARTER = RailwayRoute(
+    // Regionální linka S58 / trať 162
+    val ROUTE_162 = RailwayRoute(
         id = "route_162",
         code = "S58 / Trať 162",
         category = RouteCategory.SUBURBAN,
@@ -113,8 +111,7 @@ object RouteCatalog {
         trackRentalCost = 14.50,
         subsidyPerVlKm = 48.0,
         ticketPrice = 42.0,
-        description = "Klidná regionální lokálka v západních Čechách. Ideální pro motoráky řady 810. Vhodná vstupní linka pro začínajícího dopravce ve výběrovém řízení.",
-        isStarterRoute = true,
+        description = "Klidná regionální lokálka v západních Čechách. Ideální pro motoráky řady 810.",
         difficulty = "Snadná",
         availableFromRound = 1
     )
@@ -1627,7 +1624,7 @@ object RouteCatalog {
     // Complete catalog of all routes
     val allRoutes = listOf(
         // Starter
-        ROUTE_STARTER,
+        ROUTE_162,
         // Expresy
         ROUTE_EX1,
         ROUTE_EX2,
@@ -1702,5 +1699,5 @@ object RouteCatalog {
     )
 
     fun getById(id: String): RailwayRoute =
-        allRoutes.find { it.id == id } ?: ROUTE_STARTER
+        allRoutes.find { it.id == id } ?: ROUTE_162
 }
