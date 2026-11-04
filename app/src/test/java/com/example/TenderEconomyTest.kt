@@ -33,7 +33,7 @@ class TenderEconomyTest {
 
     @Test
     fun testTicketPriceElasticityOnDemand() {
-        val route = RouteCatalog.ROUTE_STARTER // Rakovník – Kralovice, distance 27km, ticketPrice 45.0
+        val route = RouteCatalog.ROUTE_162 // Rakovník – Kralovice, distance 27km, ticketPrice 45.0
         val req = TenderRequirements(
             dailyTrainPairs = 6,
             requiredCapacityPerTrain = 120,
@@ -80,7 +80,7 @@ class TenderEconomyTest {
 
     @Test
     fun testInfrastructureCostCalculatorSZ2027Tariff() {
-        val route = RouteCatalog.ROUTE_STARTER
+        val route = RouteCatalog.ROUTE_162
         // Single 810 railcar: weight approx 20 t, 55 seats
         val train810 = OwnedTrainUnit(
             id = "train_1",
@@ -105,7 +105,7 @@ class TenderEconomyTest {
 
     @Test
     fun testTenderTrainPlanCalculation() {
-        val route = RouteCatalog.ROUTE_STARTER
+        val route = RouteCatalog.ROUTE_162
         val req = TenderRequirements(
             dailyTrainPairs = 8,
             requiredCapacityPerTrain = 150,
@@ -120,7 +120,7 @@ class TenderEconomyTest {
 
     @Test
     fun testTenderEvaluationEnginePicksBestBid() {
-        val route = RouteCatalog.ROUTE_STARTER
+        val route = RouteCatalog.ROUTE_162
         val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
 
         val playerBid = TenderBid(
@@ -169,7 +169,7 @@ class TenderEconomyTest {
     @Test
     fun testTenderReplenishmentKeepsTargetCount() {
         val existingTenders = emptyList<RouteTender>()
-        val activeRouteIds = setOf(RouteCatalog.ROUTE_STARTER.id)
+        val activeRouteIds = setOf(RouteCatalog.ROUTE_162.id)
 
         val replenished = TenderEvaluationEngine.replenishAvailableTenders(
             currentTenders = existingTenders,
