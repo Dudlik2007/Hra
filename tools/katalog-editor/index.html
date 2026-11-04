@@ -28,7 +28,7 @@
 <div class="field"><label>ID</label><input id="rid" required placeholder="route_r15"></div><div class="field"><label>Označení</label><input id="rcode" required placeholder="R15"></div><div class="field"><label>Kategorie</label><select id="rcat"><option value="SUBURBAN">Příměstská (S)</option><option value="FAST">Rychlíková (R)</option><option value="EXPRESS">Expresní (Ex)</option></select></div><div class="field wide"><label>Název / trasa</label><input id="rname" required></div>
 <div class="field"><label>Výchozí stanice</label><input id="rfrom" required></div><div class="field"><label>Cílová stanice</label><input id="rto" required></div><div class="field"><label>Vzdálenost (km)</label><input id="rdist" type="number" min="1" required></div><div class="field"><label>Spojů denně</label><input id="rtrips" type="number" min="1" value="6" required></div><div class="field"><label>Trakce</label><select id="rtr"><option value="DIESEL">Motorová</option><option value="ELECTRIC">Elektrická</option></select></div><div class="field"><label>Průměrná poptávka</label><input id="rdemand" type="number" min="0" required></div><div class="field"><label>Požadovaná kapacita</label><input id="rcap" type="number" min="0" required></div><div class="field"><label>Pronájem tratě (Kč/vlkm)</label><input id="rtrack" type="number" min="0" step=".01" required></div><div class="field"><label>Dotace (Kč/vlkm)</label><input id="rsub" type="number" min="0" step=".1" required></div><div class="field"><label>Jízdné (Kč)</label><input id="rticket" type="number" min="0" step=".1" required></div><div class="field"><label>Obtížnost</label><input id="rdiff" value="Střední" required></div><div class="field"><label>Dostupná od kola</label><input id="rround" type="number" min="1" value="1" required></div>
 <label class="check"><input id="rlow" type="checkbox"> Vyžaduje nízkopodlažní</label><label class="check"><input id="retcs" type="checkbox"> Vyžaduje ETCS</label><div class="field wide"><label>Popis</label><textarea id="rdesc" rows="3" required></textarea></div></div><div class="form-actions"><button class="primary">Uložit linku</button><button type="button" id="rcancel">Vyčistit</button></div></form></div></section>
-<div class="panel codebox"><div class="top"><h2 style="margin:0">Kotlin export</h2><div class="toolbar"><button class="primary" id="gen">Vygenerovat kód</button><button id="copy">Kopírovat</button><button id="download">Stáhnout .kt</button></div></div><textarea id="out" spellcheck="false" placeholder="Zde se zobrazí definice TrainSpecification / RailwayRoute a položky do allSpecs / allRoutes…"></textarea><p class="hint">Vlož definice do objektu TrainCatalog nebo RouteCatalog v příslušném souboru a přidej konstanty do allSpecs / allRoutes.</p></div>
+<div class="panel codebox"><div class="top"><h2 style="margin:0">Kotlin export</h2><div class="toolbar"><button class="primary" id="gen">Vygenerovat výpis</button><button id="genFull">Vygenerovat celý TrainModel.kt</button><button id="copy">Kopírovat</button><button id="download">Stáhnout .kt</button></div></div><textarea id="out" spellcheck="false" placeholder="Zde se zobrazí definice TrainSpecification / RailwayRoute a položky do allSpecs / allRoutes…"></textarea><p class="hint">„Vygenerovat celý TrainModel.kt“ použije kompletní původní soubor vložený v Import Kotlin → TrainModel.kt, aktualizuje katalog a zachová ostatní části souboru.</p></div>
 </main>
 <script>
 const $=x=>document.getElementById(x),key='dopravce_catalog_editor_v1';let db;try{db=JSON.parse(localStorage.getItem(key))||{vehicles:[],routes:[]};db.vehicles=(db.vehicles||[]).map(x=>({...cleanLegacyFlags(x),weightTons:x.weightTons??(x.kind==='LOCOMOTIVE'?84:x.kind==='PASSENGER_CAR'?40:x.seats>200?140:x.seats>100?75:22)}));db.routes=(db.routes||[]).map(cleanLegacyFlags)}catch(e){db={vehicles:[],routes:[]}}
@@ -114,6 +114,7 @@ function importKotlin(type){
   for(const item of parsed){
     const a=item.args, missing=required.filter(k=>a[k]===undefined);
     if(missing.length)continue;
+    if(isVehicle && !['DIESEL','ELECTRIC'].includes(a.traction))continue;
     if(isVehicle)records.push({
       id:a.id,modelName:a.modelName,nickname:a.nickname,kind:a.kind,traction:a.traction,seats:a.seats,baseReliability:a.baseReliability,
       isLowFloor:a.isLowFloor,purchaseCost:a.purchaseCost,minResaleValue:a.minResaleValue,fuelPer100Km:a.fuelPer100Km,
@@ -157,8 +158,59 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelect
 function vehicleCode(x){return '    val '+constant(x.id)+' = TrainSpecification(\n        id = '+quote(x.id)+',\n        modelName = '+quote(x.modelName)+',\n        nickname = '+quote(x.nickname)+',\n        kind = VehicleKind.'+x.kind+',\n        traction = TractionType.'+x.traction+',\n        seats = '+x.seats+',\n        weightTons = '+(x.weightTons??0)+',\n        baseReliability = '+x.baseReliability+',\n        isLowFloor = '+x.isLowFloor+',\n        purchaseCost = '+x.purchaseCost+'L,\n        minResaleValue = '+x.minResaleValue+'L,\n        fuelPer100Km = '+x.fuelPer100Km+',\n        maintenancePerKm = '+x.maintenancePerKm+',\n        description = '+quote(x.description)+',\n        hasEtcsDefault = '+x.hasEtcsDefault+',\n        canRetrofitEtcs = '+x.canRetrofitEtcs+'\n    )'}
 function routeCode(x){return '    val '+constant(x.id)+' = RailwayRoute(\n        id = '+quote(x.id)+',\n        code = '+quote(x.code)+',\n        category = RouteCategory.'+x.category+',\n        name = '+quote(x.name)+',\n        fromStation = '+quote(x.fromStation)+',\n        toStation = '+quote(x.toStation)+',\n        distanceKm = '+x.distanceKm+',\n        dailyTrips = '+x.dailyTrips+',\n        traction = TractionType.'+x.traction+',\n        avgPassengerDemand = '+x.avgPassengerDemand+',\n        requiredCapacity = '+x.requiredCapacity+',\n        requiresLowFloor = '+x.requiresLowFloor+',\n        requiresEtcs = '+x.requiresEtcs+',\n        trackRentalCost = '+x.trackRentalCost+',\n        subsidyPerVlKm = '+x.subsidyPerVlKm+',\n        ticketPrice = '+x.ticketPrice+',\n        description = '+quote(x.description)+',\n        difficulty = '+quote(x.difficulty)+',\n        availableFromRound = '+x.availableFromRound+'\n    )'}
 $('gen').onclick=()=>{let v=$('v').classList.contains('hidden')===false,arr=v?db.vehicles:db.routes,fn=v?vehicleCode:routeCode;$('out').value=(v?'// TrainModel.kt – vlož do objektu TrainCatalog\n\n':'// RailwayRoute.kt – vlož do objektu RouteCatalog\n\n')+arr.map(fn).join('\n\n')+'\n\n// Přidej do '+(v?'TrainCatalog.allSpecs':'RouteCatalog.allRoutes')+':\n'+arr.map(x=>'        '+constant(x.id)).join(',\n')};
+function matchingParenEnd(source, openIndex){
+  let depth=0,inString=false,escaped=false,lineComment=false,blockComment=false;
+  for(let i=openIndex;i<source.length;i++){
+    const ch=source[i],next=source[i+1];
+    if(lineComment){if(ch==='\n')lineComment=false;continue}
+    if(blockComment){if(ch==='*'&&next==='/'){blockComment=false;i++}continue}
+    if(inString){if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')inString=false;continue}
+    if(ch==='/'&&next==='/'){lineComment=true;i++;continue}
+    if(ch==='/'&&next==='*'){blockComment=true;i++;continue}
+    if(ch==='"'){inString=true;continue}
+    if(ch==='(')depth++;
+    else if(ch===')'&&--depth===0)return i;
+  }
+  return -1;
+}
+function generateFullTrainModel(){
+  const source=$('kotlinVehicles').value;
+  if(!source.includes('object TrainCatalog')||!source.includes('data class TrainSpecification')){
+    alert('Vlož celý původní TrainModel.kt do pole Import Kotlin → TrainModel.kt.');
+    return;
+  }
+  if(!db.vehicles.length){alert('Katalog vozidel je prázdný. Nejdřív importuj vozidla z Kotlinu.');return}
+  const invalid=db.vehicles.filter(x=>!['DIESEL','ELECTRIC'].includes(x.traction));
+  if(invalid.length){alert('Neplatná nebo chybějící trakce u: '+invalid.map(x=>x.modelName+' ('+x.id+')').join(', ')+'. Použij DIESEL nebo ELECTRIC.');return}
+  const catalogStart=source.indexOf('object TrainCatalog');
+  const listMatch=/\bval\s+allSpecs\s*=\s*listOf\s*\(/.exec(source.slice(catalogStart));
+  if(!listMatch){alert('V souboru chybí TrainCatalog.allSpecs = listOf(...).');return}
+  let updated=source;
+  for(const item of db.vehicles){
+    const name=constant(item.id);
+    const re=new RegExp('\\bval\\s+'+name+'\\s*=\\s*TrainSpecification\\s*\\(');
+    const m=re.exec(updated);
+    const code=vehicleCode(item);
+    if(m){
+      const open=updated.indexOf('(',m.index),end=matchingParenEnd(updated,open);
+      if(end<0){alert('Poškozená definice '+name+'.');return}
+      updated=updated.slice(0,m.index)+code+updated.slice(end+1);
+    }else{
+      const pos=updated.indexOf('val allSpecs',updated.indexOf('object TrainCatalog'));
+      updated=updated.slice(0,pos)+code+'\n\n    '+updated.slice(pos);
+    }
+  }
+  const objStart=updated.indexOf('object TrainCatalog');
+  const mm=/\bval\s+allSpecs\s*=\s*listOf\s*\(/.exec(updated.slice(objStart));
+  const listPos=objStart+mm.index,open=updated.indexOf('(',listPos),end=matchingParenEnd(updated,open);
+  if(end<0){alert('Poškozený seznam allSpecs.');return}
+  const refs='\n'+db.vehicles.map(x=>'        '+constant(x.id)).join(',\n')+'\n    ';
+  updated=updated.slice(0,open+1)+refs+updated.slice(end);
+  $('out').value=updated;
+}
+$('genFull').onclick=generateFullTrainModel;
 $('copy').onclick=async()=>{if(!$('out').value)$('gen').click();try{await navigator.clipboard.writeText($('out').value)}catch(e){$('out').select();document.execCommand('copy')}};
-$('download').onclick=()=>{if(!$('out').value)$('gen').click();let a=document.createElement('a'),u=URL.createObjectURL(new Blob([$('out').value],{type:'text/plain'}));a.href=u;a.download='katalog-dopravce.kt';a.click();URL.revokeObjectURL(u)};
+$('download').onclick=()=>{if(!$('out').value)$('gen').click();let a=document.createElement('a'),u=URL.createObjectURL(new Blob([$('out').value],{type:'text/plain'}));a.href=u;a.download=$('out').value.includes('object TrainCatalog')?'TrainModel.kt':'katalog-dopravce.kt';a.click();URL.revokeObjectURL(u)};
 function dl(text,name,type){let a=document.createElement('a'),u=URL.createObjectURL(new Blob([text],{type}));a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
 $('jsonOut').onclick=()=>dl(JSON.stringify(db,null,2),'dopravce-katalog.json','application/json');$('jsonIn').onclick=()=>$('file').click();$('file').onchange=async e=>{try{let x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.vehicles)||!Array.isArray(x.routes))throw Error();if(confirm('Import přepíše současná data. Pokračovat?')){db={vehicles:x.vehicles.map(cleanLegacyFlags),routes:x.routes.map(cleanLegacyFlags)};persist();setForm('v');setForm('r')}}catch(e){alert('Neplatný soubor katalogu')}e.target.value=''};
 $('clear').onclick=()=>{if(confirm('Smazat všechna lokální vozidla a linky?')){db={vehicles:[],routes:[]};persist();setForm('v');setForm('r')}};
