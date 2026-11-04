@@ -28,20 +28,68 @@ data class RailwayRoute(
     val difficulty: String = "Střední",
     val availableFromRound: Int = 1
 ) {
-    // 1 game round represents an operating block (8 full operating days of regular timetable)
-    val roundPeriodMultiplier: Int get() = 8
+    // 1 game round represents an operating block (1 full calendar month = 30 operating days of regular timetable)
+    val roundPeriodMultiplier: Int get() = 30
     val totalRoundTrips: Int get() = dailyTrips * roundPeriodMultiplier
     val roundVlKm: Int get() = distanceKm * totalRoundTrips
+
+    /**
+     * Standard passenger line code designation (e.g. "S2", "EX1", "R16", "S58").
+     */
+    val lineDesignation: String get() {
+        val firstPart = code.split("/").first().trim()
+        return if (firstPart.startsWith("Ex", ignoreCase = true)) {
+            firstPart.uppercase()
+        } else {
+            firstPart
+        }
+    }
+
+    /**
+     * Kolo, od kterého je linka dostupná pro vypsání do soutěží (progresivní odemykání linek).
+     */
+    val unlockRound: Int get() {
+        if (isStarterRoute) return 1
+        if (availableFromRound > 1) return availableFromRound
+        return when (category) {
+            RouteCategory.SUBURBAN -> when {
+                distanceKm <= 35 -> 1
+                distanceKm <= 55 -> 2
+                distanceKm <= 85 -> 3
+                else -> 4
+            }
+            RouteCategory.FAST -> when {
+                distanceKm <= 100 -> 4
+                distanceKm <= 160 -> 6
+                else -> 8
+            }
+            RouteCategory.EXPRESS -> when {
+                distanceKm <= 200 -> 8
+                distanceKm <= 300 -> 10
+                else -> 12
+            }
+        }
+    }
 }
 
 data class ActiveContract(
     val routeId: String,
     val assignedTrainUnitIds: List<String> = emptyList(),
     val contractRoundsLeft: Int = 5,
-    val contractedSubsidyPerVlKm: Double,
+    val contractedSubsidyPerVlKm: Double = 0.0,
     val qualityBonusPercent: Int = 0, // e.g. from complementary services
     val penaltyDeduction: Long = 0,
-    val assignedConductorIds: List<String> = emptyList()
+    val assignedConductorIds: List<String> = emptyList(),
+    // Modern tender fields with safe backwards-compatible defaults
+    val contractId: String = "contract_" + routeId,
+    val tenderId: String? = null,
+    val winningCarrierId: String = "player",
+    val contractRoundsTotal: Int = 5,
+    val agreedCompensationPerRound: Long = (contractedSubsidyPerVlKm * 1000L).toLong().coerceAtLeast(60_000L),
+    val agreedTicketPrice: Double = 50.0,
+    val requirements: com.example.dopravce.model.route.TenderRequirements? = null,
+    val marketConditions: com.example.dopravce.model.route.TenderMarketConditions? = null,
+    val lastRoundResult: com.example.dopravce.model.route.RouteRoundResult? = null
 ) {
     val assignedTrainUnitId: String? get() = assignedTrainUnitIds.firstOrNull()
 }

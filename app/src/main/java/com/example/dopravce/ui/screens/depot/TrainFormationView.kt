@@ -37,6 +37,7 @@ fun TrainFormationView(
     onDisassembleClick: (leadUnitId: String) -> Unit,
     onAssignRouteClick: (leadUnit: OwnedTrainUnit) -> Unit,
     onRenameClick: (unit: OwnedTrainUnit) -> Unit,
+    onRepairTrain: (unit: OwnedTrainUnit) -> Unit,
     onNavigateToCatalog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -60,6 +61,7 @@ fun TrainFormationView(
             onDisassembleClick = onDisassembleClick,
             onAssignRouteClick = onAssignRouteClick,
             onRenameClick = onRenameClick,
+            onRepairTrain = onRepairTrain,
             onNavigateToCatalog = onNavigateToCatalog
         )
     }
@@ -74,6 +76,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.trainFormationItems(
     onDisassembleClick: (leadUnitId: String) -> Unit,
     onAssignRouteClick: (leadUnit: OwnedTrainUnit) -> Unit,
     onRenameClick: (unit: OwnedTrainUnit) -> Unit,
+    onRepairTrain: (unit: OwnedTrainUnit) -> Unit,
     onNavigateToCatalog: () -> Unit
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
@@ -144,7 +147,8 @@ fun androidx.compose.foundation.lazy.LazyListScope.trainFormationItems(
                 onDetachCarClick = { carId -> onDetachCarClick(composition.leadUnit.id, carId) },
                 onDisassembleClick = { onDisassembleClick(composition.leadUnit.id) },
                 onAssignRouteClick = { onAssignRouteClick(composition.leadUnit) },
-                onRenameClick = { onRenameClick(composition.leadUnit) }
+                onRenameClick = onRenameClick,
+                onRepairTrain = onRepairTrain
             )
         }
     }
@@ -159,7 +163,8 @@ private fun CompositionCard(
     onDetachCarClick: (carId: String) -> Unit,
     onDisassembleClick: () -> Unit,
     onAssignRouteClick: () -> Unit,
-    onRenameClick: () -> Unit
+    onRenameClick: (unit: OwnedTrainUnit) -> Unit,
+    onRepairTrain: (unit: OwnedTrainUnit) -> Unit
 ) {
     val leadSpec = TrainCatalog.getById(composition.leadUnit.specId)
     val assignedRoute = composition.assignedRouteId?.let { RouteCatalog.getById(it) }
@@ -186,7 +191,7 @@ private fun CompositionCard(
                         maxLines = 1
                     )
                     IconButton(
-                        onClick = onRenameClick,
+                        onClick = { onRenameClick(composition.leadUnit) },
                         modifier = Modifier
                             .size(24.dp)
                             .testTag("rename_composition_${composition.id}")
@@ -207,7 +212,7 @@ private fun CompositionCard(
                 )
             }
 
-            // Route Assignment Badge
+            // Route Assignment Badge with Line Code (e.g. [S2], [EX1], [R16])
             if (assignedRoute != null) {
                 Surface(
                     color = DispatchGreen.copy(alpha = 0.15f),
@@ -221,7 +226,7 @@ private fun CompositionCard(
                     ) {
                         DispatchConsoleLed(isActive = true, color = DispatchGreen, size = 6.dp)
                         Text(
-                            text = "Linka: ${assignedRoute.name}",
+                            text = "Linka ${assignedRoute.lineDesignation}: ${assignedRoute.name}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = DispatchGreen
@@ -253,6 +258,15 @@ private fun CompositionCard(
             }
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Vehicle Artwork / Image
+        VehicleImage(
+            spec = leadSpec,
+            modifier = Modifier.fillMaxWidth(),
+            height = 95
+        )
+
         Spacer(modifier = Modifier.height(12.dp))
 
         // VISUAL CONSIST DIAGRAM (Hnací stroj ══ Vůz 1 ══ Vůz 2 ...)
@@ -280,9 +294,12 @@ private fun CompositionCard(
         ) {
             // Lead Unit Block
             ConsistVehicleBlock(
-                title = leadSpec.modelName,
-                subtitle = "Hnací (${composition.leadUnit.conditionPercent} %)",
+                title = composition.leadUnit.customName,
+                subtitle = "${leadSpec.modelName} (${composition.leadUnit.conditionPercent} %)",
                 isLead = true,
+                onRename = { onRenameClick(composition.leadUnit) },
+                onRepair = { onRepairTrain(composition.leadUnit) },
+                needsRepair = composition.leadUnit.conditionPercent < 100,
                 onDetach = null
             )
 
@@ -291,9 +308,12 @@ private fun CompositionCard(
                 val carSpec = TrainCatalog.getById(car.specId)
                 ConsistCoupler()
                 ConsistVehicleBlock(
-                    title = carSpec.modelName,
-                    subtitle = "Vůz (${car.conditionPercent} %)",
+                    title = car.customName,
+                    subtitle = "${carSpec.modelName} (${car.conditionPercent} %)",
                     isLead = false,
+                    onRename = { onRenameClick(car) },
+                    onRepair = { onRepairTrain(car) },
+                    needsRepair = car.conditionPercent < 100,
                     onDetach = { onDetachCarClick(car.id) }
                 )
             }
@@ -302,9 +322,12 @@ private fun CompositionCard(
                 val unitSpec = TrainCatalog.getById(unit.specId)
                 ConsistCoupler()
                 ConsistVehicleBlock(
-                    title = unitSpec.modelName,
-                    subtitle = "Jednotka (${unit.conditionPercent} %)",
+                    title = unit.customName,
+                    subtitle = "${unitSpec.modelName} (${unit.conditionPercent} %)",
                     isLead = false,
+                    onRename = { onRenameClick(unit) },
+                    onRepair = { onRepairTrain(unit) },
+                    needsRepair = unit.conditionPercent < 100,
                     onDetach = { onDetachCarClick(unit.id) }
                 )
             }
@@ -372,11 +395,46 @@ private fun CompositionCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Total consist repair cost
+        val vehiclesNeedingRepair = composition.allVehicles.filter { it.conditionPercent < 100 }
+        val totalConsistRepairCost = vehiclesNeedingRepair.sumOf { v ->
+            v.calculateRepairCost(TrainCatalog.getById(v.specId))
+        }
+
         // Terminal Actions Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Repair all vehicles in consist (if any need repair)
+            if (vehiclesNeedingRepair.isNotEmpty()) {
+                val canAffordConsistRepair = state.money >= totalConsistRepairCost
+                Button(
+                    onClick = {
+                        vehiclesNeedingRepair.forEach { v ->
+                            onRepairTrain(v)
+                        }
+                    },
+                    enabled = canAffordConsistRepair,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DispatchTeal,
+                        disabledContainerColor = DispatchBorder.copy(alpha = 0.4f)
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("repair_composition_${composition.id}")
+                ) {
+                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Opravit (${numberFormat.format(totalConsistRepairCost)} Kč)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
             // Assign / Unassign route
             OutlinedButton(
                 onClick = onAssignRouteClick,
@@ -416,7 +474,7 @@ private fun CompositionCard(
             ) {
                 Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Rozpustit sestavu", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                Text("Rozpustit", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
             }
         }
     }
@@ -439,13 +497,16 @@ private fun ConsistVehicleBlock(
     title: String,
     subtitle: String,
     isLead: Boolean,
-    onDetach: (() -> Unit)?
+    onRename: (() -> Unit)? = null,
+    onRepair: (() -> Unit)? = null,
+    needsRepair: Boolean = false,
+    onDetach: (() -> Unit)? = null
 ) {
     Surface(
         color = if (isLead) DispatchNavy else DispatchDarkNavy,
         border = BorderStroke(1.dp, if (isLead) DispatchTeal else DispatchBorder),
         shape = RoundedCornerShape(6.dp),
-        modifier = Modifier.height(46.dp)
+        modifier = Modifier.height(48.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -478,10 +539,38 @@ private fun ConsistVehicleBlock(
                 )
             }
 
+            if (onRename != null) {
+                IconButton(
+                    onClick = onRename,
+                    modifier = Modifier.size(20.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Přejmenovat",
+                        tint = DispatchSubtext,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+
+            if (onRepair != null && needsRepair) {
+                IconButton(
+                    onClick = onRepair,
+                    modifier = Modifier.size(20.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Build,
+                        contentDescription = "Opravit vozidlo",
+                        tint = DispatchAmber,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+
             if (onDetach != null) {
                 IconButton(
                     onClick = onDetach,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,

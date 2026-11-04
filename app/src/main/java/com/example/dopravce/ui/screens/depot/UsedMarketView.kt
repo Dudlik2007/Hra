@@ -55,36 +55,16 @@ fun androidx.compose.foundation.lazy.LazyListScope.usedMarketItems(
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
 
-    // Market Header Banner
-    item(key = "used_market_header") {
+    // Refresh action bar (header info is already displayed above tabs in DepotScreen)
+    item(key = "used_market_action_bar") {
         Box(modifier = contentModifier) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DispatchConsoleLed(isActive = true, color = DispatchAmber, size = 8.dp)
-                        Text(
-                            text = "BAZAR OJETÝCH VOZIDEL",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = DispatchAmber
-                            )
-                        )
-                    }
-                    Text(
-                        text = "Nabídka se kompletně obměňuje na začátku každého kola.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = DispatchSubtext
-                    )
-                }
-
                 OutlinedButton(
                     onClick = onRefreshMarket,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = DispatchAmber),
@@ -94,7 +74,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.usedMarketItems(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Obnovit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Nové nabídky", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -205,7 +185,16 @@ fun androidx.compose.foundation.lazy.LazyListScope.usedMarketItems(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Vehicle Image preview
+                VehicleImage(
+                    spec = spec,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 100
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Condition bar
                 Row(

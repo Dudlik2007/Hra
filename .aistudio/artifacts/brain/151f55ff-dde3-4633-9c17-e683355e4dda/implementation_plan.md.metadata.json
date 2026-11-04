@@ -1,6 +1,6 @@
 {
-  "summary":  "Přepracovaný a detailní koncepční návrh modernizace Vozového parku na základě připomínek. Zahrnuje striktní oddělení fyzických vlastněných vozidel od logických souprav (bez duplikace majetku), zachování interního identifikátoru AppScreen.DEPOT, detailní analýzu a návrh Bazaru (8–12 nabídek, rotace, vzorce), konkrétní textové wireframy rozložení všech 4 oken pro mobil i tablet a strukturovaný 7etapový plán implementace s verifikací integrity dat.",
-  "updatedAt":  "2026-11-02T10:14:56.378383069Z",
-  "requestFeedback":  true,
-  "userFacing":  true
+  "summary": "Komplexní architektonický a implementační plán nového systému železničních linek, výběrových řízení, náhodných podmínek soutěží, kalkulace nákladů a tržeb (včetně sazebníku Správy železnic 2027 dle Přílohy C), vyhodnocení nabídek proti AI dopravcům ze žebříčku a plynulé migrace uložených her.",
+  "updatedAt": "2026-11-03T13:09:07.169365353Z",
+  "requestFeedback": true,
+  "userFacing": true
 }

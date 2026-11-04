@@ -56,6 +56,11 @@ data class GameState(
     val unlockedAchievementIds: Set<String> = emptySet(),
     val hasBought810: Boolean = false,
     val hasBoughtElectricTrain: Boolean = false,
+    // Modern tenders, bids, and round results
+    val availableTenders: List<com.example.dopravce.model.route.RouteTender> = emptyList(),
+    val submittedBids: List<com.example.dopravce.model.route.TenderBid> = emptyList(),
+    val competitorContracts: List<com.example.dopravce.model.route.CompetitorContract> = emptyList(),
+    val roundResultsHistory: List<com.example.dopravce.model.route.RouteRoundResult> = emptyList(),
     val lastSavedTimestamp: Long = System.currentTimeMillis()
 ) {
     val totalFleetValue: Long

@@ -88,7 +88,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.myVehiclesItems(
     val physicalLocomotives = state.ownedTrains.filter { TrainCatalog.getById(it.specId).kind == VehicleKind.LOCOMOTIVE }
     val physicalCars = state.ownedTrains.filter { TrainCatalog.getById(it.specId).kind == VehicleKind.PASSENGER_CAR }
 
-    // Sub-category Selector
+    // Sub-category Selector (only physical owned vehicles: Jednotky, Lokomotivy, Vozy)
     item(key = "my_vehicles_subcategory_tabs") {
         Box(modifier = contentModifier) {
             ScrollableTabRow(
@@ -105,24 +105,18 @@ fun androidx.compose.foundation.lazy.LazyListScope.myVehiclesItems(
                 Tab(
                     selected = subCategoryTab == 0,
                     onClick = { onSubCategoryTabChange(0) },
-                    text = { Text("Soupravy (${compositions.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.testTag("subtab_compositions")
-                )
-                Tab(
-                    selected = subCategoryTab == 1,
-                    onClick = { onSubCategoryTabChange(1) },
                     text = { Text("Jednotky (${physicalUnits.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
                     modifier = Modifier.testTag("subtab_units")
                 )
                 Tab(
-                    selected = subCategoryTab == 2,
-                    onClick = { onSubCategoryTabChange(2) },
+                    selected = subCategoryTab == 1,
+                    onClick = { onSubCategoryTabChange(1) },
                     text = { Text("Lokomotivy (${physicalLocomotives.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
                     modifier = Modifier.testTag("subtab_locomotives")
                 )
                 Tab(
-                    selected = subCategoryTab == 3,
-                    onClick = { onSubCategoryTabChange(3) },
+                    selected = subCategoryTab == 2,
+                    onClick = { onSubCategoryTabChange(2) },
                     text = { Text("Vozy (${physicalCars.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
                     modifier = Modifier.testTag("subtab_cars")
                 )
@@ -132,106 +126,6 @@ fun androidx.compose.foundation.lazy.LazyListScope.myVehiclesItems(
 
     when (subCategoryTab) {
         0 -> {
-            // SOUSEDÍCÍ PŘEHLED SESTAV
-            item(key = "compositions_overview_header") {
-                Box(modifier = contentModifier) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Soupravy sdružují vlastněná vozidla (bez duplikace)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = DispatchSubtext
-                        )
-                        OutlinedButton(
-                            onClick = onSwitchToFormationTab,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = DispatchTeal),
-                            border = BorderStroke(1.dp, DispatchTeal.copy(alpha = 0.6f)),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.testTag("overview_goto_formation")
-                        ) {
-                            Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sestavování", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            if (compositions.isEmpty()) {
-                item(key = "compositions_overview_empty") {
-                    Box(modifier = contentModifier) {
-                        DispatchConsoleCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Dosud nebyla sestavena žádná souprava.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = DispatchSubtext,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            items(compositions, key = { "my_comp_${it.id}" }) { comp ->
-                val leadSpec = TrainCatalog.getById(comp.leadUnit.specId)
-                val assignedRoute = comp.assignedRouteId?.let { RouteCatalog.getById(it) }
-
-                Box(modifier = contentModifier) {
-                    DispatchConsoleCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    DispatchConsoleLed(
-                                        isActive = true,
-                                        color = if (comp.minCondition < 50) DispatchRed else if (comp.minCondition < 80) DispatchAmber else DispatchGreen,
-                                        size = 8.dp
-                                    )
-                                    Text(
-                                        text = comp.customName,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = DispatchTextLight
-                                        )
-                                    )
-                                }
-                                Text(
-                                    text = "${leadSpec.modelName} • ${comp.totalVehicleCount} vozidel • ${comp.totalSeats} míst",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = DispatchSubtext
-                                )
-                            }
-
-                            if (assignedRoute != null) {
-                                Text(
-                                    text = assignedRoute.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = DispatchGreen
-                                    )
-                                )
-                            } else {
-                                Text(
-                                    text = "V depu (Záloha)",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = DispatchAmber
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        1 -> {
             emitPhysicalVehicles(
                 vehicles = physicalUnits,
                 attachedToMap = attachedToMap,
@@ -246,7 +140,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.myVehiclesItems(
                 onRenameClick = onRenameClick
             )
         }
-        2 -> {
+        1 -> {
             emitPhysicalVehicles(
                 vehicles = physicalLocomotives,
                 attachedToMap = attachedToMap,
@@ -261,7 +155,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.myVehiclesItems(
                 onRenameClick = onRenameClick
             )
         }
-        3 -> {
+        2 -> {
             emitPhysicalVehicles(
                 vehicles = physicalCars,
                 attachedToMap = attachedToMap,
@@ -419,7 +313,16 @@ private fun PhysicalVehicleCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Vehicle Image preview
+                VehicleImage(
+                    spec = spec,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 95
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Condition bar
                 val condColor = if (unit.conditionPercent >= 80) DispatchGreen else if (unit.conditionPercent >= 50) DispatchAmber else DispatchRed

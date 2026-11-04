@@ -304,6 +304,7 @@ fun DepotScreen(
                         onDisassembleClick = { leadId -> onDisassembleComposition(leadId) },
                         onAssignRouteClick = { lead -> leadUnitToAssignRoute = lead },
                         onRenameClick = { unit -> vehicleToRename = unit },
+                        onRepairTrain = onRepairTrain,
                         onNavigateToCatalog = { selectedTab = 2 }
                     )
                 }

@@ -443,7 +443,9 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 state = state,
                                 onToggleTrainAssignment = { routeId, trainId -> viewModel.toggleTrainAssignment(routeId, trainId) },
                                 onBidForRoute = { viewModel.tenderForRoute(it) },
-                                onCancelContract = { viewModel.cancelContract(it) }
+                                onSubmitTenderBid = { tenderId, comp, price -> viewModel.submitTenderBid(tenderId, comp, price) },
+                                onCancelContract = { viewModel.cancelContract(it) },
+                                onResolveTender = { tender, winningBid -> viewModel.resolveTenderEvaluation(tender, winningBid) }
                             )
                         }
 

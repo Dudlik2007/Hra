@@ -5,6 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.dopravce.data.GameRepository
 import com.example.dopravce.model.*
+import com.example.dopravce.model.route.*
+import com.example.dopravce.model.infrastructure.*
+import com.example.dopravce.engine.economy.*
 import com.example.dopravce.story.DrazniUradScript
 import com.example.dopravce.story.StoryDialogOption
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,6 +83,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 usedMarketListings = TrainCatalog.generateUsedMarketListings(1)
             )
         }
+
+        // Initialize available tenders if needed (maintain up to 6 open tenders)
+        val currentTenders = _gameState.value.availableTenders
+        val replenished = TenderEvaluationEngine.replenishAvailableTenders(
+            currentTenders = currentTenders,
+            activeContractRouteIds = _gameState.value.activeContracts.map { it.routeId }.toSet(),
+            allRoutes = RouteCatalog.allRoutes,
+            currentRound = _gameState.value.currentRound.coerceAtLeast(1),
+            targetCount = 6
+        )
+        if (replenished != currentTenders) {
+            _gameState.value = _gameState.value.copy(availableTenders = replenished)
+        }
     }
 
     fun setShowMainMenuOnStart(enabled: Boolean) {
@@ -128,6 +144,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startNewGame(companyName: String, rounds: Int, isEndless: Boolean) {
         repository.clearSavedGame()
+        val initialTenders = TenderEvaluationEngine.replenishAvailableTenders(
+            currentTenders = emptyList(),
+            activeContractRouteIds = emptySet(),
+            allRoutes = RouteCatalog.allRoutes,
+            currentRound = 1,
+            targetCount = 6
+        )
         val newState = GameState(
             companyName = companyName.trim().ifBlank { "RegioBohemia s.r.o." },
             hasChosenInitialName = true,
@@ -136,7 +159,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             gameModeRounds = rounds,
             currentRound = 0,
             currentDialogNodeId = "entry",
-            usedMarketListings = TrainCatalog.generateUsedMarketListings(1)
+            usedMarketListings = TrainCatalog.generateUsedMarketListings(1),
+            availableTenders = initialTenders
         )
         _gameState.value = newState
         _currentScreen.value = AppScreen.STORY_OFFICE
@@ -890,7 +914,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         persist()
     }
 
-    fun tenderForRoute(route: RailwayRoute) {
+    fun submitTenderBid(tenderId: String, requestedCompensation: Long, ticketPrice: Double) {
         val state = _gameState.value
         if (state.isGameOver) {
             _userMessage.value = "Hra již skončila. Operaci nelze provést."
@@ -900,9 +924,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _userMessage.value = "Nemáte platnou Licenci od Drážního úřadu!"
             return
         }
-
-        if (state.activeContracts.any { it.routeId == route.id }) {
-            _userMessage.value = "Tuto linku již provozujete!"
+        val tender = state.availableTenders.find { it.id == tenderId }
+        if (tender == null) {
+            _userMessage.value = "Výběrové řízení nebylo nalezeno nebo již vypršelo."
+            return
+        }
+        if (state.activeContracts.any { it.routeId == tender.routeId }) {
+            _userMessage.value = "Tuto linku již provozujete na základě platné smlouvy!"
+            return
+        }
+        if (state.submittedBids.any { it.tenderId == tenderId && it.isPlayerBid }) {
+            _userMessage.value = "Do tohoto výběrového řízení jste již nabídku podali!"
             return
         }
 
@@ -912,24 +944,158 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val newContract = ActiveContract(
-            routeId = route.id,
-            assignedTrainUnitIds = emptyList(),
-            contractRoundsLeft = 5,
-            contractedSubsidyPerVlKm = route.subsidyPerVlKm
+        val route = RouteCatalog.getById(tender.routeId)
+        val trainPlan = TenderCostEstimateCalculator.calculateTrainPlan(route, tender.requirements)
+
+        val playerBid = TenderBid(
+            id = "bid_${tender.id}_player",
+            tenderId = tender.id,
+            carrierId = "player",
+            carrierName = state.companyName,
+            requestedCompensationPerRound = requestedCompensation,
+            ticketPrice = ticketPrice,
+            plannedTrainSetsCount = trainPlan.neededSetsCount,
+            carsPerSet = trainPlan.carsPerSet,
+            roundSubmitted = state.currentRound,
+            isPlayerBid = true
         )
+
+        val existingAiBids = state.submittedBids.filter { it.tenderId == tenderId && !it.isPlayerBid }
+        val aiBids = if (existingAiBids.isEmpty()) {
+            TenderEvaluationEngine.generateAiBids(tender, route, state.currentRound)
+        } else {
+            emptyList()
+        }
+
+        val updatedBids = state.submittedBids + playerBid + aiBids
 
         val updatedState = state.copy(
             money = state.money - bidCost,
-            activeContracts = state.activeContracts + newContract,
-            reputation = (state.reputation + 4).coerceAtMost(100),
+            submittedBids = updatedBids,
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        val checkedState = checkAchievements(updatedState)
-        _gameState.value = checkedState
-        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
-            _userMessage.value = "Zvítězili jste ve výběrovém řízení na linku ${route.name}!"
+        _gameState.value = updatedState
+        _userMessage.value = "Nabídka na linku ${route.code} (${route.name}) podána s kompenzací ${requestedCompensation} Kč/kolo. Vyhodnocení proběhne v Kole ${tender.roundDeadline}!"
+        persist()
+    }
+
+    fun awardWonTenderContract(tender: RouteTender, winningBid: TenderBid) {
+        val state = _gameState.value
+        if (state.activeContracts.any { it.routeId == tender.routeId }) {
+            _userMessage.value = "Tuto linku již provozujete!"
+            return
         }
+        val route = RouteCatalog.getById(tender.routeId)
+        val contract = ActiveContract(
+            routeId = tender.routeId,
+            assignedTrainUnitIds = emptyList(),
+            contractRoundsLeft = tender.requirements.contractRounds,
+            contractRoundsTotal = tender.requirements.contractRounds,
+            contractedSubsidyPerVlKm = (winningBid.requestedCompensationPerRound.toDouble() / route.roundVlKm).coerceAtLeast(1.0),
+            agreedCompensationPerRound = winningBid.requestedCompensationPerRound,
+            agreedTicketPrice = winningBid.ticketPrice,
+            requirements = tender.requirements,
+            marketConditions = tender.marketConditions,
+            contractId = "contract_${tender.id}_${System.currentTimeMillis()}",
+            tenderId = tender.id,
+            winningCarrierId = "player"
+        )
+        val updatedTenders = state.availableTenders.map {
+            if (it.id == tender.id) it.copy(status = TenderStatus.AWARDED, winningBidId = winningBid.id) else it
+        }
+        val openCount = updatedTenders.count { it.status == TenderStatus.OPEN }
+        val finalTenders = if (openCount < 6) {
+            TenderEvaluationEngine.replenishAvailableTenders(
+                currentTenders = updatedTenders,
+                activeContractRouteIds = (state.activeContracts.map { it.routeId } + tender.routeId).toSet(),
+                allRoutes = RouteCatalog.allRoutes,
+                currentRound = state.currentRound,
+                targetCount = 6
+            )
+        } else {
+            updatedTenders
+        }
+
+        _gameState.value = state.copy(
+            activeContracts = state.activeContracts + contract,
+            availableTenders = finalTenders,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "🎉 Smlouva na linku ${route.code} (${route.name}) byla úspěšně podepsána na ${tender.requirements.contractRounds} kol!"
+        persist()
+    }
+
+    fun resolveTenderEvaluation(tender: RouteTender, winningBid: TenderBid) {
+        val state = _gameState.value
+        val route = RouteCatalog.getById(tender.routeId)
+        if (winningBid.isPlayerBid) {
+            awardWonTenderContract(tender, winningBid)
+        } else {
+            val updatedTenders = state.availableTenders.map {
+                if (it.id == tender.id) it.copy(status = TenderStatus.AWARDED, winningBidId = winningBid.id) else it
+            }
+            val openCount = updatedTenders.count { it.status == TenderStatus.OPEN }
+            val finalTenders = if (openCount < 6) {
+                TenderEvaluationEngine.replenishAvailableTenders(
+                    currentTenders = updatedTenders,
+                    activeContractRouteIds = (state.activeContracts.map { it.routeId } + tender.routeId).toSet(),
+                    allRoutes = RouteCatalog.allRoutes,
+                    currentRound = state.currentRound,
+                    targetCount = 6
+                )
+            } else {
+                updatedTenders
+            }
+
+            _gameState.value = state.copy(
+                availableTenders = finalTenders,
+                lastSavedTimestamp = System.currentTimeMillis()
+            )
+            _userMessage.value = "Soutěž na linku ${route.code} (${route.name}) skončila. Zakázku získal dopravce ${winningBid.carrierName}."
+            persist()
+        }
+    }
+
+    fun tenderForRoute(route: RailwayRoute) {
+        val state = _gameState.value
+        if (state.isGameOver) {
+            _userMessage.value = "Hra již skončila. Operaci nelze provést."
+            return
+        }
+        if (state.activeContracts.any { it.routeId == route.id }) {
+            _userMessage.value = "Tuto linku již provozujete!"
+            return
+        }
+
+        val existingTender = state.availableTenders.find { it.routeId == route.id }
+        val tender = existingTender ?: TenderEvaluationEngine.generateTenderForRoute(route, state.currentRound.coerceAtLeast(1))
+
+        val compensation = (route.roundVlKm * route.subsidyPerVlKm).toLong()
+        val contract = ActiveContract(
+            routeId = route.id,
+            assignedTrainUnitIds = emptyList(),
+            contractRoundsLeft = tender.requirements.contractRounds,
+            contractRoundsTotal = tender.requirements.contractRounds,
+            contractedSubsidyPerVlKm = route.subsidyPerVlKm,
+            agreedCompensationPerRound = compensation,
+            agreedTicketPrice = route.ticketPrice,
+            requirements = tender.requirements,
+            marketConditions = tender.marketConditions,
+            contractId = "contract_${route.id}_${System.currentTimeMillis()}",
+            tenderId = tender.id,
+            winningCarrierId = "player"
+        )
+
+        val updatedTenders = state.availableTenders.map {
+            if (it.id == tender.id) it.copy(status = TenderStatus.AWARDED) else it
+        }
+
+        _gameState.value = state.copy(
+            activeContracts = state.activeContracts + contract,
+            availableTenders = updatedTenders,
+            lastSavedTimestamp = System.currentTimeMillis()
+        )
+        _userMessage.value = "Získali jste provozní smlouvu na linku ${route.code} (${route.name})!"
         persist()
     }
 
@@ -1289,6 +1455,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var satisfactionPenalty = 0
         val groundedNarratives = mutableListOf<String>()
         val breakdownNarratives = mutableListOf<String>()
+        val narrativeParts = mutableListOf<String>()
 
         var currentDiesel = state.dieselLiters
         var currentElec = state.electricityMWh
@@ -1311,9 +1478,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var usedVlakvedouci = 0
         var usedPruvodci = 0
 
+        val roundResults = mutableListOf<RouteRoundResult>()
+        val updatedContractsWithResults = mutableListOf<ActiveContract>()
+
         state.activeContracts.forEach { contract ->
             val route = RouteCatalog.getById(contract.routeId)
             val assignedUnits = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
+
+            var contractTicketRev = 0L
+            var contractSubsidyRev = 0L
+            var contractTrackFee = 0L
+            var contractMaintCost = 0L
+            var contractPenalties = 0L
+            var contractBonuses = 0L
+            var contractPassengers = 0
+            var contractPunctuality = 100
+            var contractDieselConsumed = 0.0
+            var contractElecConsumed = 0.0
+            var contractFuelCost = 0L
 
             if (assignedUnits.isNotEmpty()) {
                 val totalKm = route.roundVlKm
@@ -1336,6 +1518,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     groundedRoutesCount++
                     val penalty = (totalKm * 40L).coerceAtLeast(60_000L)
                     totalPenalties += penalty
+                    contractPenalties += penalty
                     satisfactionPenalty += 8
                     groundedNarratives.add("Linka ${route.code} (${route.name}): Zákaz výjezdu! Elektrické vozidlo nemůže jezdit na nezatrolejované trati. Sankce ${penalty} Kč.")
                 } else if (!hasDriver) {
@@ -1343,6 +1526,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     groundedRoutesCount++
                     val penalty = (totalKm * 45L).coerceAtLeast(60_000L)
                     totalPenalties += penalty
+                    contractPenalties += penalty
                     satisfactionPenalty += 8
                     groundedNarratives.add("Linka ${route.code} (${route.name}): Vlak nevyjel pro nedostatek strojvedoucích! Pokuta ${penalty} Kč.")
                 } else {
@@ -1357,37 +1541,53 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
                     if (!crewComplete) {
                         totalPenalties += 20_000L
+                        contractPenalties += 20_000L
                     }
 
-                    // Passengers calculation
-                    val effectiveDemand = (route.avgPassengerDemand * (1.0 + (state.passengerSatisfaction + serviceSatisfactionBonus - 50) / 100.0)).toInt()
-                    val actualPassengersPerTrip = effectiveDemand.coerceAtMost(combinedSeats)
-                    val roundPassengers = actualPassengersPerTrip * route.totalRoundTrips
+                    // Passengers calculation with price elasticity
+                    val effectiveTicketPrice = if (contract.agreedTicketPrice > 0.0) contract.agreedTicketPrice else route.ticketPrice
+                    val priceRatio = effectiveTicketPrice / route.ticketPrice.coerceAtLeast(10.0)
+                    val elasticityFactor = (1.0 - (priceRatio - 1.0) * 0.45).coerceIn(0.4, 1.6)
+                    val marketOcc = contract.marketConditions?.let { (it.minOccupancyPercent + it.maxOccupancyPercent) / 2 } ?: 65
+                    val baseSeats = combinedSeats.coerceAtLeast(1)
+                    val satisfactionModifier = (1.0 + (state.passengerSatisfaction + serviceSatisfactionBonus - 50) / 100.0)
+                    val demandPerTrip = (baseSeats * (marketOcc / 100.0) * elasticityFactor * satisfactionModifier).toInt().coerceIn(5, combinedSeats)
+                    val roundPassengers = demandPerTrip * route.totalRoundTrips
                     totalPassengers += roundPassengers
+                    contractPassengers = roundPassengers
 
-                    // Revenues (Realistic margin targeting 2-7%)
-                    val ticketRev = (roundPassengers * route.ticketPrice * (1.0 + serviceBonusPercent / 100.0)).toLong()
-                    val subsidyRev = (totalKm * contract.contractedSubsidyPerVlKm).toLong()
+                    // Revenues
+                    val ticketRev = (roundPassengers * effectiveTicketPrice * (1.0 + serviceBonusPercent / 100.0)).toLong()
+                    val subsidyRev = if (contract.agreedCompensationPerRound > 0L) {
+                        contract.agreedCompensationPerRound
+                    } else {
+                        (totalKm * contract.contractedSubsidyPerVlKm).toLong()
+                    }
                     totalTicketRev += ticketRev
                     totalSubsidyRev += subsidyRev
+                    contractTicketRev = ticketRev
+                    contractSubsidyRev = subsidyRev
 
-                    // SŽ track fee
-                    val trackRate = if (route.trackRentalCost > 0.0) route.trackRentalCost else state.fuelPrices.szTrackFeePerVlKm
-                    val trackFee = (totalKm * trackRate).toLong()
+                    // SŽ track fee per 2027 Tariff (Příloha C)
+                    val trackFee = InfrastructureCostCalculator.calculateRoundTrackCost(route, assignedUnits, state.ownedTrains, route.totalRoundTrips)
                     totalTrackCost += trackFee
+                    contractTrackFee = trackFee
 
                     // ETCS compliance check
                     if (route.requiresEtcs && assignedUnits.none { it.hasEtcs }) {
                         totalPenalties += 45_000L
+                        contractPenalties += 45_000L
                     }
 
                     // Wi-Fi equipment bonus
                     if (assignedUnits.any { it.hasWifi }) {
-                        totalBonuses += (ticketRev * 0.04).toLong()
+                        val wifiBonus = (ticketRev * 0.04).toLong()
+                        totalBonuses += wifiBonus
+                        contractBonuses += wifiBonus
                     }
 
                     // Standards compliance bonus (capacity, lowFloor, ETCS)
-                    val meetsCapacity = combinedSeats >= route.requiredCapacity
+                    val meetsCapacity = combinedSeats >= (contract.requirements?.requiredCapacityPerTrain ?: route.requiredCapacity)
                     val meetsLowFloor = !route.requiresLowFloor || assignedUnits.any { it.isLowFloorComposition(state.ownedTrains) }
                     val meetsEtcs = !route.requiresEtcs || assignedUnits.any { it.hasEtcs }
                     if (meetsCapacity && meetsLowFloor && meetsEtcs && crewComplete) {
@@ -1397,12 +1597,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             RouteCategory.SUBURBAN -> 8_000L
                         }
                         totalBonuses += standardBonus
+                        contractBonuses += standardBonus
                     }
 
                     // Maintenance & Fuel for assigned lead units and their attached cars
                     assignedUnits.forEach { unit ->
                         val spec = TrainCatalog.getById(unit.specId)
-                        totalMaintCost += (totalKm * spec.maintenancePerKm).toLong()
+                        val unitMaint = (totalKm * spec.maintenancePerKm).toLong()
+                        totalMaintCost += unitMaint
+                        contractMaintCost += unitMaint
 
                         var trainFuelPer100 = spec.fuelPer100Km
                         unit.attachedCarIds.forEach { carId ->
@@ -1410,29 +1613,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             if (car != null) {
                                 val carSpec = TrainCatalog.getById(car.specId)
                                 trainFuelPer100 += carSpec.fuelPer100Km
-                                totalMaintCost += (totalKm * carSpec.maintenancePerKm).toLong()
+                                val carMaint = (totalKm * carSpec.maintenancePerKm).toLong()
+                                totalMaintCost += carMaint
+                                contractMaintCost += carMaint
                             }
                         }
 
                         if (spec.traction == TractionType.DIESEL) {
                             val neededLiters = (totalKm / 100.0) * trainFuelPer100
                             dieselConsumedTotal += neededLiters
+                            contractDieselConsumed += neededLiters
                             if (currentDiesel + 0.05 >= neededLiters) {
                                 currentDiesel = (currentDiesel - neededLiters).coerceAtLeast(0.0)
                             } else {
                                 val missing = neededLiters - currentDiesel
                                 currentDiesel = 0.0
-                                emergencyFuelCashCost += (missing * state.fuelPrices.dieselPerLiter * 1.25).toLong().coerceAtLeast(1L)
+                                val emergency = (missing * state.fuelPrices.dieselPerLiter * 1.25).toLong().coerceAtLeast(1L)
+                                emergencyFuelCashCost += emergency
+                                contractFuelCost += emergency
                             }
                         } else {
                             val neededMWh = ((totalKm / 100.0) * trainFuelPer100) / 1000.0
                             electricityConsumedTotal += neededMWh
+                            contractElecConsumed += neededMWh
                             if (currentElec + 0.005 >= neededMWh) {
                                 currentElec = (currentElec - neededMWh).coerceAtLeast(0.0)
                             } else {
                                 val missing = neededMWh - currentElec
                                 currentElec = 0.0
-                                emergencyFuelCashCost += (missing * state.fuelPrices.electricityPerMWh * 1.25).toLong().coerceAtLeast(1L)
+                                val emergency = (missing * state.fuelPrices.electricityPerMWh * 1.25).toLong().coerceAtLeast(1L)
+                                emergencyFuelCashCost += emergency
+                                contractFuelCost += emergency
                             }
                         }
 
@@ -1450,6 +1661,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 if (randomSource.nextInt(100) < breakdownRisk) {
                                     breakdownsCount++
                                     totalPenalties += 25_000L
+                                    contractPenalties += 25_000L
                                     breakdownNarratives.add("Závada na soupravě ${unit.customName} (stav ${newCondition} %)! Zpoždění a oprava.")
                                     onTimeRuns -= 2
                                 }
@@ -1470,26 +1682,80 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
-                    // Punctuality & reliability
+                    // Punctuality: base punctuality + round fluctuation - wear/crew penalty
+                    val basePunct = contract.marketConditions?.basePunctualityPercent ?: 90
                     val avgReliability = assignedUnits.map {
                         val s = TrainCatalog.getById(it.specId)
                         (s.baseReliability * (it.conditionPercent / 100.0)).toInt()
                     }.average().toInt()
 
-                    val roll = randomSource.nextInt(100)
-                    totalRuns += route.totalRoundTrips
+                    val punctDelta = randomSource.nextInt(-4, 5)
+                    val conditionPen = ((75 - avgReliability) / 3).coerceAtLeast(0)
+                    val crewPen = if (crewComplete) 0 else 8
+                    contractPunctuality = (basePunct + punctDelta - conditionPen - crewPen).coerceIn(35, 100)
 
-                    if (roll <= avgReliability && crewComplete) {
-                        onTimeRuns += route.totalRoundTrips
-                        totalBonuses += (totalKm * 4L)
-                    } else {
-                        val delayedTrips = randomSource.nextInt(1, (route.totalRoundTrips / 3).coerceAtLeast(2))
-                        onTimeRuns += (route.totalRoundTrips - delayedTrips)
-                        totalPenalties += (delayedTrips * 8_000L)
+                    val routeOnTime = ((contractPunctuality / 100.0) * route.totalRoundTrips).toInt()
+                    totalRuns += route.totalRoundTrips
+                    onTimeRuns += routeOnTime
+
+                    if (contractPunctuality >= 90) {
+                        val punctBonus = (totalKm * 4L)
+                        totalBonuses += punctBonus
+                        contractBonuses += punctBonus
+                    } else if (contractPunctuality < 75) {
+                        val delayedTrips = route.totalRoundTrips - routeOnTime
+                        val punctPenalty = (delayedTrips * 8_000L).coerceAtLeast(16_000L)
+                        totalPenalties += punctPenalty
+                        contractPenalties += punctPenalty
                     }
                 }
             } else {
-                totalPenalties += (route.roundVlKm * 30L)
+                val penalty = (route.roundVlKm * 30L)
+                totalPenalties += penalty
+                contractPenalties += penalty
+                groundedRoutesCount++
+                groundedNarratives.add("Linka ${route.code} (${route.name}): Na lince není nasazena žádná souprava! Smluvní sankce $penalty Kč.")
+            }
+
+            // Record per-route round result
+            val shareOfPersonnel = if (state.activeContracts.isNotEmpty()) totalPersonnelCost / state.activeContracts.size else 0L
+            val routeProfit = (contractTicketRev + contractSubsidyRev + contractBonuses) - (contractTrackFee + contractFuelCost + contractMaintCost + contractPenalties + shareOfPersonnel)
+
+            val roundResult = RouteRoundResult(
+                roundNumber = state.currentRound,
+                contractId = contract.contractId,
+                routeId = route.id,
+                plannedRuns = route.totalRoundTrips,
+                actualRuns = if (assignedUnits.isEmpty()) 0 else route.totalRoundTrips,
+                trainKm = route.roundVlKm,
+                passengersCarried = contractPassengers,
+                ticketRevenue = contractTicketRev,
+                compensationRevenue = contractSubsidyRev,
+                trackInfrastructureFee = contractTrackFee,
+                dieselLitersConsumed = contractDieselConsumed,
+                electricityMWhConsumed = contractElecConsumed,
+                fuelCost = contractFuelCost,
+                personnelCost = shareOfPersonnel,
+                maintenanceCost = contractMaintCost,
+                penalties = contractPenalties,
+                qualityBonuses = contractBonuses,
+                operatingProfitLoss = routeProfit,
+                punctualityPercent = contractPunctuality,
+                passengerSatisfaction = state.passengerSatisfaction
+            )
+            roundResults.add(roundResult)
+
+            // Contract decrement
+            val left = contract.contractRoundsLeft - 1
+            if (left > 0) {
+                updatedContractsWithResults.add(
+                    contract.copy(
+                        contractRoundsLeft = left,
+                        lastRoundResult = roundResult
+                    )
+                )
+            } else {
+                narrativeParts.add("📜 Smlouva na linku ${route.code} (${route.name}) řádně skončila po ${contract.contractRoundsTotal} kolech.")
             }
         }
 
@@ -1501,11 +1767,66 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val punctuality = if (totalRuns > 0) ((onTimeRuns.toDouble() / totalRuns) * 100).toInt() else 100
 
-        // Contract rounds decrement
-        val updatedContracts = state.activeContracts.mapNotNull { c ->
-            val left = c.contractRoundsLeft - 1
-            if (left > 0) c.copy(contractRoundsLeft = left) else null
+        val newMoney = state.money + netProfit
+        val newRound = state.currentRound + 1
+
+        // Process due / open tenders
+        val newlyAwardedContracts = mutableListOf<ActiveContract>()
+        val updatedTenders = state.availableTenders.map { tender ->
+            if (tender.status == TenderStatus.OPEN && newRound >= tender.roundDeadline) {
+                val route = RouteCatalog.getById(tender.routeId)
+                val tenderBids = state.submittedBids.filter { it.tenderId == tender.id }
+                val aiBids = if (tenderBids.none { !it.isPlayerBid }) {
+                    TenderEvaluationEngine.generateAiBids(tender, route, state.currentRound)
+                } else {
+                    tenderBids.filter { !it.isPlayerBid }
+                }
+                val allBids = tenderBids.filter { it.isPlayerBid } + aiBids
+                val winner = TenderEvaluationEngine.evaluateTender(tender, route, allBids, state)
+                if (winner != null) {
+                    if (winner.isPlayerBid) {
+                        val newContract = ActiveContract(
+                            routeId = tender.routeId,
+                            assignedTrainUnitIds = emptyList(),
+                            contractRoundsLeft = tender.requirements.contractRounds,
+                            contractRoundsTotal = tender.requirements.contractRounds,
+                            contractedSubsidyPerVlKm = (winner.requestedCompensationPerRound.toDouble() / route.roundVlKm).coerceAtLeast(1.0),
+                            agreedCompensationPerRound = winner.requestedCompensationPerRound,
+                            agreedTicketPrice = winner.ticketPrice,
+                            requirements = tender.requirements,
+                            marketConditions = tender.marketConditions,
+                            contractId = "contract_${tender.id}",
+                            tenderId = tender.id,
+                            winningCarrierId = "player"
+                        )
+                        newlyAwardedContracts.add(newContract)
+                        narrativeParts.add("🏆 VÝBĚROVÉ ŘÍZENÍ VYHRÁNO: Zvítězili jste v tendru na linku ${route.code} (${route.name}) s kompenzací ${winner.requestedCompensationPerRound} Kč/kolo!")
+                        tender.copy(status = TenderStatus.AWARDED, winningBidId = winner.id)
+                    } else {
+                        if (tenderBids.any { it.isPlayerBid }) {
+                            narrativeParts.add("ℹ️ Soutěž na linku ${route.code} vyhrál dopravce ${winner.carrierName} s kompenzací ${winner.requestedCompensationPerRound} Kč/kolo.")
+                        }
+                        tender.copy(status = TenderStatus.AWARDED, winningBidId = winner.id)
+                    }
+                } else {
+                    tender.copy(status = TenderStatus.CANCELLED)
+                }
+            } else {
+                tender
+            }
         }
+
+        // Replenish available tenders up to 6
+        val allActiveRouteIds = (updatedContractsWithResults.map { it.routeId } + newlyAwardedContracts.map { it.routeId }).toSet()
+        val replenishedTenders = TenderEvaluationEngine.replenishAvailableTenders(
+            currentTenders = updatedTenders,
+            activeContractRouteIds = allActiveRouteIds,
+            allRoutes = RouteCatalog.allRoutes,
+            currentRound = newRound,
+            targetCount = 6
+        )
+
+        val updatedContracts = updatedContractsWithResults + newlyAwardedContracts
 
         // Loans decrement and amortization
         val updatedLoans = state.activeLoans.mapNotNull { l ->
@@ -1532,7 +1853,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val narrativeParts = mutableListOf<String>()
         if (groundedRoutesCount > 0) {
             narrativeParts.add("⚠️ ZÁKAZ VÝJEZDU: $groundedRoutesCount linka/linky nevyjely z důvodu absence strojvedoucího! Objednatel udělil sankce.")
         }
@@ -1572,8 +1892,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             breakdownsCount = breakdownsCount
         )
 
-        val newMoney = state.money + netProfit
-        val newRound = state.currentRound + 1
         val updatedPassengersAllTime = state.totalPassengersAllTime + totalPassengers
         val newSatisfaction = (state.passengerSatisfaction - satisfactionPenalty + if (punctuality >= 92 && groundedRoutesCount == 0) 1 else 0).coerceIn(10, 100)
         val newReputation = (state.reputation - (groundedRoutesCount * 4)).coerceIn(10, 100)
@@ -1603,6 +1921,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             activeContracts = updatedContracts,
             activeLoans = updatedLoans,
             activeServices = updatedServices,
+            availableTenders = replenishedTenders,
+            roundResultsHistory = (state.roundResultsHistory + roundResults).takeLast(200),
             usedMarketListings = TrainCatalog.generateUsedMarketListings(newRound),
             lastRoundSummary = summary,
             isGameOver = isOver,

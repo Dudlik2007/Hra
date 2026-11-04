@@ -20,6 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.*
+import com.example.dopravce.model.route.*
+import com.example.dopravce.model.infrastructure.*
+import com.example.dopravce.engine.economy.*
+import com.example.dopravce.ui.components.TenderCompetitionArenaDialog
 import com.example.ui.theme.*
 import java.text.NumberFormat
 import java.util.Locale
@@ -30,13 +34,17 @@ fun RoutesScreen(
     state: GameState,
     onToggleTrainAssignment: (routeId: String, trainId: String) -> Unit,
     onBidForRoute: (RailwayRoute) -> Unit,
-    onCancelContract: (routeId: String) -> Unit = {}
+    onSubmitTenderBid: (tenderId: String, requestedCompensation: Long, ticketPrice: Double) -> Unit = { _, _, _ -> },
+    onCancelContract: (routeId: String) -> Unit = {},
+    onResolveTender: (RouteTender, TenderBid) -> Unit = { _, _ -> }
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     var selectedTab by remember { mutableStateOf(0) }
     var selectedCategoryFilter by remember { mutableStateOf<RouteCategory?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var routeToManage by remember { mutableStateOf<RailwayRoute?>(null) }
+    var tenderToBid by remember { mutableStateOf<RouteTender?>(null) }
+    var tenderForArena by remember { mutableStateOf<RouteTender?>(null) }
 
     Box(
         modifier = Modifier
@@ -276,10 +284,10 @@ fun RoutesScreen(
                                             Column(modifier = Modifier.padding(6.dp)) {
                                                 Text("Kapacita", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    text = "$totalSeats / ${route.requiredCapacity} míst",
+                                                    text = "$totalSeats / ${contract.requirements?.requiredCapacityPerTrain ?: route.requiredCapacity} míst",
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 11.sp,
-                                                    color = if (totalSeats >= route.requiredCapacity) SignalGreen else SignalRed
+                                                    color = if (totalSeats >= (contract.requirements?.requiredCapacityPerTrain ?: route.requiredCapacity)) SignalGreen else SignalRed
                                                 )
                                             }
                                         }
@@ -290,9 +298,9 @@ fun RoutesScreen(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Column(modifier = Modifier.padding(6.dp)) {
-                                                Text("Dotace", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text("Kompenzace", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    text = "${contract.contractedSubsidyPerVlKm.toInt()} Kč/vlkm",
+                                                    text = "${numberFormat.format(contract.agreedCompensationPerRound)} Kč",
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 11.sp,
                                                     color = MaterialTheme.colorScheme.primary
@@ -308,10 +316,61 @@ fun RoutesScreen(
                                             Column(modifier = Modifier.padding(6.dp)) {
                                                 Text("Smlouva", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    text = "ještě ${contract.contractRoundsLeft} kol",
+                                                    text = "ještě ${contract.contractRoundsLeft} / ${contract.contractRoundsTotal} kol",
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 11.sp
                                                 )
+                                            }
+                                        }
+                                    }
+
+                                    // Previous round result summary if available
+                                    contract.lastRoundResult?.let { res ->
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "VÝSLEDEK MINULÉHO KOLA",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    Text(
+                                                        text = "Dochvilnost: ${res.punctualityPercent} %",
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (res.punctualityPercent >= 88) SignalGreen else SignalAmber
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("Cestující: ${numberFormat.format(res.passengersCarried)}", fontSize = 11.sp)
+                                                    Text("Tržby: +${numberFormat.format(res.ticketRevenue + res.compensationRevenue)} Kč", fontSize = 11.sp)
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("Poplatek SŽ: -${numberFormat.format(res.trackInfrastructureFee)} Kč", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(
+                                                        text = "Zisk: ${if (res.operatingProfitLoss >= 0) "+" else ""}${numberFormat.format(res.operatingProfitLoss)} Kč",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (res.operatingProfitLoss >= 0) SignalGreen else SignalRed
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -338,8 +397,9 @@ fun RoutesScreen(
                     }
                 }
             } else {
-                // Available Tender Routes (S, R, Ex categories)
-                val uncontracted = RouteCatalog.allRoutes.filter { r ->
+                // Tenders & Available Routes
+                val openTenders = state.availableTenders.filter { it.status == TenderStatus.OPEN }
+                val uncontractedRoutes = RouteCatalog.allRoutes.filter { r ->
                     state.activeContracts.none { it.routeId == r.id }
                 }
 
@@ -353,22 +413,22 @@ fun RoutesScreen(
                     FilterChip(
                         selected = selectedCategoryFilter == null,
                         onClick = { selectedCategoryFilter = null },
-                        label = { Text("Všechny linky (${uncontracted.size})", fontSize = 11.sp) }
+                        label = { Text("Otevřené soutěže (${openTenders.size})", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = selectedCategoryFilter == RouteCategory.SUBURBAN,
                         onClick = { selectedCategoryFilter = RouteCategory.SUBURBAN },
-                        label = { Text("S – Příměstské (${uncontracted.count { it.category == RouteCategory.SUBURBAN }})", fontSize = 11.sp) }
+                        label = { Text("S – Příměstské", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = selectedCategoryFilter == RouteCategory.FAST,
                         onClick = { selectedCategoryFilter = RouteCategory.FAST },
-                        label = { Text("R – Rychlíky (${uncontracted.count { it.category == RouteCategory.FAST }})", fontSize = 11.sp) }
+                        label = { Text("R – Rychlíky", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = selectedCategoryFilter == RouteCategory.EXPRESS,
                         onClick = { selectedCategoryFilter = RouteCategory.EXPRESS },
-                        label = { Text("Ex – Expresy (${uncontracted.count { it.category == RouteCategory.EXPRESS }})", fontSize = 11.sp) }
+                        label = { Text("Ex – Expresy", fontSize = 11.sp) }
                     )
                 }
 
@@ -394,18 +454,31 @@ fun RoutesScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val filteredRoutes = uncontracted.filter { route ->
-                    val matchesCategory = selectedCategoryFilter == null || route.category == selectedCategoryFilter
-                    val matchesQuery = searchQuery.isBlank() ||
-                            route.code.contains(searchQuery, ignoreCase = true) ||
-                            route.name.contains(searchQuery, ignoreCase = true) ||
-                            route.fromStation.contains(searchQuery, ignoreCase = true) ||
-                            route.toStation.contains(searchQuery, ignoreCase = true) ||
-                            route.difficulty.contains(searchQuery, ignoreCase = true)
-                    matchesCategory && matchesQuery
+                // Collect list of tenders to display (stratified up to 6 open tenders by default, or searched routes)
+                val displayTenders = if (searchQuery.isNotBlank() || selectedCategoryFilter != null) {
+                    val matchingRoutes = uncontractedRoutes.filter { route ->
+                        val matchesCategory = selectedCategoryFilter == null || route.category == selectedCategoryFilter
+                        val matchesQuery = searchQuery.isBlank() ||
+                                route.code.contains(searchQuery, ignoreCase = true) ||
+                                route.name.contains(searchQuery, ignoreCase = true) ||
+                                route.fromStation.contains(searchQuery, ignoreCase = true) ||
+                                route.toStation.contains(searchQuery, ignoreCase = true) ||
+                                route.difficulty.contains(searchQuery, ignoreCase = true)
+                        matchesCategory && matchesQuery
+                    }
+                    matchingRoutes.map { route ->
+                        openTenders.find { it.routeId == route.id }
+                            ?: TenderEvaluationEngine.generateTenderForRoute(route, state.currentRound.coerceAtLeast(1))
+                    }
+                } else {
+                    openTenders.ifEmpty {
+                        uncontractedRoutes.take(6).map { route ->
+                            TenderEvaluationEngine.generateTenderForRoute(route, state.currentRound.coerceAtLeast(1))
+                        }
+                    }
                 }
 
-                if (filteredRoutes.isEmpty()) {
+                if (displayTenders.isEmpty()) {
                     Card(
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
@@ -419,7 +492,7 @@ fun RoutesScreen(
                         ) {
                             Icon(Icons.Default.SearchOff, contentDescription = null, tint = SteelGray60, modifier = Modifier.size(36.dp))
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text("Žádná linka neodpovídá zvolenému filtru.", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Žádná soutěž neodpovídá zvolenému filtru.", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {
@@ -427,9 +500,11 @@ fun RoutesScreen(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(filteredRoutes, key = { it.id }) { route ->
+                        items(displayTenders, key = { it.id }) { tender ->
+                            val route = RouteCatalog.getById(tender.routeId)
                             val isRoundLocked = state.currentRound < route.availableFromRound
                             val hasEtcsTrain = state.ownedTrains.any { it.hasEtcs }
+                            val playerBid = state.submittedBids.find { it.tenderId == tender.id && it.isPlayerBid }
 
                             Card(
                                 shape = RoundedCornerShape(16.dp),
@@ -468,14 +543,14 @@ fun RoutesScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
 
                                             Surface(
-                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                                                 shape = RoundedCornerShape(6.dp)
                                             ) {
                                                 Text(
-                                                    text = route.difficulty,
+                                                    text = tender.authorityName,
                                                     fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
@@ -483,36 +558,17 @@ fun RoutesScreen(
 
                                         Spacer(modifier = Modifier.width(8.dp))
 
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (route.requiresEtcs) {
-                                                Surface(
-                                                    color = SignalRed.copy(alpha = 0.15f),
-                                                    shape = RoundedCornerShape(6.dp)
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Icon(Icons.Default.Shield, contentDescription = null, tint = SignalRed, modifier = Modifier.size(12.dp))
-                                                        Spacer(modifier = Modifier.width(3.dp))
-                                                        Text("ETCS L2", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SignalRed)
-                                                    }
-                                                }
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                            }
-
-                                            Surface(
-                                                color = if (route.traction == TractionType.ELECTRIC) Color(0xFF0284C7).copy(alpha = 0.2f) else SignalAmber.copy(alpha = 0.2f),
-                                                shape = RoundedCornerShape(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (route.traction == TractionType.ELECTRIC) "Elektrika" else "Motor",
-                                                    color = if (route.traction == TractionType.ELECTRIC) Color(0xFF0284C7) else SignalAmber,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 10.sp,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
+                                        Surface(
+                                            color = SignalAmber.copy(alpha = 0.2f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Uzávěrka: Kolo ${tender.roundDeadline}",
+                                                color = SignalAmber,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
                                         }
                                     }
 
@@ -532,22 +588,22 @@ fun RoutesScreen(
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    // Requirements (Responsive 3x2 grid)
+                                    // Tender Requirements (Responsive 3x2 grid)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("Délka / spoje", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("${route.distanceKm} km (${route.dailyTrips}x/den)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("Vlakové páry", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${tender.requirements.dailyTrainPairs} párů/den (${tender.requirements.runsPerDay} spojů)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("Min. kapacita", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("${route.requiredCapacity} míst", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("Požadovaná kapacita", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${tender.requirements.requiredCapacityPerTrain} míst", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("Nízkopodlažnost", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(if (route.requiresLowFloor) "Povinná ✓" else "Volitelná", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("Délka smlouvy", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${tender.requirements.contractRounds} kol (${tender.requirements.contractRounds * 8} dní)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
@@ -558,20 +614,24 @@ fun RoutesScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("Dotace za spoj", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("${route.subsidyPerVlKm.toInt()} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
+                                            Text("Trakce a výbava", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = "${tender.requirements.requiredTraction.displayName}${if (tender.requirements.requiresEtcs) " • ETCS L2" else ""}${if (tender.requirements.requiresLowFloor) " • Nízkopodlažní" else ""}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("Pronájem tratě SŽ", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("${route.trackRentalCost} Kč/vlkm", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("Očekávaná obsazenost", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${tender.marketConditions.minOccupancyPercent}–${tender.marketConditions.maxOccupancyPercent} %", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("Průměrné jízdné", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("${route.ticketPrice.toInt()} Kč/os.", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("Min. dochvilnost", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("min. ${tender.requirements.minRequiredPunctualityPercent} %", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
-                                    if (route.requiresEtcs && !hasEtcsTrain) {
+                                    if (tender.requirements.requiresEtcs && !hasEtcsTrain) {
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Surface(
                                             color = SignalAmber.copy(alpha = 0.12f),
@@ -585,7 +645,7 @@ fun RoutesScreen(
                                                 Icon(Icons.Default.Info, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = "Tato linka vyžaduje palubní ETCS L2. Lokomotivy lze dovybavit v Depu.",
+                                                    text = "Objednatel vyžaduje palubní ETCS L2. Lokomotivy lze dovybavit v Depu.",
                                                     fontSize = 11.sp,
                                                     color = SignalAmber,
                                                     fontWeight = FontWeight.Medium
@@ -596,7 +656,7 @@ fun RoutesScreen(
 
                                     Spacer(modifier = Modifier.height(12.dp))
 
-                                    // Tender Button
+                                    // Tender Bidding Action
                                     if (isRoundLocked) {
                                         Surface(
                                             color = SteelGray40.copy(alpha = 0.3f),
@@ -612,18 +672,57 @@ fun RoutesScreen(
                                                 modifier = Modifier.padding(10.dp)
                                             )
                                         }
+                                    } else if (playerBid != null) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Surface(
+                                                color = SignalGreen.copy(alpha = 0.15f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SignalGreen, modifier = Modifier.size(18.dp))
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Column {
+                                                        Text("Vaše nabídka byla úspěšně podána", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = SignalGreen)
+                                                        Text(
+                                                            text = "Kompenzace: ${numberFormat.format(playerBid.requestedCompensationPerRound)} Kč/kolo • Jízdné: ${playerBid.ticketPrice.toInt()} Kč",
+                                                            fontSize = 10.5.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(8.dp))
+
+                                            Button(
+                                                onClick = { tenderForArena = tender },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("watch_competition_btn_${tender.id}"),
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                                            ) {
+                                                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("🎬 Sledovat soutěž a nabídky konkurentů", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            }
+                                        }
                                     } else {
                                         Button(
-                                            onClick = { onBidForRoute(route) },
+                                            onClick = { tenderToBid = tender },
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .testTag("bid_route_${route.id}"),
+                                                .testTag("bid_tender_${tender.id}"),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857))
                                         ) {
                                             Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Podat nabídku do výběrového řízení (Kauce 50 000 Kč)", fontWeight = FontWeight.Bold)
+                                            Text("Sestavit nabídku do soutěže (Kauce 50 000 Kč)", fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -766,5 +865,329 @@ fun RoutesScreen(
                 }
             )
         }
+
+        // Tender Bidding Dialog
+        tenderToBid?.let { tender ->
+            val route = RouteCatalog.getById(tender.routeId)
+            TenderBiddingDialog(
+                tender = tender,
+                route = route,
+                playerMoney = state.money,
+                numberFormat = numberFormat,
+                onDismiss = { tenderToBid = null },
+                onSubmit = { tenderId, comp, price ->
+                    onSubmitTenderBid(tenderId, comp, price)
+                    tenderToBid = null
+                    tenderForArena = tender
+                }
+            )
+        }
+
+        // Animated Tender Competition Arena Dialog
+        tenderForArena?.let { tender ->
+            val route = RouteCatalog.getById(tender.routeId)
+            TenderCompetitionArenaDialog(
+                tender = tender,
+                route = route,
+                state = state,
+                numberFormat = numberFormat,
+                onDismiss = { tenderForArena = null },
+                onResolveTender = { wonTender, winningBid ->
+                    onResolveTender(wonTender, winningBid)
+                    if (winningBid.isPlayerBid) {
+                        selectedTab = 0
+                    }
+                    tenderForArena = null
+                }
+            )
+        }
     }
 }
+
+@Composable
+fun TenderBiddingDialog(
+    tender: RouteTender,
+    route: RailwayRoute,
+    playerMoney: Long,
+    numberFormat: NumberFormat,
+    onDismiss: () -> Unit,
+    onSubmit: (tenderId: String, compensation: Long, ticketPrice: Double) -> Unit
+) {
+    var ticketPrice by remember(tender) { mutableStateOf(route.ticketPrice) }
+    val defaultComp = remember(tender) {
+        val runs = tender.requirements.runsPerRound
+        val vlkm = runs * route.distanceKm
+        (vlkm * 180L).coerceAtLeast(80_000L)
+    }
+    var requestedCompensation by remember(tender) { mutableStateOf(defaultComp) }
+
+    val trainPlan = remember(tender, route) {
+        TenderCostEstimateCalculator.calculateTrainPlan(route, tender.requirements)
+    }
+    val estimate = remember(tender, route, ticketPrice, requestedCompensation) {
+        TenderCostEstimateCalculator.calculateEstimate(
+            route = route,
+            requirements = tender.requirements,
+            marketConditions = tender.marketConditions,
+            bidTicketPrice = ticketPrice,
+            bidCompensationPerRound = requestedCompensation
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("Výběrové řízení na linku", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(
+                    text = "${route.code} • ${route.name}",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Objednatel: ${tender.authorityName}",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Section 1: Inputs
+                item {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text("1. Požadovaná kompenzace za kolo", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                            Text("Částka od objednatele za 1 herní kolo (8 provozních dní).", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "${numberFormat.format(requestedCompensation)} Kč / kolo",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { requestedCompensation = (requestedCompensation - 50_000L).coerceAtLeast(10_000L) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                                ) {
+                                    Text("-50k", fontSize = 10.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { requestedCompensation = (requestedCompensation - 10_000L).coerceAtLeast(10_000L) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                                ) {
+                                    Text("-10k", fontSize = 10.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { requestedCompensation += 10_000L },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                                ) {
+                                    Text("+10k", fontSize = 10.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { requestedCompensation += 50_000L },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                                ) {
+                                    Text("+50k", fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text("2. Vlastní jízdné pro cestující", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                            Text("Cena jízdného ovlivňuje zájem cestujících (cenová elasticita).", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "${ticketPrice.toInt()} Kč / cestující",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { ticketPrice = (ticketPrice - 10.0).coerceAtLeast(15.0) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                                ) {
+                                    Text("-10", fontSize = 10.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { ticketPrice = (ticketPrice - 2.0).coerceAtLeast(15.0) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                                ) {
+                                    Text("-2", fontSize = 10.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { ticketPrice = (ticketPrice + 2.0).coerceAtMost(500.0) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                                ) {
+                                    Text("+2", fontSize = 10.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { ticketPrice = (ticketPrice + 10.0).coerceAtMost(500.0) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                                ) {
+                                    Text("+10", fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section 2: Economics preview
+                item {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text("Předpokládaná ekonomika za 1 kolo (8 dní)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Vlakové kilometry:", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${numberFormat.format(estimate.trainKilometersPerRound)} vlkm (${estimate.trainRunsPerRound} spojů)", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Odhad cestujících:", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${numberFormat.format(estimate.estimatedPassengers)} osob", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Tržby z jízdného:", fontSize = 10.5.sp, color = SignalGreen)
+                                Text("+${numberFormat.format(estimate.ticketRevenue)} Kč", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Požadovaná kompenzace:", fontSize = 10.5.sp, color = SignalGreen)
+                                Text("+${numberFormat.format(estimate.compensationRevenue)} Kč", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Poplatek SŽ (2027 Příloha C):", fontSize = 10.5.sp, color = SignalRed)
+                                Text("-${numberFormat.format(estimate.trackInfrastructureCost)} Kč", fontSize = 10.5.sp, color = SignalRed)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Trakční energie:", fontSize = 10.5.sp, color = SignalRed)
+                                Text("-${numberFormat.format(estimate.fuelOrElectricityCost)} Kč", fontSize = 10.5.sp, color = SignalRed)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Personál a údržba:", fontSize = 10.5.sp, color = SignalRed)
+                                Text("-${numberFormat.format(estimate.personnelCost + estimate.maintenanceCost)} Kč", fontSize = 10.5.sp, color = SignalRed)
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Odhad zisku / ztráty:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${if (estimate.estimatedOperatingResult >= 0) "+" else ""}${numberFormat.format(estimate.estimatedOperatingResult)} Kč",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (estimate.estimatedOperatingResult >= 0) SignalGreen else SignalRed
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Section 3: Fleet requirement
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text("Plán potřebného vozového parku", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Potřeba ${trainPlan.neededSetsCount} souprav (po ${trainPlan.carsPerSet} vozech, celkem ${trainPlan.totalCarsNeeded} vozidel)",
+                                fontSize = 10.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Plánovaná kapacita: ${trainPlan.plannedCapacityPerTrain} míst (požadováno: ${trainPlan.requiredCapacityPerTrain} míst)",
+                                fontSize = 10.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Surface(
+                        color = SignalAmber.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Info, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Kauce za účast v soutěži činí 50 000 Kč. Objednatel vyhodnotí nabídky v Kole ${tender.roundDeadline}.",
+                                fontSize = 10.sp,
+                                color = SignalAmber,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSubmit(tender.id, requestedCompensation, ticketPrice)
+                    onDismiss()
+                },
+                enabled = playerMoney >= 50_000L,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857))
+            ) {
+                Text("Podat nabídku (Kauce 50 000 Kč)", fontSize = 11.sp)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Zrušit", fontSize = 11.sp)
+            }
+        }
+    )
+}
+

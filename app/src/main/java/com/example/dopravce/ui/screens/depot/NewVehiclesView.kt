@@ -183,7 +183,16 @@ fun androidx.compose.foundation.lazy.LazyListScope.newVehiclesItems(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Vehicle artwork / image
+                    VehicleImage(
+                        spec = spec,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 105
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = spec.description,
