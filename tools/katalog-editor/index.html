@@ -20,7 +20,7 @@
 <section id="v" class="layout"><div class="panel"><h2>Vozidla</h2><div class="toolbar"><input id="vs" placeholder="Hledat vozidlo…"><select id="vf"><option value="">Všechny druhy</option><option>UNIT</option><option>LOCOMOTIVE</option><option>PASSENGER_CAR</option></select><button class="primary" id="vnew">+ Přidat</button></div><div id="vl" class="list"></div></div>
 <div class="panel"><h2 id="vtitle">Nové vozidlo</h2><form id="vform"><input id="ve" type="hidden"><div class="grid">
 <div class="field"><label>ID</label><input id="vid" required placeholder="spec_680"></div><div class="field"><label>Model / řada</label><input id="vmodel" required></div><div class="field"><label>Přezdívka</label><input id="vnick" required></div>
-<div class="field"><label>Druh</label><select id="vkind"><option value="UNIT">Jednotka / motorový vůz</option><option value="LOCOMOTIVE">Lokomotiva</option><option value="PASSENGER_CAR">Osobní vůz</option></select></div><div class="field"><label>Trakce</label><select id="vtr"><option value="DIESEL">Motorová</option><option value="ELECTRIC">Elektrická</option></select></div>
+<div class="field"><label>Druh</label><select id="vkind"><option value="UNIT">Jednotka / motorový vůz</option><option value="LOCOMOTIVE">Lokomotiva</option><option value="PASSENGER_CAR">Osobní vůz</option></select></div><div class="field"><label>Trakce</label><select id="vtr"><option value="DIESEL">Motorová</option><option value="ELECTRIC">Elektrická</option><option value="NONE">Bez vlastního pohonu</option></select></div>
 <div class="field"><label>Sedadla</label><input id="vseats" type="number" min="0" value="80" required></div><div class="field"><label>Hmotnost vozidla (t)</label><input id="vweight" type="number" min="0" step=".1" value="40" required></div><div class="field"><label>Spolehlivost (%)</label><input id="vrel" type="number" min="0" max="100" value="90" required></div><div class="field"><label>Pořizovací cena (Kč)</label><input id="vcost" type="number" min="0" required></div><div class="field"><label>Min. prodejní cena (Kč)</label><input id="vresale" type="number" min="0" required></div><div class="field"><label>Spotřeba / 100 km (l/kWh)</label><input id="vfuel" type="number" min="0" step=".1" required></div><div class="field"><label>Údržba (Kč/km)</label><input id="vmaint" type="number" min="0" step=".1" required></div>
 <label class="check"><input id="vlow" type="checkbox"> Nízkopodlažní</label><label class="check"><input id="vetcs" type="checkbox"> ETCS ve výchozím stavu</label><label class="check"><input id="vretro" type="checkbox" checked> Lze dovybavit ETCS</label><div class="field wide"><label>Popis</label><textarea id="vdesc" rows="3" required></textarea></div></div><div class="form-actions"><button class="primary">Uložit vozidlo</button><button type="button" id="vcancel">Vyčistit</button></div></form></div></section>
 <section id="r" class="layout hidden"><div class="panel"><h2>Linky</h2><div class="toolbar"><input id="rs" placeholder="Hledat linku…"><select id="rf"><option value="">Všechny kategorie</option><option value="SUBURBAN">Příměstské</option><option value="FAST">Rychlíky</option><option value="EXPRESS">Expresy</option></select><button class="primary" id="rnew">+ Přidat</button></div><div id="rl" class="list"></div></div>
@@ -114,7 +114,7 @@ function importKotlin(type){
   for(const item of parsed){
     const a=item.args, missing=required.filter(k=>a[k]===undefined);
     if(missing.length)continue;
-    if(isVehicle && !['DIESEL','ELECTRIC'].includes(a.traction))continue;
+    if(isVehicle && !['DIESEL','ELECTRIC','NONE'].includes(a.traction))continue;
     if(isVehicle)records.push({
       id:a.id,modelName:a.modelName,nickname:a.nickname,kind:a.kind,traction:a.traction,seats:a.seats,baseReliability:a.baseReliability,
       isLowFloor:a.isLowFloor,purchaseCost:a.purchaseCost,minResaleValue:a.minResaleValue,fuelPer100Km:a.fuelPer100Km,
@@ -180,8 +180,8 @@ function generateFullTrainModel(){
     return;
   }
   if(!db.vehicles.length){alert('Katalog vozidel je prázdný. Nejdřív importuj vozidla z Kotlinu.');return}
-  const invalid=db.vehicles.filter(x=>!['DIESEL','ELECTRIC'].includes(x.traction));
-  if(invalid.length){alert('Neplatná nebo chybějící trakce u: '+invalid.map(x=>x.modelName+' ('+x.id+')').join(', ')+'. Použij DIESEL nebo ELECTRIC.');return}
+  const invalid=db.vehicles.filter(x=>!['DIESEL','ELECTRIC','NONE'].includes(x.traction));
+  if(invalid.length){alert('Neplatná nebo chybějící trakce u: '+invalid.map(x=>x.modelName+' ('+x.id+')').join(', ')+'. Použij DIESEL, ELECTRIC nebo NONE.');return}
   const catalogStart=source.indexOf('object TrainCatalog');
   const listMatch=/\bval\s+allSpecs\s*=\s*listOf\s*\(/.exec(source.slice(catalogStart));
   if(!listMatch){alert('V souboru chybí TrainCatalog.allSpecs = listOf(...).');return}
