@@ -454,7 +454,7 @@ class GameRepository(context: Context) {
                         }
                     }
 
-                    val routeId = o.optString("routeId", RouteCatalog.ROUTE_STARTER.id)
+                    val routeId = o.optString("routeId", RouteCatalog.ROUTE_162.id)
                     val route = RouteCatalog.getById(routeId)
                     val contractedSubsidy = o.optDouble("contractedSubsidyPerVlKm", 85.0)
                     val agreedComp = if (o.has("agreedCompensationPerRound")) {
@@ -646,7 +646,7 @@ class GameRepository(context: Context) {
                     tenders.add(
                         com.example.dopravce.model.route.RouteTender(
                             id = o.optString("id", java.util.UUID.randomUUID().toString()),
-                            routeId = o.optString("routeId", RouteCatalog.ROUTE_STARTER.id),
+                            routeId = o.optString("routeId", RouteCatalog.ROUTE_162.id),
                             authorityName = o.optString("authorityName", "Krajský úřad"),
                             requirements = req,
                             marketConditions = mc,
