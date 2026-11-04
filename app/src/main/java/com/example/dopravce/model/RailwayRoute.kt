@@ -1623,7 +1623,6 @@ object RouteCatalog {
 
     // Complete catalog of all routes
     val allRoutes = listOf(
-        // Starter
         ROUTE_162,
         // Expresy
         ROUTE_EX1,
