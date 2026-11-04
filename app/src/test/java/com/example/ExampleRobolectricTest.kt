@@ -397,7 +397,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `achievements are not unlocked for starter 810s but unlock on active 810 purchase`() {
+  fun `achievement unlocks only after buying an 810`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
 
