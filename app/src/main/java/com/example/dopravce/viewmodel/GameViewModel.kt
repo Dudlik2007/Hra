@@ -314,7 +314,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 1. ACH_BUY_810: Jen aktivní nákup v depu (ne startovní soupravy)
+        // 1. ACH_BUY_810: Odemkne se po nákupu řady 810 v depu
         if (updatedState.hasBought810) {
             unlock(AchievementCatalog.ACH_BUY_810)
         }
