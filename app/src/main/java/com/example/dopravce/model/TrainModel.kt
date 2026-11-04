@@ -2,7 +2,8 @@ package com.example.dopravce.model
 
 enum class TractionType(val displayName: String) {
     DIESEL("Motorová (Nafta)"),
-    ELECTRIC("Elektrická (Trakce)")
+    ELECTRIC("Elektrická (Trakce)"),
+    NONE("Bez vlastního pohonu")
 }
 
 enum class VehicleKind(val displayName: String) {
