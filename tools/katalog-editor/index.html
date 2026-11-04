@@ -31,7 +31,7 @@
 <div class="panel codebox"><div class="top"><h2 style="margin:0">Kotlin export</h2><div class="toolbar"><button class="primary" id="gen">Vygenerovat kód</button><button id="copy">Kopírovat</button><button id="download">Stáhnout .kt</button></div></div><textarea id="out" spellcheck="false" placeholder="Zde se zobrazí definice TrainSpecification / RailwayRoute a položky do allSpecs / allRoutes…"></textarea><p class="hint">Vlož definice do objektu TrainCatalog nebo RouteCatalog v příslušném souboru a přidej konstanty do allSpecs / allRoutes.</p></div>
 </main>
 <script>
-const $=x=>document.getElementById(x),key='dopravce_catalog_editor_v1';let db;try{db=JSON.parse(localStorage.getItem(key))||{vehicles:[],routes:[]};db.vehicles=(db.vehicles||[]).map(cleanLegacyFlags);db.routes=(db.routes||[]).map(cleanLegacyFlags)}catch(e){db={vehicles:[],routes:[]}}
+const $=x=>document.getElementById(x),key='dopravce_catalog_editor_v1';let db;try{db=JSON.parse(localStorage.getItem(key))||{vehicles:[],routes:[]};db.vehicles=(db.vehicles||[]).map(x=>({...cleanLegacyFlags(x),weightTons:x.weightTons??(x.kind==='LOCOMOTIVE'?84:x.kind==='PASSENGER_CAR'?40:x.seats>200?140:x.seats>100?75:22)}));db.routes=(db.routes||[]).map(cleanLegacyFlags)}catch(e){db={vehicles:[],routes:[]}}
 const val=id=>$(id).value, n=id=>Number(val(id))||0, q=id=>$(id).checked;
 function cleanLegacyFlags(obj){return Object.fromEntries(Object.entries(obj||{}).filter(([k])=>!/starter/i.test(k)))}
 
