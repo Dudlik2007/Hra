@@ -21,7 +21,7 @@ V rámci zevrubného technického auditu zdrojového kódu hry **Dopravce** byly
 
 ### 2.1. Zranitelnost serializace při chybějících polích a neznámých hodnotách
 - **Původní stav:** `GameRepository.kt` používal na několika místech striktní metody jako `carsArr.getString(j)` nebo `o.getString("id")` v `getHallOfFameRecords()`. Pokud starší verze uložené pozice nebo poškozený soubor obsahoval chybějící či `null` hodnoty, docházelo k vyhození `JSONException` a pád/ztrátu celé Síně slávy nebo herního stavu.
-- **Oprava:** Všechna volání byla převedena na `opt*()` s explicitními bezpečnými výchozími hodnotami (např. `TrainCatalog.SPEC_810.id`, `RouteCatalog.ROUTE_STARTER.id`, `ConductorRole.PRUVODCI`).
+- **Oprava:** Všechna volání byla převedena na `opt*()` s explicitními bezpečnými výchozími hodnotami (např. `TrainCatalog.SPEC_810.id`, `RouteCatalog.ROUTE_162.id`, `ConductorRole.PRUVODCI`).
 
 ### 2.2. Ochrana uložené pozice před přepsáním a ztrátou dat
 - **Původní stav:** Pokud došlo k poškození primárního uloženého řetězce (např. při neúplném zápisu nebo výpadku aplikace), byl stav vyhodnocen jako `null` a hráč přišel o veškerý postup.
