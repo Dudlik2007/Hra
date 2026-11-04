@@ -6,7 +6,16 @@
 </style></head><body>
 <header><h1>🚆 Dopravce · Editor katalogu</h1><p>Správa vozidel a linek · generování Kotlin kódu pro hru</p></header>
 <main class="wrap">
-<div class="top"><div class="stats"><div class="stat"><b id="vc">0</b><span>Vozidel</span></div><div class="stat"><b id="rc">0</b><span>Linek</span></div></div><div class="toolbar"><button id="jsonOut">Export JSON</button><button id="jsonIn">Import JSON</button><input id="file" type="file" accept=".json" class="hidden"><button id="clear" class="danger">Vymazat lokální data</button></div></div>
+<div class="top"><div class="stats"><div class="stat"><b id="vc">0</b><span>Vozidel</span></div><div class="stat"><b id="rc">0</b><span>Linek</span></div></div><div class="toolbar"><button id="jsonOut">Export JSON</button><button id="jsonIn">Import JSON</button><button id="kotlinToggle">Import Kotlin</button><input id="file" type="file" accept=".json" class="hidden"><button id="clear" class="danger">Vymazat lokální data</button></div></div>
+
+<section id="kotlinImport" class="panel hidden" style="margin:14px 0">
+  <div class="top"><div><h2 style="margin:0">Import z Kotlinu</h2><p class="hint">Vlož celý obsah souboru TrainModel.kt a/nebo RailwayRoute.kt. Editor vyhledá definice TrainSpecification a RailwayRoute, převede je do katalogu a zachová ostatní položky.</p></div><button id="kotlinClose">Zavřít</button></div>
+  <div class="grid">
+    <div class="field"><label>TrainModel.kt – katalog vozidel</label><textarea id="kotlinVehicles" rows="12" spellcheck="false" placeholder="Vlož celý obsah TrainModel.kt…"></textarea><button id="parseVehicles" class="primary" style="margin-top:8px">Importovat vozidla z Kotlinu</button></div>
+    <div class="field"><label>RailwayRoute.kt – katalog linek</label><textarea id="kotlinRoutes" rows="12" spellcheck="false" placeholder="Vlož celý obsah RailwayRoute.kt…"></textarea><button id="parseRoutes" class="primary" style="margin-top:8px">Importovat linky z Kotlinu</button></div>
+  </div>
+  <p id="kotlinStatus" class="hint" aria-live="polite">Import přidá nové položky a existující položky se stejným ID aktualizuje. Ostatní položky zůstanou zachované.</p>
+</section>
 <div class="tabs"><button class="tab active" data-tab="v">🚉 Vozidla</button><button class="tab" data-tab="r">🛤️ Linky</button></div>
 <section id="v" class="layout"><div class="panel"><h2>Vozidla</h2><div class="toolbar"><input id="vs" placeholder="Hledat vozidlo…"><select id="vf"><option value="">Všechny druhy</option><option>UNIT</option><option>LOCOMOTIVE</option><option>PASSENGER_CAR</option></select><button class="primary" id="vnew">+ Přidat</button></div><div id="vl" class="list"></div></div>
 <div class="panel"><h2 id="vtitle">Nové vozidlo</h2><form id="vform"><input id="ve" type="hidden"><div class="grid">
@@ -24,6 +33,96 @@
 <script>
 const $=x=>document.getElementById(x),key='dopravce_catalog_editor_v1';let db;try{db=JSON.parse(localStorage.getItem(key))||{vehicles:[],routes:[]};db.vehicles=(db.vehicles||[]).map(cleanLegacyFlags);db.routes=(db.routes||[]).map(cleanLegacyFlags)}catch(e){db={vehicles:[],routes:[]}}
 const val=id=>$(id).value, n=id=>Number(val(id))||0, q=id=>$(id).checked;\nfunction cleanLegacyFlags(obj){return Object.fromEntries(Object.entries(obj||{}).filter(([k])=>!/starter/i.test(k)))}
+
+function kotlinCalls(source, className) {
+  const out=[];
+  const re=/\bval\s+([A-Z0-9_]+)\s*=\s*TrainSpecification\s*\(/g;
+  const routeRe=/\bval\s+([A-Z0-9_]+)\s*=\s*RailwayRoute\s*\(/g;
+  const rx=className==='TrainSpecification'?re:routeRe;
+  let m;
+  while((m=rx.exec(source))){
+    const open=source.indexOf('(',rx.lastIndex-1);
+    let depth=0,inString=false,escaped=false,lineComment=false,blockComment=false,end=-1;
+    for(let i=open;i<source.length;i++){
+      const ch=source[i], next=source[i+1];
+      if(lineComment){if(ch==='\n')lineComment=false;continue}
+      if(blockComment){if(ch==='*'&&next==='/'){blockComment=false;i++}continue}
+      if(inString){if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')inString=false;continue}
+      if(ch==='/'&&next==='/'){lineComment=true;i++;continue}
+      if(ch==='/'&&next==='*'){blockComment=true;i++;continue}
+      if(ch==='"'){inString=true;continue}
+      if(ch==='(')depth++;
+      else if(ch===')'&&--depth===0){end=i;break}
+    }
+    if(end<0)continue;
+    const body=source.slice(open+1,end), args={};
+    let start=0,paren=0,bracket=0,brace=0,str=false,esc=false,lc=false,bc=false;
+    const chunks=[];
+    for(let i=0;i<=body.length;i++){
+      const ch=body[i]||',', nx=body[i+1];
+      if(lc){if(ch==='\n')lc=false;continue}
+      if(bc){if(ch==='*'&&nx==='/'){bc=false;i++}continue}
+      if(str){if(esc)esc=false;else if(ch==='\\')esc=true;else if(ch==='"')str=false;continue}
+      if(ch==='/'&&nx==='/'){lc=true;i++;continue}
+      if(ch==='/'&&nx==='*'){bc=true;i++;continue}
+      if(ch==='"'){str=true;continue}
+      if(ch==='(')paren++;else if(ch===')')paren--;
+      else if(ch==='[')bracket++;else if(ch===']')bracket--;
+      else if(ch==='{')brace++;else if(ch==='}')brace--;
+      else if(ch===','&&paren===0&&bracket===0&&brace===0){chunks.push(body.slice(start,i));start=i+1}
+    }
+    for(const chunk of chunks){
+      let eq=-1,p=0,b=0,cur=0,s=false,e=false;
+      for(let i=0;i<chunk.length;i++){const ch=chunk[i];if(s){if(e)e=false;else if(ch==='\\')e=true;else if(ch==='"')s=false;continue}if(ch==='"'){s=true;continue}if(ch==='(')p++;else if(ch===')')p--;else if(ch==='[')b++;else if(ch===']')b--;else if(ch==='='&&p===0&&b===0){eq=i;break}}
+      if(eq<0)continue;
+      const key=chunk.slice(0,eq).trim(), raw=chunk.slice(eq+1).replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'').trim();
+      if(!key)continue;
+      let value=raw;
+      if(/^"/.test(raw)){try{value=JSON.parse(raw)}catch{value=raw.slice(1,raw.lastIndexOf('"')).replace(/\\"/g,'"').replace(/\\\\/g,'\\').replace(/\\n/g,'\n')}}
+      else if(/^(true|false)$/.test(raw)){value=raw==='true'}
+      else if(/^-?[\d_]+(?:\.[\d_]+)?[fFdDlL]?$/.test(raw)){value=Number(raw.replace(/[_fFdDlL]/g,''))}
+      else if(/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(raw)){value=raw.split('.').pop()}
+      args[key]=value;
+    }
+    out.push({constant:m[1],args});
+    rx.lastIndex=end+1;
+  }
+  return out;
+}
+function importKotlin(type){
+  const isVehicle=type==='vehicle', source=$(isVehicle?'kotlinVehicles':'kotlinRoutes').value;
+  const parsed=kotlinCalls(source,isVehicle?'TrainSpecification':'RailwayRoute');
+  if(!parsed.length){$('kotlinStatus').textContent='Nenašel jsem žádné definice '+(isVehicle?'TrainSpecification':'RailwayRoute')+'. Vlož celý správný Kotlin soubor.';return}
+  const required=isVehicle?['id','modelName','nickname','kind','traction','seats','baseReliability','isLowFloor','purchaseCost','minResaleValue','fuelPer100Km','maintenancePerKm','description']:['id','code','category','name','fromStation','toStation','distanceKm','dailyTrips','traction','avgPassengerDemand','requiredCapacity','requiresLowFloor','subsidyPerVlKm','ticketPrice','description'];
+  const records=[];
+  for(const item of parsed){
+    const a=item.args, missing=required.filter(k=>a[k]===undefined);
+    if(missing.length)continue;
+    if(isVehicle)records.push({
+      id:a.id,modelName:a.modelName,nickname:a.nickname,kind:a.kind,traction:a.traction,seats:a.seats,baseReliability:a.baseReliability,
+      isLowFloor:a.isLowFloor,purchaseCost:a.purchaseCost,minResaleValue:a.minResaleValue,fuelPer100Km:a.fuelPer100Km,
+      maintenancePerKm:a.maintenancePerKm,description:a.description,hasEtcsDefault:a.hasEtcsDefault??false,canRetrofitEtcs:a.canRetrofitEtcs??true
+    });
+    else records.push({
+      id:a.id,code:a.code,category:a.category,name:a.name,fromStation:a.fromStation,toStation:a.toStation,distanceKm:a.distanceKm,
+      dailyTrips:a.dailyTrips,traction:a.traction,avgPassengerDemand:a.avgPassengerDemand,requiredCapacity:a.requiredCapacity,
+      requiresLowFloor:a.requiresLowFloor,requiresEtcs:a.requiresEtcs??false,trackRentalCost:a.trackRentalCost??0,
+      subsidyPerVlKm:a.subsidyPerVlKm,ticketPrice:a.ticketPrice,description:a.description,difficulty:a.difficulty??'Střední',
+      availableFromRound:a.availableFromRound??1
+    });
+  }
+  if(!records.length){$('kotlinStatus').textContent='Našel jsem '+parsed.length+' konstrukcí, ale žádná neměla všechna povinná pole. Zkontroluj, zda vkládáš katalogové definice.';return}
+  const arr=isVehicle?db.vehicles:db.routes, map=new Map(arr.map(x=>[x.id,x]));
+  records.forEach(x=>map.set(x.id,x));
+  if(isVehicle)db.vehicles=[...map.values()];else db.routes=[...map.values()];
+  persist();
+  $('kotlinStatus').textContent='Úspěšně načteno '+records.length+' '+(isVehicle?'vozidel':'linek')+'. Přeskočeno '+(parsed.length-records.length)+' neúplných definic. Celkem v katalogu: '+(isVehicle?db.vehicles.length:db.routes.length)+'.';
+}
+$('kotlinToggle').onclick=()=>$('kotlinImport').classList.toggle('hidden');
+$('kotlinClose').onclick=()=>$('kotlinImport').classList.add('hidden');
+$('parseVehicles').onclick=()=>importKotlin('vehicle');
+$('parseRoutes').onclick=()=>importKotlin('route');
+
 function persist(){localStorage.setItem(key,JSON.stringify(db));render()}
 function quote(s){return '"'+String(s||'').replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\n/g,'\\n').replace(/\r/g,'')+'"'}
 function safe(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
