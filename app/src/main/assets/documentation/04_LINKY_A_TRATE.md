@@ -13,7 +13,7 @@ Linky jsou rozděleny do tří základních kategorií odpovídajících reáln�
 - Objednavatel: Krajské úřady (integrované dopravní systémy PID, ODIS, IDS JMK, IDSOK atd.).
 - Často vyžadují **nízkopodlažní vozidla** (`requiresLowFloor = true`) pro usnadnění nástupu kočárků a osob na vozíku.
 - Příklady:
-  - *S58 (Trať 162)*: Rakovník – Kralovice u Rakovníka (Startovní linka)
+  - *S58 (Trať 162)*: Rakovník – Kralovice u Rakovníka
   - *S7 (PID)*: Praha hl.n. – Beroun přes Radotín a Řevnice
   - *S2 (IDS JMK)*: Křenovice hor.n. – Brno hl.n. – Březová nad Svitavou
   - *S1 (ODIS)*: Ostrava-Svinov – Opava východ
