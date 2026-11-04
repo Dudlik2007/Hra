@@ -290,7 +290,7 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
 
-    val starter = RouteCatalog.ROUTE_162
+    val route162 = RouteCatalog.ROUTE_162
     val testTrain = OwnedTrainUnit(
       id = "test_810",
       specId = TrainCatalog.SPEC_810.id,
@@ -309,10 +309,10 @@ class ExampleRobolectricTest {
       drivers = listOf(testDriver),
       activeContracts = listOf(
         ActiveContract(
-          routeId = starter.id,
+          routeId = route162.id,
           assignedTrainUnitIds = listOf(testTrain.id),
           contractRoundsLeft = 5,
-          contractedSubsidyPerVlKm = starter.subsidyPerVlKm
+          contractedSubsidyPerVlKm = route162.subsidyPerVlKm
         )
       )
     )
@@ -338,7 +338,7 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
 
-    val starter = RouteCatalog.ROUTE_162
+    val route162 = RouteCatalog.ROUTE_162
     val testTrain = OwnedTrainUnit(
       id = "test_810",
       specId = TrainCatalog.SPEC_810.id,
@@ -354,10 +354,10 @@ class ExampleRobolectricTest {
       drivers = emptyList(), // No driver!
       activeContracts = listOf(
         ActiveContract(
-          routeId = starter.id,
+          routeId = route162.id,
           assignedTrainUnitIds = listOf(testTrain.id),
           contractRoundsLeft = 5,
-          contractedSubsidyPerVlKm = starter.subsidyPerVlKm
+          contractedSubsidyPerVlKm = route162.subsidyPerVlKm
         )
       )
     )
