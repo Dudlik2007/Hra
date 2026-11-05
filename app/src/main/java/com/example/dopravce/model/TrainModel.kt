@@ -446,22 +446,10 @@ object TrainCatalog {
     @Suppress("UNUSED_PARAMETER")
     fun generateUsedMarketListings(seed: Int = 0): List<UsedTrainListing> {
         val random = kotlin.random.Random.Default
-        val specsByKind = allSpecs.groupBy { it.kind }
-
-        // V bazaru se vždy objeví všechny tři kategorie, ale konkrétní modely se losují.
-        val guaranteedListings = listOf(
-            VehicleKind.UNIT,
-            VehicleKind.LOCOMOTIVE,
-            VehicleKind.PASSENGER_CAR
-        ).flatMap { kind ->
-            specsByKind[kind].orEmpty().shuffled(random).take(2)
-        }
-
-        // Nabídku doplníme dalšími náhodnými modely bez opakování.
-        val remainingSpecs = allSpecs.filterNot { it in guaranteedListings }
-        val extraCount = random.nextInt(2, 5)
-        val selectedSpecs = (guaranteedListings + remainingSpecs.shuffled(random).take(extraCount))
-            .shuffled(random)
+        // Šest různých vozidel vybraných náhodně z celého katalogu.
+        // Kategorie nejsou garantované – v nabídce se mohou libovolně opakovat
+        // nebo některá nemusí být zastoupena vůbec.
+        val selectedSpecs = allSpecs.shuffled(random).take(6)
 
         val sellerNotes = listOf(
             "Vozidlo z regionálního provozu, pravidelně servisované.",
