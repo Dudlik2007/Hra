@@ -150,21 +150,23 @@ object TrainCatalog {
         canRetrofitEtcs = false
     )
 
-    val SPEC_814 = TrainSpecification(
-        id = "spec_814",
-        modelName = "Řada 814/914",
+    val SPEC_814_2 = TrainSpecification(
+        id = "spec_814_2",
+        modelName = "814 - 914",
         nickname = "Regionova",
         kind = VehicleKind.UNIT,
         traction = TractionType.DIESEL,
         seats = 84,
+        weightTons = 47.0,
         baseReliability = 78,
         isLowFloor = true,
-        purchaseCost = 850_000L,
-        minResaleValue = 420_000L,
-        fuelPer100Km = 48.0,
-        maintenancePerKm = 20.0,
+        purchaseCost = 850000L,
+        minResaleValue = 420000L,
+        fuelPer100Km = 50.0,
+        maintenancePerKm = 30.0,
         description = "Dvouvozová částečně nízkopodlažní motorová jednotka s bezbariérovým oddílem a vakuovým WC.",
-        weightTons = 44.0
+        hasEtcsDefault = false,
+        canRetrofitEtcs = false
     )
 
     val SPEC_844 = TrainSpecification(
@@ -186,22 +188,23 @@ object TrainCatalog {
         canRetrofitEtcs = true
     )
 
-    val SPEC_650 = TrainSpecification(
-        id = "spec_650",
-        modelName = "Řada 650",
+    val SPEC_640P = TrainSpecification(
+        id = "spec_640p",
+        modelName = "640.2 - pid",
         nickname = "RegioPanter",
         kind = VehicleKind.UNIT,
         traction = TractionType.ELECTRIC,
-        seats = 140,
+        seats = 225,
+        weightTons = 170.0,
         baseReliability = 93,
         isLowFloor = true,
-        purchaseCost = 2_800_000L,
-        minResaleValue = 1_500_000L,
-        fuelPer100Km = 210.0, // kWh
+        purchaseCost = 2800000L,
+        minResaleValue = 1500000L,
+        fuelPer100Km = 380.0,
         maintenancePerKm = 22.0,
-        description = "Dvousystémová nízkopodlažní elektrická jednotka. Špičkový standard pro elektrizované regionální tratě.",
+        description = "Dvousystémová nízkopodlažní elektrická jednotka. Špičkový standard pro elektrizované regionální tratě. 3 vozy",
         hasEtcsDefault = true,
-        weightTons = 80.0
+        canRetrofitEtcs = true
     )
 
     val SPEC_471 = TrainSpecification(
@@ -223,7 +226,6 @@ object TrainCatalog {
         canRetrofitEtcs = true
     )
 
-    // --- STANDALONE LOCOMOTIVES ---
     val SPEC_749 = TrainSpecification(
         id = "spec_749",
         modelName = "749",
@@ -300,7 +302,6 @@ object TrainCatalog {
         canRetrofitEtcs = true
     )
 
-    // --- PASSENGER & TRAILER CARS ---
     val SPEC_BTAX = TrainSpecification(
         id = "spec_btax",
         modelName = "Přípojný vůz Btax",
@@ -341,12 +342,12 @@ object TrainCatalog {
 
     val SPEC_BMZ = TrainSpecification(
         id = "spec_bmz",
-        modelName = "Dálkový vůz Bmz",
-        nickname = "Klimatizovaný expresní vůz",
+        modelName = "Bmz232",
+        nickname = "Bmz232",
         kind = VehicleKind.PASSENGER_CAR,
         traction = TractionType.NONE,
         seats = 66,
-        weightTons = 40.0,
+        weightTons = 53.0,
         baseReliability = 95,
         isLowFloor = false,
         purchaseCost = 650000L,
@@ -356,44 +357,6 @@ object TrainCatalog {
         description = "Klimatizovaný oddílový vůz pro dálkové expresy se zásuvkami a tichým chodem až do 200 km/h.",
         hasEtcsDefault = false,
         canRetrofitEtcs = false
-    )
-
-    val SPEC_814_2 = TrainSpecification(
-        id = "spec_814_2",
-        modelName = "814 - 914",
-        nickname = "Regionova",
-        kind = VehicleKind.UNIT,
-        traction = TractionType.DIESEL,
-        seats = 84,
-        weightTons = 47.0,
-        baseReliability = 78,
-        isLowFloor = true,
-        purchaseCost = 850000L,
-        minResaleValue = 420000L,
-        fuelPer100Km = 50.0,
-        maintenancePerKm = 30.0,
-        description = "Dvouvozová částečně nízkopodlažní motorová jednotka s bezbariérovým oddílem a vakuovým WC.",
-        hasEtcsDefault = false,
-        canRetrofitEtcs = false
-    )
-
-    val SPEC_640P = TrainSpecification(
-        id = "spec_640p",
-        modelName = "640.2 - pid",
-        nickname = "RegioPanter",
-        kind = VehicleKind.UNIT,
-        traction = TractionType.ELECTRIC,
-        seats = 225,
-        weightTons = 170.0,
-        baseReliability = 93,
-        isLowFloor = true,
-        purchaseCost = 2800000L,
-        minResaleValue = 1500000L,
-        fuelPer100Km = 380.0,
-        maintenancePerKm = 22.0,
-        description = "Dvousystémová nízkopodlažní elektrická jednotka. Špičkový standard pro elektrizované regionální tratě. 3 vozy",
-        hasEtcsDefault = true,
-        canRetrofitEtcs = true
     )
 
     val SPEC_BDMTEEO294 = TrainSpecification(
@@ -415,6 +378,44 @@ object TrainCatalog {
         canRetrofitEtcs = false
     )
 
+    val SPEC_362 = TrainSpecification(
+        id = "spec_362",
+        modelName = "362",
+        nickname = "ESO",
+        kind = VehicleKind.LOCOMOTIVE,
+        traction = TractionType.ELECTRIC,
+        seats = 0,
+        weightTons = 87.0,
+        baseReliability = 80,
+        isLowFloor = false,
+        purchaseCost = 2500000L,
+        minResaleValue = 10L,
+        fuelPer100Km = 270.0,
+        maintenancePerKm = 30.0,
+        description = "Lokomotiva Škoda je dvousystémová a hodí se všude.",
+        hasEtcsDefault = false,
+        canRetrofitEtcs = true
+    )
+
+    val SPEC_ABMZ346 = TrainSpecification(
+        id = "spec_abmz346",
+        modelName = "ABmz346",
+        nickname = "ABmz346",
+        kind = VehicleKind.PASSENGER_CAR,
+        traction = TractionType.NONE,
+        seats = 60,
+        weightTons = 53.0,
+        baseReliability = 70,
+        isLowFloor = false,
+        purchaseCost = 400000L,
+        minResaleValue = 20L,
+        fuelPer100Km = 8.0,
+        maintenancePerKm = 10.0,
+        description = "AB - osobní vůz 1. a 2. třídy\noddílový vůz",
+        hasEtcsDefault = false,
+        canRetrofitEtcs = false
+    )
+
     val allSpecs = listOf(
         SPEC_810,
         SPEC_814_2,
@@ -428,7 +429,9 @@ object TrainCatalog {
         SPEC_BTAX,
         SPEC_BDMTEE,
         SPEC_BMZ,
-        SPEC_BDMTEEO294
+        SPEC_BDMTEEO294,
+        SPEC_362,
+        SPEC_ABMZ346
     )
 
     fun getById(id: String): TrainSpecification =
