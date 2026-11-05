@@ -1255,6 +1255,15 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `used market generates a fresh random offer on every refresh`() {
+    val first = TrainCatalog.generateUsedMarketListings(seed = 1)
+    val second = TrainCatalog.generateUsedMarketListings(seed = 1)
+
+    assertTrue("Every generated listing must have a fresh ID", first.map { it.id }.toSet().intersect(second.map { it.id }.toSet()).isEmpty())
+    assertTrue("Market should contain a changing selection of vehicles", first.map { it.specId }.toSet() != second.map { it.specId }.toSet())
+  }
+
+  @Test
   fun `verifyAvailableVehiclesToAttachIncludesUnitsAndCars`() {
     val lead = OwnedTrainUnit(id = "lead", specId = TrainCatalog.SPEC_810.id, customName = "Lead 810")
     val car = OwnedTrainUnit(id = "car", specId = TrainCatalog.SPEC_BTAX.id, customName = "Car Btax")
