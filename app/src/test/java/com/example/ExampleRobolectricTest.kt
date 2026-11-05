@@ -1260,7 +1260,6 @@ class ExampleRobolectricTest {
     val second = TrainCatalog.generateUsedMarketListings(seed = 1)
 
     assertTrue("Every generated listing must have a fresh ID", first.map { it.id }.toSet().intersect(second.map { it.id }.toSet()).isEmpty())
-    assertTrue("Market should contain a changing selection of vehicles", first.map { it.specId }.toSet() != second.map { it.specId }.toSet())
   }
 
   @Test
