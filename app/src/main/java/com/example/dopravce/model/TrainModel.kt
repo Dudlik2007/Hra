@@ -437,103 +437,67 @@ object TrainCatalog {
     fun getById(id: String): TrainSpecification =
         allSpecs.find { it.id == id } ?: SPEC_810
 
-    fun generateUsedMarketListings(seed: Int): List<UsedTrainListing> {
-        val random = java.util.Random((seed * 7919 + 42).toLong())
-        return listOf(
-            UsedTrainListing(
-                id = "used_${seed}_1",
-                specId = SPEC_810.id,
-                customName = "810 ${random.nextInt(100, 700)}-${random.nextInt(1, 9)} (Bazar)",
-                conditionPercent = random.nextInt(54, 72),
-                purchasePrice = (SPEC_810.purchaseCost * (random.nextInt(48, 60) / 100.0)).toLong(),
-                mileageKm = random.nextInt(320_000, 780_000).toLong(),
-                sellerNote = "Pojízdný motorový vůz z lokálky, spolehlivý motor LIAZ ML634, interiér původní."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_2",
-                specId = SPEC_810.id,
-                customName = "810 ${random.nextInt(100, 700)}-${random.nextInt(1, 9)} (Depo výprodej)",
-                conditionPercent = random.nextInt(65, 80),
-                purchasePrice = (SPEC_810.purchaseCost * (random.nextInt(58, 68) / 100.0)).toLong(),
-                mileageKm = random.nextInt(220_000, 490_000).toLong(),
-                sellerNote = "Po lehké dílenské údržbě, zachovalé čalounění, vhodné k okamžitému nasazení."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_3",
-                specId = SPEC_BTAX.id,
-                customName = "010 / Btax (Přívěs)",
-                conditionPercent = random.nextInt(50, 72),
-                purchasePrice = (SPEC_BTAX.purchaseCost * (random.nextInt(48, 58) / 100.0)).toLong(),
-                mileageKm = random.nextInt(380_000, 850_000).toLong(),
-                sellerNote = "Přípojný vůz pro posílení kapacity motoráku 810 na frekventovaných spojích."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_4",
-                specId = SPEC_814.id,
-                customName = "814/914 Regionova (Z krajského depa)",
-                conditionPercent = random.nextInt(58, 75),
-                purchasePrice = (SPEC_814.purchaseCost * (random.nextInt(52, 64) / 100.0)).toLong(),
-                mileageKm = random.nextInt(450_000, 880_000).toLong(),
-                hasWifi = random.nextBoolean(),
-                sellerNote = "Dvouvozová jednotka s nízkopodlažním oddílem a vakuovým WC, po revizi podvozků."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_5",
-                specId = SPEC_749.id,
-                customName = "749 ${random.nextInt(100, 260)}-${random.nextInt(1, 9)} (Bardotka)",
-                conditionPercent = random.nextInt(52, 70),
-                purchasePrice = (SPEC_749.purchaseCost * (random.nextInt(45, 58) / 100.0)).toLong(),
-                mileageKm = random.nextInt(750_000, 1_400_000).toLong(),
-                sellerNote = "Legendární šestiválec ČKD s nezaměnitelným zvukem. Vhodná pro nostalgii i nákladní zálohu."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_6",
-                specId = SPEC_754.id,
-                customName = "754 ${random.nextInt(10, 80)}-${random.nextInt(1, 9)} (Brejlovec)",
-                conditionPercent = random.nextInt(60, 76),
-                purchasePrice = (SPEC_754.purchaseCost * (random.nextInt(55, 68) / 100.0)).toLong(),
-                mileageKm = random.nextInt(600_000, 1_200_000).toLong(),
-                sellerNote = "Silná dieselhydraulická lokomotiva po střední opravě motoru K 12 V 230 DR."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_7",
-                specId = SPEC_BDMTEE.id,
-                customName = "Bdmtee (Honecker)",
-                conditionPercent = random.nextInt(55, 75),
-                purchasePrice = (SPEC_BDMTEE.purchaseCost * (random.nextInt(48, 62) / 100.0)).toLong(),
-                mileageKm = random.nextInt(500_000, 1_100_000).toLong(),
-                sellerNote = "Vysokokapacitní příměstský vůz (84 míst), dvousložkové vytápění, robustní stavba."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_8",
-                specId = SPEC_163.id,
-                customName = "163 ${random.nextInt(10, 110)}-${random.nextInt(1, 9)} (Peršing)",
-                conditionPercent = random.nextInt(62, 78),
-                purchasePrice = (SPEC_163.purchaseCost * (random.nextInt(56, 68) / 100.0)).toLong(),
-                mileageKm = random.nextInt(700_000, 1_500_000).toLong(),
-                hasEtcs = random.nextInt(100) < 35,
-                sellerNote = "Spolehlivá stejnosměrná lokomotiva 3 kV s pulsní tyristorovou regulací výkonu."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_9",
-                specId = SPEC_BMZ.id,
-                customName = "Bmz 21-91 (Eurofima dálkový)",
-                conditionPercent = random.nextInt(68, 85),
-                purchasePrice = (SPEC_BMZ.purchaseCost * (random.nextInt(62, 74) / 100.0)).toLong(),
-                mileageKm = random.nextInt(400_000, 900_000).toLong(),
-                sellerNote = "Klimatizovaný oddílový vůz RIC na 200 km/h, zásuvky 230V, velmi zachovalý interiér."
-            ),
-            UsedTrainListing(
-                id = "used_${seed}_10",
-                specId = SPEC_844.id,
-                customName = "844 RegioShark (Pesa Link)",
-                conditionPercent = random.nextInt(68, 82),
-                purchasePrice = (SPEC_844.purchaseCost * (random.nextInt(62, 72) / 100.0)).toLong(),
-                mileageKm = random.nextInt(350_000, 700_000).toLong(),
-                hasEtcs = true,
-                hasWifi = true,
-                sellerNote = "Moderní dvoudílná jednotka s motory MTU, kompletní klimatizace, vakuové WC, ETCS L2."
-            )
+    /**
+     * Vytvoří novou náhodnou nabídku bazaru.
+     *
+     * Parametr seed zůstává kvůli kompatibilitě se staršími voláními a testy,
+     * nabídka se ale záměrně negeneruje deterministicky – každé volání je nové.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun generateUsedMarketListings(seed: Int = 0): List<UsedTrainListing> {
+        val random = kotlin.random.Random.Default
+        val specsByKind = allSpecs.groupBy { it.kind }
+
+        // V bazaru se vždy objeví všechny tři kategorie, ale konkrétní modely se losují.
+        val guaranteedListings = listOf(
+            VehicleKind.UNIT,
+            VehicleKind.LOCOMOTIVE,
+            VehicleKind.PASSENGER_CAR
+        ).flatMap { kind ->
+            specsByKind[kind].orEmpty().shuffled(random).take(2)
+        }
+
+        // Nabídku doplníme dalšími náhodnými modely bez opakování.
+        val remainingSpecs = allSpecs.filterNot { it in guaranteedListings }
+        val extraCount = random.nextInt(2, 5)
+        val selectedSpecs = (guaranteedListings + remainingSpecs.shuffled(random).take(extraCount))
+            .shuffled(random)
+
+        val sellerNotes = listOf(
+            "Vozidlo z regionálního provozu, pravidelně servisované.",
+            "Vyřazeno při obnově vozového parku dopravce.",
+            "Po provozní opravě, připraveno k dalšímu nasazení.",
+            "Zachovalý interiér, běžné známky provozního opotřebení.",
+            "Prodej z důvodu sjednocení vozového parku.",
+            "Vhodné jako posila stávající flotily."
         )
+
+        return selectedSpecs.map { spec ->
+            val condition = random.nextInt(40, 91)
+            val priceFactor = (0.30 + condition / 100.0 * 0.55 + random.nextDouble(-0.08, 0.08))
+                .coerceIn(0.35, 0.85)
+            val maxMileage = (1_600_000 - condition * 8_000).coerceAtLeast(500_000)
+            val mileage = random.nextLong(180_000L, maxMileage.toLong() + 1L)
+
+            val listingName = when (spec.kind) {
+                VehicleKind.UNIT, VehicleKind.LOCOMOTIVE ->
+                    "${spec.modelName} ${random.nextInt(100, 700)}-${random.nextInt(1, 9)}"
+                VehicleKind.PASSENGER_CAR ->
+                    "${spec.modelName} – ${random.nextInt(1, 90)}. vůz"
+            }
+
+            UsedTrainListing(
+                id = "used_${java.util.UUID.randomUUID()}",
+                specId = spec.id,
+                customName = listingName,
+                conditionPercent = condition,
+                purchasePrice = (spec.purchaseCost * priceFactor).toLong()
+                    .coerceIn(1L, (spec.purchaseCost - 1L).coerceAtLeast(1L)),
+                mileageKm = mileage,
+                hasEtcs = spec.canRetrofitEtcs && random.nextInt(100) < 30,
+                hasWifi = random.nextInt(100) < 35,
+                sellerNote = sellerNotes.random(random)
+            )
+        }
     }
 }
