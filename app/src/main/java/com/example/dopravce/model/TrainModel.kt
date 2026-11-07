@@ -389,7 +389,7 @@ object TrainCatalog {
         baseReliability = 80,
         isLowFloor = false,
         purchaseCost = 2500000L,
-        minResaleValue = 10L,
+        minResaleValue = 1250000L,
         fuelPer100Km = 270.0,
         maintenancePerKm = 30.0,
         description = "Lokomotiva Škoda je dvousystémová a hodí se všude.",
@@ -408,7 +408,7 @@ object TrainCatalog {
         baseReliability = 70,
         isLowFloor = false,
         purchaseCost = 400000L,
-        minResaleValue = 20L,
+        minResaleValue = 200000L,
         fuelPer100Km = 8.0,
         maintenancePerKm = 10.0,
         description = "AB - osobní vůz 1. a 2. třídy\noddílový vůz",
@@ -437,11 +437,17 @@ object TrainCatalog {
     val SPEC_814: TrainSpecification get() = SPEC_814_2
     val SPEC_650: TrainSpecification get() = SPEC_640P
 
-    fun getById(id: String): TrainSpecification =
-        allSpecs.find { it.id == id }
-            ?: if (id == "spec_814") SPEC_814_2
-            else if (id == "spec_650") SPEC_640P
-            else SPEC_810
+    fun getById(id: String): TrainSpecification {
+        val found = allSpecs.find { it.id == id || it.modelName.equals(id, ignoreCase = true) }
+        if (found != null) return found
+        return when (id.lowercase()) {
+            "spec_814", "814" -> SPEC_814_2
+            "spec_650", "650", "640" -> SPEC_640P
+            "362" -> SPEC_362
+            "abmz346" -> SPEC_ABMZ346
+            else -> SPEC_810
+        }
+    }
 
     /**
      * Vytvoří novou náhodnou nabídku bazaru.

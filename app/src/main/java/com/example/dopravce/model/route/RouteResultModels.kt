@@ -32,7 +32,8 @@ data class RouteRoundResult(
     val totalOperatingCosts: Long = 0L,
     val operatingProfitLoss: Long = 0L,
     val operatingResult: Long = operatingProfitLoss,
-    val passengerSatisfaction: Int = 75
+    val passengerSatisfaction: Int = 75,
+    val groundedReason: String? = null
 )
 
 /**

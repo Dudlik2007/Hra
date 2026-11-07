@@ -1,6 +1,6 @@
 {
-  "summary": "Komplexní architektonický a implementační plán nového systému železničních linek, výběrových řízení, náhodných podmínek soutěží, kalkulace nákladů a tržeb (včetně sazebníku Správy železnic 2027 dle Přílohy C), vyhodnocení nabídek proti AI dopravcům ze žebříčku a plynulé migrace uložených her.",
-  "updatedAt": "2026-11-03T13:09:07.169365353Z",
-  "requestFeedback": true,
-  "userFacing": true
+  "summary":  "Kompletní audit a implementační plán oprav a rozvoje hry Dopravce v osobní dopravě (P1–P3). Obsahuje detailní analýzu nálezů v kódu, přesné lokace, příčiny, dopady, jednotný hodnoticí mechanismus tendrů, správu smluv konkurence, vícesoupravový provoz a návrhy testů.",
+  "updatedAt":  "2026-11-07T14:17:50.622676754Z",
+  "requestFeedback":  true,
+  "userFacing":  true
 }

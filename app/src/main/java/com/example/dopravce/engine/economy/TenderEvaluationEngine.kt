@@ -35,6 +35,25 @@ object TenderEvaluationEngine {
     )
 
     /**
+     * Nezpůsobilá nabídka vyřazená z výběrového řízení pro nesplnění kvalifikačních podmínek.
+     */
+    data class IneligibleBid(
+        val bid: TenderBid,
+        val carrierShortCode: String,
+        val brandColorHex: Long,
+        val reason: String
+    )
+
+    /**
+     * Kompletní výsledek vyhodnocení výběrového řízení objednatelem.
+     */
+    data class TenderEvaluationResult(
+        val eligibleBids: List<DetailedScoredBid>,
+        val ineligibleBids: List<IneligibleBid>,
+        val winner: DetailedScoredBid?
+    )
+
+    /**
      * Vygeneruje realistické nabídky AI dopravců ze žebříčku.
      */
     fun generateAiBids(
@@ -90,92 +109,116 @@ object TenderEvaluationEngine {
     }
 
     /**
-     * Vyhodnotí všechny podané nabídky a určí vítěze soutěže.
-     * Vrací vítěznou nabídku nebo null, pokud nikdo nesplnil podmínky.
+     * Centrální vícekriteriální engine hodnocení výběrových řízení.
+     * Vrací seznam způsobilých i nezpůsobilých nabídek, jejich bodové ohodnocení,
+     * pořadí a celkového vítěze.
      */
-    fun evaluateTender(
+    fun evaluateTenderComprehensively(
         tender: RouteTender,
         route: RailwayRoute,
         allBids: List<TenderBid>,
         playerState: GameState,
         weights: EvaluationWeights = EvaluationWeights()
-    ): TenderBid? {
-        val validBids = allBids.filter { bid ->
-            if (bid.isPlayerBid) {
-                // Kontrola technické způsobilosti hráče:
-                // Má licenci od Drážního úřadu?
-                if (!playerState.hasTransportLicense) return@filter false
-                // Má hráč finance na případnou kauci?
-                if (playerState.money < 0) return@filter false
-                // Zda má v depu alespoň 1 vozidlo odpovídající trakce (nebo možnost nakoupit)
-                val matchingTraction = playerState.ownedTrains.any { t ->
-                    val spec = TrainCatalog.getById(t.specId)
-                    spec.canLeadTrain && (tender.requirements.requiredTraction == TractionType.DIESEL || spec.traction == TractionType.ELECTRIC)
-                }
-                matchingTraction || playerState.ownedTrains.isEmpty() || playerState.money >= 500_000L
-            } else {
-                true // AI splňuje výchozí předpoklady
-            }
-        }
+    ): TenderEvaluationResult {
+        val ineligibleBids = mutableListOf<IneligibleBid>()
+        val candidateBids = mutableListOf<TenderBid>()
 
-        if (validBids.isEmpty()) return null
-
-        val minCompensation = validBids.minOf { it.requestedCompensationPerRound }.coerceAtLeast(1L)
-
-        // Skórování nabídek
-        val scoredBids = validBids.map { bid ->
-            // 1. Finanční skóre (čím nižší kompenzace, tím vyšší body): 0..100
-            val compRatio = minCompensation.toDouble() / bid.requestedCompensationPerRound.coerceAtLeast(1L).toDouble()
-            val compScore = (compRatio * 100.0).coerceIn(0.0, 100.0)
-
-            // 2. Reputace dopravce
-            val reputation = if (bid.isPlayerBid) {
-                playerState.reputation.toDouble()
+        for (bid in allBids) {
+            val (carrierCode, brandColor) = if (bid.isPlayerBid) {
+                Pair(
+                    playerState.companyName.take(3).uppercase().ifEmpty { "VÁS" },
+                    0xFF059669L
+                )
             } else {
                 val carrier = CarrierCatalog.FICTIONAL_COMPETITORS.find { it.id == bid.carrierId }
-                carrier?.baseReputation?.toDouble() ?: 70.0
+                Pair(
+                    carrier?.shortCode ?: "AI",
+                    carrier?.brandColorHex ?: 0xFF475569L
+                )
             }
 
-            // 3. Kvalita plánu a kapacita
-            val qualityScore = if (bid.plannedTrainSetsCount >= 2) 90.0 else 75.0
-
-            // 4. Dochvilnost
-            val punctualityScore = tender.marketConditions.basePunctualityPercent.toDouble()
-
-            val totalScore = (compScore * weights.compensationWeight) +
-                    (qualityScore * weights.qualityAndFleetWeight) +
-                    (reputation * weights.reputationWeight) +
-                    (punctualityScore * weights.punctualityCommitmentWeight)
-
-            Pair(bid, totalScore)
-        }
-
-        return scoredBids.maxByOrNull { it.second }?.first
-    }
-
-    /**
-     * Vrátí kompletní seřazený žebříček všech nabídek včetně detailního rozpadu bodů pro animaci v UI.
-     */
-    fun getDetailedScoredBids(
-        tender: RouteTender,
-        route: RailwayRoute,
-        allBids: List<TenderBid>,
-        playerState: GameState,
-        weights: EvaluationWeights = EvaluationWeights()
-    ): List<DetailedScoredBid> {
-        val validBids = allBids.filter { bid ->
             if (bid.isPlayerBid) {
-                if (!playerState.hasTransportLicense) return@filter false
-                if (playerState.money < 0) return@filter false
-                true
+                // 1. Kontrola Licence k provozování drážní dopravy od Drážního úřadu
+                if (!playerState.hasTransportLicense) {
+                    ineligibleBids.add(
+                        IneligibleBid(
+                            bid = bid,
+                            carrierShortCode = carrierCode,
+                            brandColorHex = brandColor,
+                            reason = "Dopravce nemá platnou Licenci od Drážního úřadu."
+                        )
+                    )
+                    continue
+                }
+
+                // 2. Kontrola solventnosti dopravce (nesmí mít záporný zůstatek)
+                if (playerState.money < 0) {
+                    ineligibleBids.add(
+                        IneligibleBid(
+                            bid = bid,
+                            carrierShortCode = carrierCode,
+                            brandColorHex = brandColor,
+                            reason = "Dopravce je v platební neschopnosti (záporný účet)."
+                        )
+                    )
+                    continue
+                }
+
+                // 3. Kontrola technické způsobilosti a trakce
+                if (bid.proposedVehicleSpecIds.isNotEmpty()) {
+                    val proposedSpecs = bid.proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
+                    val leadSpecs = proposedSpecs.filter { it.canLeadTrain }
+
+                    val isNonElectrifiedRoute = route.traction == TractionType.DIESEL
+                    val hasOnlyElectricLead = leadSpecs.isNotEmpty() && leadSpecs.all { it.traction == TractionType.ELECTRIC }
+
+                    if (isNonElectrifiedRoute && hasOnlyElectricLead) {
+                        ineligibleBids.add(
+                            IneligibleBid(
+                                bid = bid,
+                                carrierShortCode = carrierCode,
+                                brandColorHex = brandColor,
+                                reason = "Elektrická vozidla nemohou jezdit na neelektrifikované trati."
+                            )
+                        )
+                        continue
+                    }
+                } else {
+                    val hasMatchingTraction = playerState.ownedTrains.any { t ->
+                        val spec = TrainCatalog.getById(t.specId)
+                        spec.canLeadTrain && (route.traction == TractionType.ELECTRIC || spec.traction == TractionType.DIESEL)
+                    }
+                    val canAfford = playerState.money >= 500_000L || playerState.ownedTrains.isEmpty()
+                    if (!hasMatchingTraction && !canAfford) {
+                        ineligibleBids.add(
+                            IneligibleBid(
+                                bid = bid,
+                                carrierShortCode = carrierCode,
+                                brandColorHex = brandColor,
+                                reason = "V depu není vozidlo odpovídající trakce a chybí finance na pořízení."
+                            )
+                        )
+                        continue
+                    }
+                }
+
+                candidateBids.add(bid)
             } else {
-                true
+                candidateBids.add(bid)
             }
         }
-        if (validBids.isEmpty()) return emptyList()
 
-        val minCompensation = validBids.minOf { it.requestedCompensationPerRound }.coerceAtLeast(1L)
-        val list = validBids.map { bid ->
+        if (candidateBids.isEmpty()) {
+            return TenderEvaluationResult(
+                eligibleBids = emptyList(),
+                ineligibleBids = ineligibleBids,
+                winner = null
+            )
+        }
+
+        val minCompensation = candidateBids.minOf { it.requestedCompensationPerRound }.coerceAtLeast(1L)
+
+        val scored = candidateBids.map { bid ->
             val compRatio = minCompensation.toDouble() / bid.requestedCompensationPerRound.coerceAtLeast(1L).toDouble()
             val compScore = (compRatio * 100.0).coerceIn(0.0, 100.0)
 
@@ -194,7 +237,16 @@ object TenderEvaluationEngine {
                 )
             }
 
-            val qualityScore = if (bid.plannedTrainSetsCount >= 2) 90.0 else 75.0
+            var qualityScore = if (bid.plannedTrainSetsCount >= 2) 85.0 else 75.0
+            if (bid.proposedVehicleSpecIds.isNotEmpty()) {
+                val proposedSpecs = bid.proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
+                val seats = proposedSpecs.sumOf { it.seats }
+                if (seats >= tender.requirements.requiredCapacityPerTrain) qualityScore += 10.0
+                if (proposedSpecs.any { it.isLowFloor }) qualityScore += 5.0
+                if (proposedSpecs.any { it.hasEtcsDefault }) qualityScore += 5.0
+            }
+            qualityScore = qualityScore.coerceIn(50.0, 100.0)
+
             val punctualityScore = tender.marketConditions.basePunctualityPercent.toDouble()
 
             val totalScore = (compScore * weights.compensationWeight) +
@@ -213,9 +265,42 @@ object TenderEvaluationEngine {
             )
         }.sortedByDescending { it.totalScore }
 
-        return list.mapIndexed { index, item ->
+        val rankedList = scored.mapIndexed { index, item ->
             item.copy(rank = index + 1)
         }
+
+        return TenderEvaluationResult(
+            eligibleBids = rankedList,
+            ineligibleBids = ineligibleBids,
+            winner = rankedList.firstOrNull()
+        )
+    }
+
+    /**
+     * Vyhodnotí všechny podané nabídky a určí vítěze soutěže.
+     * Vrací vítěznou nabídku nebo null, pokud nikdo nesplnil podmínky.
+     */
+    fun evaluateTender(
+        tender: RouteTender,
+        route: RailwayRoute,
+        allBids: List<TenderBid>,
+        playerState: GameState,
+        weights: EvaluationWeights = EvaluationWeights()
+    ): TenderBid? {
+        return evaluateTenderComprehensively(tender, route, allBids, playerState, weights).winner?.bid
+    }
+
+    /**
+     * Vrátí kompletní seřazený žebříček všech způsobilých nabídek včetně detailního rozpadu bodů pro animaci v UI.
+     */
+    fun getDetailedScoredBids(
+        tender: RouteTender,
+        route: RailwayRoute,
+        allBids: List<TenderBid>,
+        playerState: GameState,
+        weights: EvaluationWeights = EvaluationWeights()
+    ): List<DetailedScoredBid> {
+        return evaluateTenderComprehensively(tender, route, allBids, playerState, weights).eligibleBids
     }
 
     /**
@@ -248,7 +333,7 @@ object TenderEvaluationEngine {
      * Vytvoří novou instanci soutěže pro zadanou linku a kolo.
      */
     fun generateTenderForRoute(route: RailwayRoute, round: Int): RouteTender {
-        val pairs = (route.dailyTrips / 2).coerceIn(4, 16)
+        val pairs = (route.dailyTrips / 2).coerceAtLeast(1)
         val contractRounds = when (route.category) {
             RouteCategory.SUBURBAN -> 5
             RouteCategory.FAST -> 6

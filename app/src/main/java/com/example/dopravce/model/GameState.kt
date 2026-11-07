@@ -18,7 +18,8 @@ data class RoundSummary(
     val dieselConsumedLiters: Double = 0.0,
     val electricityConsumedMWh: Double = 0.0,
     val groundedRoutesCount: Int = 0,
-    val breakdownsCount: Int = 0
+    val breakdownsCount: Int = 0,
+    val groundedReasons: List<String> = emptyList()
 )
 
 data class GameState(

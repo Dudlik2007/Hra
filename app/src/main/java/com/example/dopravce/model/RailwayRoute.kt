@@ -87,7 +87,8 @@ data class ActiveContract(
     val agreedTicketPrice: Double = 50.0,
     val requirements: com.example.dopravce.model.route.TenderRequirements? = null,
     val marketConditions: com.example.dopravce.model.route.TenderMarketConditions? = null,
-    val lastRoundResult: com.example.dopravce.model.route.RouteRoundResult? = null
+    val lastRoundResult: com.example.dopravce.model.route.RouteRoundResult? = null,
+    val proposedVehicleNames: List<String> = emptyList()
 ) {
     val assignedTrainUnitId: String? get() = assignedTrainUnitIds.firstOrNull()
 }

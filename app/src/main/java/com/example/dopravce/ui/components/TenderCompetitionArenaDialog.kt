@@ -58,17 +58,19 @@ fun TenderCompetitionArenaDialog(
         playerBids + aiBids
     }
 
-    // Detailní hodnocení všech nabídek
-    val scoredBids = remember(tender, allBids) {
-        TenderEvaluationEngine.getDetailedScoredBids(
+    // Detailní hodnocení všech nabídek centrálním hodnoticím enginem
+    val evaluationResult = remember(tender, allBids) {
+        TenderEvaluationEngine.evaluateTenderComprehensively(
             tender = tender,
             route = route,
             allBids = allBids,
             playerState = state
         )
     }
+    val scoredBids = evaluationResult.eligibleBids
+    val ineligibleBids = evaluationResult.ineligibleBids
 
-    val winner = scoredBids.firstOrNull()
+    val winner = evaluationResult.winner
     val isPlayerWinner = winner?.bid?.isPlayerBid == true
     val playerScoredBid = scoredBids.find { it.bid.isPlayerBid }
     val authorityName = remember(route) { TenderEvaluationEngine.determineAuthority(route) }

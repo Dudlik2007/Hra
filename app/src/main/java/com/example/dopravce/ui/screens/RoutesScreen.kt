@@ -501,28 +501,17 @@ fun RoutesScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Collect list of tenders to display (stratified up to 6 open tenders by default, or searched routes)
-                val displayTenders = if (searchQuery.isNotBlank() || selectedCategoryFilter != null) {
-                    val matchingRoutes = uncontractedRoutes.filter { route ->
-                        val matchesCategory = selectedCategoryFilter == null || route.category == selectedCategoryFilter
-                        val matchesQuery = searchQuery.isBlank() ||
-                                route.code.contains(searchQuery, ignoreCase = true) ||
-                                route.name.contains(searchQuery, ignoreCase = true) ||
-                                route.fromStation.contains(searchQuery, ignoreCase = true) ||
-                                route.toStation.contains(searchQuery, ignoreCase = true) ||
-                                route.difficulty.contains(searchQuery, ignoreCase = true)
-                        matchesCategory && matchesQuery
-                    }
-                    matchingRoutes.map { route ->
-                        openTenders.find { it.routeId == route.id }
-                            ?: TenderEvaluationEngine.generateTenderForRoute(route, state.currentRound.coerceAtLeast(1))
-                    }
-                } else {
-                    openTenders.ifEmpty {
-                        uncontractedRoutes.take(6).map { route ->
-                            TenderEvaluationEngine.generateTenderForRoute(route, state.currentRound.coerceAtLeast(1))
-                        }
-                    }
+                // Zobrazujeme otevřené soutěže vyhlášené v herním stavu
+                val displayTenders = openTenders.filter { tender ->
+                    val route = RouteCatalog.getById(tender.routeId)
+                    val matchesCategory = selectedCategoryFilter == null || route.category == selectedCategoryFilter
+                    val matchesQuery = searchQuery.isBlank() ||
+                            route.code.contains(searchQuery, ignoreCase = true) ||
+                            route.name.contains(searchQuery, ignoreCase = true) ||
+                            route.fromStation.contains(searchQuery, ignoreCase = true) ||
+                            route.toStation.contains(searchQuery, ignoreCase = true) ||
+                            tender.authorityName.contains(searchQuery, ignoreCase = true)
+                    matchesCategory && matchesQuery
                 }
 
                 if (displayTenders.isEmpty()) {
@@ -650,7 +639,7 @@ fun RoutesScreen(
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("Délka smlouvy", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("${tender.requirements.contractRounds} kol (${tender.requirements.contractRounds * 8} dní)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("${tender.requirements.contractRounds} kol (${tender.requirements.contractRounds * 30} dní)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
@@ -1014,7 +1003,7 @@ fun TenderBiddingDialog(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text("1. Požadovaná kompenzace za kolo", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                            Text("Částka od objednatele za 1 herní kolo (8 provozních dní).", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Částka od objednatele za 1 herní kolo (30 provozních dní = 1 měsíc).", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "${numberFormat.format(requestedCompensation)} Kč / kolo",
@@ -1121,7 +1110,7 @@ fun TenderBiddingDialog(
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            Text("Předpokládaná ekonomika za 1 kolo (8 dní)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                            Text("Předpokládaná ekonomika za 1 kolo (30 dní)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                             Spacer(modifier = Modifier.height(4.dp))
 
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
