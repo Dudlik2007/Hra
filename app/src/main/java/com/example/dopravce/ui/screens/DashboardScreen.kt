@@ -1,6 +1,7 @@
 package com.example.dopravce.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,6 +10,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
+import com.example.R
 import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -257,6 +262,66 @@ private fun CompanyCockpitCard(
         modifier = Modifier.fillMaxWidth(),
         accentStripColor = DispatchTeal
     ) {
+        // Obrazový hero banner s českou železnicí
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(115.dp)
+                .clip(RoundedCornerShape(8.dp))
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_hero_railway),
+                contentDescription = "Česká železniční trať",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                DispatchNavy.copy(alpha = 0.55f),
+                                DispatchNavy.copy(alpha = 0.95f)
+                            )
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = state.companyName,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${state.activeContracts.size} aktivních linek • ${state.ownedTrains.size} vozidel v parku",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = DispatchTeal,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(Spacing.xs))
+
+        // Živá animace jedoucího vlaku s elektrickou trakcí a návěstidlem
+        AnimatedTrainRunner(
+            isAccelerated = false,
+            trainLabel = state.companyName
+        )
+
+        Spacer(modifier = Modifier.height(Spacing.sm))
+
         // Horní velínský pruh: Označení stanoviště a operační režim
         Row(
             modifier = Modifier.fillMaxWidth(),

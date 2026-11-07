@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.GameState
+import com.example.dopravce.ui.components.AnimatedTrainRunner
 import com.example.ui.theme.*
 import java.text.NumberFormat
 import java.util.Locale
@@ -251,6 +252,14 @@ fun SummaryScreen(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Živá animace projetého kola
+                    AnimatedTrainRunner(
+                        isAccelerated = true,
+                        trainLabel = "Kolo ${summary.roundNumber}"
+                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 

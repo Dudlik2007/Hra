@@ -81,6 +81,7 @@ data class RouteTender(
     val status: TenderStatus = TenderStatus.OPEN,
     val roundAnnounced: Int,
     val roundDeadline: Int, // Kolo, kdy dochází k uzávěrce a vyhodnocení
+    val winningBidId: String? = null
 )
 
 /**

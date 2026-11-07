@@ -434,8 +434,14 @@ object TrainCatalog {
         SPEC_ABMZ346
     )
 
+    val SPEC_814: TrainSpecification get() = SPEC_814_2
+    val SPEC_650: TrainSpecification get() = SPEC_640P
+
     fun getById(id: String): TrainSpecification =
-        allSpecs.find { it.id == id } ?: SPEC_810
+        allSpecs.find { it.id == id }
+            ?: if (id == "spec_814") SPEC_814_2
+            else if (id == "spec_650") SPEC_640P
+            else SPEC_810
 
     /**
      * Vytvoří novou náhodnou nabídku bazaru.

@@ -1697,6 +1697,8 @@ object RouteCatalog {
         ROUTE_S99
     )
 
+    val ROUTE_STARTER: RailwayRoute get() = ROUTE_162
+
     fun getById(id: String): RailwayRoute =
         allRoutes.find { it.id == id } ?: ROUTE_162
 }

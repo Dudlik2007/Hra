@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -353,8 +355,17 @@ fun MainAppContent(viewModel: GameViewModel) {
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (currentScreen) {
-                        AppScreen.MAIN_MENU -> {
+                    AnimatedContent(
+                        targetState = currentScreen,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = tween(220)) + slideInHorizontally(animationSpec = tween(260)) { width -> width / 8 })
+                                .togetherWith(fadeOut(animationSpec = tween(180)))
+                        },
+                        label = "screen_nav_transition",
+                        modifier = Modifier.fillMaxSize()
+                    ) { screen ->
+                        when (screen) {
+                            AppScreen.MAIN_MENU -> {
                             MainMenuScreen(
                                 state = state,
                                 hasSavedGame = viewModel.hasSavedGame(),
@@ -511,6 +522,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                             )
                         }
                     }
+                }
 
                     // Active Event Modal Dialog
                     state.currentActiveEvent?.let { activeEvent ->

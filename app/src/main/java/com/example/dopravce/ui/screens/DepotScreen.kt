@@ -1,10 +1,15 @@
 package com.example.dopravce.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
+import com.example.R
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -84,6 +89,35 @@ fun DepotScreen(
                 Box(modifier = contentModifier) {
                     DispatchConsoleCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            // Obrazový hero banner depa
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(105.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_depot_workshop),
+                                    contentDescription = "Železniční depo a dílny",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    DispatchNavy.copy(alpha = 0.85f)
+                                                )
+                                            )
+                                        )
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 DispatchConsoleLed(isActive = true, color = DispatchTeal, size = 8.dp)
                                 Text(
