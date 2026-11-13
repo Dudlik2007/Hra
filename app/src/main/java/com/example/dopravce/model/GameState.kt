@@ -44,6 +44,8 @@ data class GameState(
     val currentDialogNodeId: String = "entry",
     val currentActiveEvent: GameEvent? = null,
     val lastEventOutcome: String? = null,
+    val eventCooldowns: Map<String, Int> = emptyMap(),
+    val isResolvingEvent: Boolean = false,
     val lastRoundSummary: RoundSummary? = null,
     val fuelPrices: FuelPrices = FuelPrices(),
     val isGameOver: Boolean = false,

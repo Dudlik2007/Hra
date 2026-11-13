@@ -1,74 +1,61 @@
-# 04. Linky, tratě a soutěže
+# 04. Linky, tratě a výběrová řízení
 
-Železniční síť ve hře **Dopravce** zahrnuje autentické české tratě a linky od lokálek v Posázaví či na Rakovnicku až po transevropské koridory.
-
----
-
-## 1. Kategorie linek (`RouteCategory`)
-
-Linky jsou rozděleny do tří základních kategorií odpovídajících reálnému systému objednávání veřejné dopravy v ČR:
-
-### A. Příměstské a regionální linky (`SUBURBAN / S`)
-- Krátké až střední vzdálenosti (20–70 km) s častými zastávkami.
-- Objednavatel: Krajské úřady (integrované dopravní systémy PID, ODIS, IDS JMK, IDSOK atd.).
-- Často vyžadují **nízkopodlažní vozidla** (`requiresLowFloor = true`) pro usnadnění nástupu kočárků a osob na vozíku.
-- Příklady:
-  - *S58 (Trať 162)*: Rakovník – Kralovice u Rakovníka
-  - *S7 (PID)*: Praha hl.n. – Beroun přes Radotín a Řevnice
-  - *S2 (IDS JMK)*: Křenovice hor.n. – Brno hl.n. – Březová nad Svitavou
-  - *S1 (ODIS)*: Ostrava-Svinov – Opava východ
-
-### B. Rychlíkové linky (`FAST / R`)
-- Meziregionální spojení napříč kraji (100–250 km).
-- Objednavatel: Ministerstvo dopravy ČR (MDČR).
-- Vyšší kapacitní nároky, vyvážený poměr motorové a elektrické trakce.
-- Příklady:
-  - *R9*: Praha – Havlíčkův Brod – Brno
-  - *R16*: Praha – Beroun – Zdice – Rokycany – Plzeň – Klatovy / Železná Ruda
-  - *R11*: Plzeň – České Budějovice – Jihlava – Brno
-  - *R27*: Olomouc – Krnov – Opava – Ostrava
-
-### C. Expresní koridorové linky (`EXPRESS / Ex`)
-- Páteřní dálkové trasy spojující největší aglomerace a mezinárodní tahy (150–450 km).
-- Zásadní požadavek: **Výhradní provoz pod zabezpečovačem ETCS** (`requiresEtcs = true`).
-- Vyžadují elektrickou trakci (proud 3 kV DC nebo 25 kV AC) a vysokou kapacitu.
-- Příklady:
-  - *Ex1*: Praha – Pardubice – Olomouc – Ostrava – Bohumín
-  - *Ex3*: Praha – Pardubice – Brno – Břeclav (– Vídeň / Bratislava)
-  - *Ex5*: Praha – Ústí nad Labem – Děčín (– Drážďany / Berlín)
-  - *Ex7*: Praha – Tábor – České Budějovice (– Linz)
+Železniční síť ve hře **Dopravce** obsahuje **69 autentických českých a přeshraničních linek** rozdělených do tří kategorií, o které dopravce soutěží v realistických výběrových řízeních proti AI konkurenci.
 
 ---
 
-## 2. Podmínky výběrového řízení a provozu
+## 1. Katalog tratí (`RouteCatalog` – celkem 69 linek)
 
-Při přihlášení do soutěže o linku na obrazovce **Linky a soutěže** ověřuje systém následující podmínky:
+Linky odpovídají systému objednávání veřejné dopravy v ČR (`RouteCategory`):
 
-1. **Licence dopravce**: Společnost musí mít vystavenu platnou Licenci k provozování drážní dopravy od Drážního úřadu.
-2. **Odpovídající trakce**: Na nezatrolejovanou trať nelze poslat elektrickou soupravu (např. CityElefant na lokálku 162).
-3. **Přepravní kapacita**: Celková kapacita přiřazených vozidel musí pokrýt minimální požadovanou kapacitu (`requiredCapacity`).
-4. **Nízkopodlažnost**: Pokud kraj v zadání vyžaduje bezbariérovost, musí být nasazena nízkopodlažní jednotka (814, 844, 650, 471) nebo připojen odpovídající nízkopodlažní vůz.
-5. **Palubní ETCS**: Na koridorové linky (Ex) lze nasadit výhradně soupravy s aktivní palubní jednotkou ETCS.
-6. **Zajištění personálu**: Každá vypravená souprava musí mít přiřazeného strojvedoucího s platnou licencí a odpovídající vlakový doprovod (vlakvedoucí, průvodčí).
+### A. Příměstské a regionální linky (`SUBURBAN / S` – 42 linek)
+- Objednatel: Příslušný krajský úřad či koordinátor IDS dle regionu (`TenderEvaluationEngine.determineAuthority`), např. Středočeský kraj (IDSK), Jihomoravský kraj (IDS JMK), Moravskoslezský kraj (ODIS), Plzeňský kraj (IDPK), Ústecký kraj (DÚK), IREDO, IDOL, JIKORD, IDSOK, IDZK, VDV.
+- Krátké a střední vzdálenosti (15–92 km), často požadována nízkopodlažnost (`requiresLowFloor = true`).
+- Příklady: *S58 / Trať 162* (Rakovník – Kralovice), *S1*, *S7*, *S8 / Posázavský pacifik*, *S11* (Pečky – Kouřim), *S98*, *S99*.
+
+### B. Rychlíkové linky (`FAST / R` – 20 linek)
+- Objednatel: Ministerstvo dopravy ČR (MDČR).
+- Mezikrajské tahy od 45 km (*R29* Cheb – Marktredwitz) až po 310 km (*R11* Brno – Plzeň), vyvážený podíl dieselových a elektrických linek.
+- Příklady: *R8*, *R9*, *R10*, *R11*, *R16*, *R18*, *R19*, *R27*.
+
+### C. Expresní koridorové linky (`EXPRESS / Ex` – 7 linek)
+- Objednatel: Ministerstvo dopravy ČR (MDČR).
+- Páteřní dálkové elektrické koridory (158–411 km) s **povinným výhradním provozem pod ETCS** (`requiresEtcs = true`).
+- Kompletní sedmička: *Ex1* (Praha – Bohumín), *Ex2* (Praha – Vsetín), *Ex3* (Praha – Břeclav), *Ex4* (Břeclav – Bohumín), *Ex5* (Praha – Děčín), *Ex6* (Praha – Cheb), *Ex7 / R17* (Praha – České Budějovice).
+
+### Progresivní odemykání linek (`unlockRound`)
+Aby hráč na začátku kariéry začínal postupně na menších regionálních tratích, odemykají se linky postupně:
+- **Příměstské (`S`)**: do 35 km od kola 1, do 55 km od kola 2, do 85 km od kola 3, delší od kola 4.
+- **Rychlíky (`R`)**: do 100 km od kola 4, do 160 km od kola 6, delší od kola 8.
+- **Expresy (`Ex`)**: do 200 km od kola 8, do 300 km od kola 10, delší od kola 12.
 
 ---
 
-## 3. Výpočet provozních nákladů na trati
+## 2. Výběrová řízení a soutěž s AI dopravci
 
-Při každém vyhodnoceném kole jsou generovány detailní položky hospodaření:
+Systém otevřených soutěží automaticky udržuje až **6 aktivních výběrových řízení** (`TenderEvaluationEngine.replenishAvailableTenders`), přičemž vylučuje tratě již provozované hráčem nebo konkurencí.
 
-| Položka | Vzorec pro výpočet | Popis |
-|---|---|---|
-| **Vlakové km (vlkm)** | $\text{distanceKm} \times \text{dailyTrips} \times 8$ | Počet kilometrů ujetých za jedno kolo (8 dní) |
-| **Dotace kraje/státu** | $\text{vlkm} \times \text{subsidyPerVlKm}$ | Pravidelný příjem za plnění závazku veřejné služby |
-| **Poplatek SŽ za trať** | $\text{vlkm} \times \text{trackRentalCost}$ | Náklad hrazený Správě železnic za dopravní cestu |
-| **Běžná údržba trati** | $\text{vlkm} \times \sum \text{maintenancePerKm}$ | Údržba vozidel odpovídající ujeté vzdálenosti |
-| **Spotřeba paliva** | $(\text{vlkm} / 100) \times \sum \text{fuelPer100Km}$ | Fyzická spotřeba odečtená z firemního skladu |
+### A. Podání nabídky (`submitTenderBid`)
+1. Podmínkou je platná **Licence dopravce** a složení **vratné/účastnické kauce 50 000 Kč**.
+2. Hráč v dialogu tendru vidí kalkulaci potřebných souprav (`TenderCostEstimateCalculator.calculateTrainPlan`), odhad tržeb při zvolené ceně jízdného (s cenovou elasticitou), poplatky SŽ dle sazebníku 2027, odhad paliva, údržby i mezd.
+3. Hráč zadává požadovanou **kompenzaci v Kč/vlkm** (z níž se vypočítá měsíční kompenzace), **cenu jízdenky** a může nezávazně navrhnout konkrétní typy vozidel ze svého parku či katalogu.
+4. Proti hráči automaticky podává realistické nabídky **2 až 3 AI dopravci** z `CarrierCatalog` (dle kategorie tratě, s marží 3–12 %).
+
+### B. Vícekriteriální vyhodnocení (`TenderEvaluationEngine.evaluateTenderComprehensively`)
+Po uzávěrce tendru (`roundDeadline`) – případně interaktivně v dialogu **`TenderCompetitionArenaDialog`** – proběhne kontrola způsobilosti a bodování:
+- **Vyřazení nezpůsobilých nabídek**: Bez licence dopravce, při záporném zůstatku účtu nebo při návrhu výhradně elektrické trakce na dieselovou trať.
+- **Váhy hodnoticích kritérií (`EvaluationWeights`)**:
+  - **50 %**: Požadovaná kompenzace (nejnižší cena má 100 bodů, ostatní poměrně).
+  - **20 %**: Kvalita a kapacita navržených souprav (splnění sedadel, nízkopodlažnost, ETCS, počet souprav).
+  - **15 %**: Reputace dopravce.
+  - **15 %**: Provozní spolehlivost a dochvilnost (`basePunctualityPercent`).
+- Pokud zvítězí AI dopravce, získá smlouvu jako **`CompetitorContract`** a linka je po dobu trvání jeho smlouvy obsazená (na obrazovce `RoutesScreen` zobrazena v záložce konkurence). Po jejím vypršení se trať vrací zpět do oběhu soutěží.
 
 ---
 
-## 4. Doba trvání smluv a penalizace
+## 3. Provoz linky, přiřazení souprav a ukončení smlouvy
 
-- Smlouvy na linky se uzavírají na pevně stanovenou dobu (standardně **5 až 10 kol**).
-- Po uplynutí smlouvy probíhá přehodnocení nabídky. Pokud má dopravce vysokou reputaci a spokojenost cestujících, smlouva se automaticky prodlužuje.
-- Pokud dopravce nevypraví vlaky z důvodu nedostatku paliva, chybějícího strojvedoucího nebo neopravené soupravy, kraj uplatní **smluvní sankce za zrušené spoje** a reputace dopravce poklesne.
+1. **Nasazení souprav (`toggleTrainAssignment`)**: Na každou vyhranou linku lze přiřadit i více souprav najednou (v UI `RoutesScreen` sjednoceném pro plynulé posouvání celé stránky). Ujeté kilometry i potřeba kapacit se dělí mezi obíhající soupravy.
+2. **Trakční kontrola**: Elektrické hnací vozidlo nelze nasadit na dieselovou trať (naopak dieselové vozidlo na elektrifikovanou trať nasadit lze).
+3. **Délka smluv**: Standardní smlouva trvá podle kategorie tratě **5 kol (`S`)**, **6 kol (`R`)** nebo **7 kol (`Ex`)**.
+4. **Předčasné ukončení smlouvy (`cancelContract`)**: Pokud je linka pro dopravce neúnosná nebo nemá vozidla, může smlouvu předčasně vypovědět. Zaplatí smluvní pokutu $\max(75\,000\text{ Kč},\; \text{roundVlKm} \times 30\text{ Kč})$, reputace klesne o **6 bodů** a nasazené soupravy se uvolní. Pokles hotovosti pod $-250\,000\text{ Kč}$ vede k bankrotu.

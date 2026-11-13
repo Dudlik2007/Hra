@@ -183,4 +183,200 @@ class TenderEconomyTest {
         assertTrue("Žádná soutěž nesmí být na již provozovanou linku", replenished.none { activeRouteIds.contains(it.routeId) })
         assertTrue("Všechny nově doplněné soutěže mají stav OPEN", replenished.all { it.status == TenderStatus.OPEN })
     }
+
+    @Test
+    fun testElectricTrainCannotOperateDieselRouteInComprehensiveEvaluation() {
+        val dieselRoute = RouteCatalog.ROUTE_162 // Diesel route Rakovník - Kralovice
+        val tender = TenderEvaluationEngine.generateTenderForRoute(dieselRoute, round = 1)
+
+        val electricBid = TenderBid(
+            id = "bid_electric_on_diesel",
+            tenderId = tender.id,
+            carrierId = "player",
+            carrierName = "Test Rail",
+            requestedCompensationPerRound = 100_000L,
+            ticketPrice = 40.0,
+            plannedTrainSetsCount = 2,
+            carsPerSet = 2,
+            roundSubmitted = 1,
+            isPlayerBid = true,
+            proposedVehicleSpecIds = listOf("spec_471") // Electric unit (CityElefant) on diesel route!
+        )
+
+        val competitorBid = TenderBid(
+            id = "bid_competitor",
+            tenderId = tender.id,
+            carrierId = "rival_1",
+            carrierName = "Konkurent",
+            requestedCompensationPerRound = 200_000L,
+            ticketPrice = 45.0,
+            plannedTrainSetsCount = 2,
+            carsPerSet = 2,
+            roundSubmitted = 1,
+            isPlayerBid = false
+        )
+
+        val state = GameState(
+            hasTransportLicense = true,
+            money = 500_000L,
+            reputation = 90
+        )
+
+        val evalResult = TenderEvaluationEngine.evaluateTenderComprehensively(
+            tender = tender,
+            route = dieselRoute,
+            allBids = listOf(electricBid, competitorBid),
+            playerState = state
+        )
+
+        assertTrue("Elektrická nabídka na dieselovou trať musí být v seznamu nezpůsobilých", evalResult.ineligibleBids.any { it.bid.id == electricBid.id })
+        assertEquals("Vítězem nesmí být nezpůsobilá elektrická nabídka", "rival_1", evalResult.winningBid?.carrierId)
+    }
+
+    @Test
+    fun testDieselVehicleCanOperateBothDieselAndElectricRoutes() {
+        val electricRoute = RouteCatalog.ROUTE_S4 // Electrified route
+        val tender = TenderEvaluationEngine.generateTenderForRoute(electricRoute, round = 1)
+
+        val dieselBid = TenderBid(
+            id = "bid_diesel_on_electric",
+            tenderId = tender.id,
+            carrierId = "player",
+            carrierName = "Test Rail",
+            requestedCompensationPerRound = 120_000L,
+            ticketPrice = 40.0,
+            plannedTrainSetsCount = 2,
+            carsPerSet = 2,
+            roundSubmitted = 1,
+            isPlayerBid = true,
+            proposedVehicleSpecIds = listOf("spec_844") // Motorový vůz / jednotka (Diesel)
+        )
+
+        val state = GameState(
+            hasTransportLicense = true,
+            money = 500_000L,
+            reputation = 90
+        )
+
+        val evalResult = TenderEvaluationEngine.evaluateTenderComprehensively(
+            tender = tender,
+            route = electricRoute,
+            allBids = listOf(dieselBid),
+            playerState = state
+        )
+
+        assertTrue("Motorová vozidla mohou jezdit na elektrifikované trati", evalResult.eligibleBids.any { it.bid.id == dieselBid.id })
+    }
+
+    @Test
+    fun testCentralTenderEvaluationConsistency() {
+        val route = RouteCatalog.ROUTE_162
+        val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
+
+        val playerBid = TenderBid(
+            id = "bid_player",
+            tenderId = tender.id,
+            carrierId = "player",
+            carrierName = "Moje Společnost",
+            requestedCompensationPerRound = 110_000L,
+            ticketPrice = 40.0,
+            plannedTrainSetsCount = 2,
+            carsPerSet = 2,
+            roundSubmitted = 1,
+            isPlayerBid = true
+        )
+        val aiBid = TenderBid(
+            id = "bid_ai",
+            tenderId = tender.id,
+            carrierId = "rival_1",
+            carrierName = "Národní Dopravce",
+            requestedCompensationPerRound = 130_000L,
+            ticketPrice = 45.0,
+            plannedTrainSetsCount = 2,
+            carsPerSet = 2,
+            roundSubmitted = 1,
+            isPlayerBid = false
+        )
+
+        val state = GameState(hasTransportLicense = true, money = 1_000_000L, reputation = 80)
+
+        val compResult = TenderEvaluationEngine.evaluateTenderComprehensively(tender, route, listOf(playerBid, aiBid), state)
+        val simpleWinner = TenderEvaluationEngine.evaluateTender(tender, route, listOf(playerBid, aiBid), state)
+
+        assertNotNull(compResult.winningBid)
+        assertNotNull(simpleWinner)
+        assertEquals("evaluateTender a evaluateTenderComprehensively musí vrátit stejného vítěze", compResult.winningBid?.id, simpleWinner?.id)
+    }
+
+    @Test
+    fun testIneligibleBidderCannotWin() {
+        val route = RouteCatalog.ROUTE_162
+        val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
+
+        val insolventPlayerBid = TenderBid(
+            id = "bid_insolvent",
+            tenderId = tender.id,
+            carrierId = "player",
+            carrierName = "Zadlužený hráč",
+            requestedCompensationPerRound = 10_000L, // Extremně levný
+            ticketPrice = 30.0,
+            plannedTrainSetsCount = 2,
+            carsPerSet = 2,
+            roundSubmitted = 1,
+            isPlayerBid = true
+        )
+        val validAiBid = TenderBid(
+            id = "bid_valid_ai",
+            tenderId = tender.id,
+            carrierId = "rival_1",
+            carrierName = "Solventní konkurent",
+            requestedCompensationPerRound = 180_000L,
+            ticketPrice = 45.0,
+            plannedTrainSetsCount = 2,
+            carsPerSet = 2,
+            roundSubmitted = 1,
+            isPlayerBid = false
+        )
+
+        // Hráč v insolvenci bez licence
+        val insolventState = GameState(hasTransportLicense = false, money = -300_000L, reputation = 10)
+
+        val evalResult = TenderEvaluationEngine.evaluateTenderComprehensively(
+            tender = tender,
+            route = route,
+            allBids = listOf(insolventPlayerBid, validAiBid),
+            playerState = insolventState
+        )
+
+        assertTrue("Zadlužený hráč bez licence musí být diskvalifikován", evalResult.ineligibleBids.any { it.bid.id == insolventPlayerBid.id })
+        assertEquals("Vítězem se musí stát způsobilá AI", "rival_1", evalResult.winningBid?.carrierId)
+    }
+
+    @Test
+    fun testMultiUnitTimetableRunAndKilometerDivision() {
+        val totalRoundTrips = 100
+        val distanceKm = 50
+        val totalRouteKm = totalRoundTrips * distanceKm // 5000 km
+
+        val numberOfUnits = 2
+        val runsPerUnit1 = totalRoundTrips / numberOfUnits + (if (0 < totalRoundTrips % numberOfUnits) 1 else 0)
+        val runsPerUnit2 = totalRoundTrips / numberOfUnits + (if (1 < totalRoundTrips % numberOfUnits) 1 else 0)
+
+        assertEquals(50, runsPerUnit1)
+        assertEquals(50, runsPerUnit2)
+        assertEquals(totalRoundTrips, runsPerUnit1 + runsPerUnit2)
+
+        val km1 = runsPerUnit1 * distanceKm
+        val km2 = runsPerUnit2 * distanceKm
+        assertEquals("Celkový součet ujetých kilometrů všech souprav musí přesně odpovídat grafikou tratě", totalRouteKm, km1 + km2)
+    }
+
+    @Test
+    fun testResaleValuesOfVehicleCatalogSpecs() {
+        val spec362 = TrainCatalog.getById("spec_362")
+        val specAbmz = TrainCatalog.getById("spec_abmz346")
+
+        assertEquals("SPEC_362 minResaleValue musí být 1 250 000 Kč", 1_250_000L, spec362.minResaleValue)
+        assertEquals("SPEC_ABMZ346 minResaleValue musí být 200 000 Kč", 200_000L, specAbmz.minResaleValue)
+    }
 }

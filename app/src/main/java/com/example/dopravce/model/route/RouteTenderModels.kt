@@ -57,7 +57,8 @@ data class TenderBid(
     val roundSubmitted: Int,
     val isPlayerBid: Boolean = false,
     val proposedVehicleSpecIds: List<String> = emptyList(),
-    val proposedVehicleNames: List<String> = emptyList()
+    val proposedVehicleNames: List<String> = emptyList(),
+    val requestedCompensationPerVlKm: Double = 0.0
 )
 
 /**

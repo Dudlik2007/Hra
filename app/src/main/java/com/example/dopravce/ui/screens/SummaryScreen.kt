@@ -341,26 +341,35 @@ fun SummaryScreen(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = if (summary.dieselConsumedLiters > 0) Icons.Default.LocalGasStation else Icons.Default.FlashOn,
-                                    contentDescription = null,
-                                    tint = SignalAmber,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Spotřeba ze skladu: ${
-                                        if (summary.dieselConsumedLiters > 0) "${summary.dieselConsumedLiters.toInt()} l nafty" else "${summary.electricityConsumedMWh.toInt()} MWh proudu"
-                                    }",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                val fuelParts = mutableListOf<String>()
+                                if (summary.dieselConsumedLiters > 0) {
+                                    fuelParts.add(String.format(Locale("cs", "CZ"), "%.1f l nafty", summary.dieselConsumedLiters))
+                                }
+                                if (summary.electricityConsumedMWh > 0) {
+                                    fuelParts.add(String.format(Locale("cs", "CZ"), "%.2f MWh elektřiny", summary.electricityConsumedMWh))
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (summary.dieselConsumedLiters > 0 && summary.electricityConsumedMWh > 0) Icons.Default.ElectricBolt else if (summary.dieselConsumedLiters > 0) Icons.Default.LocalGasStation else Icons.Default.FlashOn,
+                                        contentDescription = null,
+                                        tint = SignalAmber,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Spotřeba ze skladu: ${fuelParts.joinToString(" • ")}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
@@ -373,18 +382,27 @@ fun SummaryScreen(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = SignalRed, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Pozor: ${summary.groundedRoutesCount} spoj(ů) nemohl(o) vyjet pro chybějícího strojvedoucího! Objednatel vyměřil pokutu.",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SignalRed
-                                )
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = SignalRed, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Pozor: ${summary.groundedRoutesCount} linka/linky nevyjely! Objednatel vyměřil sankce.",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SignalRed
+                                    )
+                                }
+                                if (summary.groundedReasons.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    summary.groundedReasons.forEach { reason ->
+                                        Text(
+                                            text = "• $reason",
+                                            fontSize = 11.sp,
+                                            color = SignalRed.copy(alpha = 0.9f)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

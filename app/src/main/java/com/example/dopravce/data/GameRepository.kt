@@ -55,6 +55,11 @@ class GameRepository(context: Context) {
                     put("location", event.location)
                     put("affectedRouteId", event.affectedRouteId ?: JSONObject.NULL)
                     put("severity", event.severity.name)
+                    put("category", event.category.name)
+                    put("minRound", event.minRound)
+                    put("cooldownRounds", event.cooldownRounds)
+                    put("probabilityWeight", event.probabilityWeight)
+                    put("requiredTraction", event.requiredTraction?.name ?: JSONObject.NULL)
                     put("options", JSONArray().apply {
                         event.options.forEach { option ->
                             put(JSONObject().apply {
@@ -69,6 +74,14 @@ class GameRepository(context: Context) {
                     })
                 })
             } ?: json.put("currentActiveEvent", JSONObject.NULL)
+
+            // Event cooldowns
+            val cooldownsJson = JSONObject()
+            state.eventCooldowns.forEach { (k, v) ->
+                cooldownsJson.put(k, v)
+            }
+            json.put("eventCooldowns", cooldownsJson)
+
             json.put("lastSavedTimestamp", System.currentTimeMillis())
 
             // Owned trains
@@ -158,6 +171,7 @@ class GameRepository(context: Context) {
                 o.put("carrierId", b.carrierId)
                 o.put("carrierName", b.carrierName)
                 o.put("requestedCompensationPerRound", b.requestedCompensationPerRound)
+                o.put("requestedCompensationPerVlKm", b.requestedCompensationPerVlKm)
                 o.put("ticketPrice", b.ticketPrice)
                 o.put("plannedTrainSetsCount", b.plannedTrainSetsCount)
                 o.put("carsPerSet", b.carsPerSet)
@@ -676,7 +690,8 @@ class GameRepository(context: Context) {
                             plannedTrainSetsCount = o.optInt("plannedTrainSetsCount", 2),
                             carsPerSet = o.optInt("carsPerSet", 2),
                             roundSubmitted = o.optInt("roundSubmitted", 1),
-                            isPlayerBid = o.optBoolean("isPlayerBid", true)
+                            isPlayerBid = o.optBoolean("isPlayerBid", true),
+                            requestedCompensationPerVlKm = o.optDouble("requestedCompensationPerVlKm", 0.0)
                         )
                     )
                 }
@@ -787,6 +802,17 @@ class GameRepository(context: Context) {
                 val severity = try {
                     EventSeverity.valueOf(activeEventJson.optString("severity", EventSeverity.WARNING.name))
                 } catch (_: IllegalArgumentException) { EventSeverity.WARNING }
+                val category = try {
+                    EventCategory.valueOf(activeEventJson.optString("category", EventCategory.TECHNICAL.name))
+                } catch (_: Exception) { EventCategory.TECHNICAL }
+                val minRound = activeEventJson.optInt("minRound", 1)
+                val cooldownRounds = activeEventJson.optInt("cooldownRounds", 4)
+                val probabilityWeight = activeEventJson.optInt("probabilityWeight", 10)
+                val requiredTraction = try {
+                    val tStr = activeEventJson.optString("requiredTraction")
+                    if (tStr.isNotEmpty() && tStr != "null") TractionType.valueOf(tStr) else null
+                } catch (_: Exception) { null }
+
                 GameEvent(
                     id = activeEventJson.optString("id"),
                     title = activeEventJson.optString("title"),
@@ -794,9 +820,25 @@ class GameRepository(context: Context) {
                     location = activeEventJson.optString("location"),
                     affectedRouteId = activeEventJson.optString("affectedRouteId").takeIf { it.isNotEmpty() && it != "null" },
                     severity = severity,
+                    category = category,
+                    minRound = minRound,
+                    cooldownRounds = cooldownRounds,
+                    probabilityWeight = probabilityWeight,
+                    requiredTraction = requiredTraction,
                     options = options
                 )
             } else null
+
+            // Event cooldowns
+            val eventCooldowns = mutableMapOf<String, Int>()
+            val cooldownsJson = json.optJSONObject("eventCooldowns")
+            if (cooldownsJson != null) {
+                val keys = cooldownsJson.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    eventCooldowns[k] = cooldownsJson.optInt(k, 0)
+                }
+            }
 
             val activeContractRouteIds = contracts.map { it.routeId }.toSet()
             val sanitizedTrains = trains.map { t ->
@@ -845,6 +887,7 @@ class GameRepository(context: Context) {
                 roundResultsHistory = roundResults,
                 currentActiveEvent = activeEvent,
                 lastEventOutcome = json.optString("lastEventOutcome").takeIf { it.isNotEmpty() && it != "null" },
+                eventCooldowns = eventCooldowns,
                 fuelPrices = fuelPrices,
                 lastSavedTimestamp = json.optLong("lastSavedTimestamp", System.currentTimeMillis())
             )

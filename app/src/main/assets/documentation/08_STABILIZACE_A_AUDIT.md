@@ -1,75 +1,52 @@
-# Dopravce – Zpráva o technickém auditu a stabilizaci aplikace
+# 08. Zpráva o technickém auditu a stabilizaci aplikace
 
-**Datum provedení:** 28. října 2026  
-**Verze aplikace:** v6.0 (Build stabilizovaný pro produkci Google Play)  
-**Prostředí:** Android SDK 36 (target/compile), Kotlin, Jetpack Compose (M3), Robolectric  
+**Poslední aktualizace auditu:** Verze aplikace `13.0` (`versionCode = 13`)  
+**Prostředí:** Android SDK 36 (compile/target), minSdk 24, Kotlin, Jetpack Compose (M3), Robolectric & JUnit 4
 
 ---
 
 ## 1. Souhrn provedeného auditu (Executive Summary)
 
-V rámci zevrubného technického auditu zdrojového kódu hry **Dopravce** byly detailně prověřeny všechny vrstvy aplikace:
-1. **Perzistence a serializace dat (`GameRepository.kt`)**: Eliminace zranitelností způsobených striktním voláním `get*()` na `JSONObject`, doplnění záložního mechanismu (`saved_state_backup`) a archivace poškozených dat (`saved_state_corrupted`).
-2. **Systémové zálohování Androidu (`backup_rules.xml`, `data_extraction_rules.xml`, `AndroidManifest.xml`)**: Prověření konfigurace SharedPreferences a zabezpečení korektního zálohování a přenosu souboru `dopravce_game_prefs.xml`.
-3. **Google Play Games & offline režim (`PlayGamesManager.kt`)**: Ověření stability při absenci Google Play Services, bezpečné offline sledování trofejí a eliminace rizika IPC Binder leaků.
-4. **Zásady ochrany soukromí (`PrivacyPolicyDialog.kt`)**: Aktualizace popisu úložiště (přesné uvedení `SharedPreferences` namísto dřívějších zmínek o Room/SQLite) a Google Play certifikace.
-5. **Automatizované testování (`ExampleRobolectricTest.kt`)**: Zvýšení testovacího pokrytí na 22 Robolectric testů pokrývajících všech 12 kritických scénářů (staré formáty JSON, poškozená data, extrémní finanční hodnoty, obnova z backupu, stabilita enumů).
+V rámci průběžného technického auditu a rozvoje hry **Dopravce** byly ověřeny a stabilizovány klíčové vrstvy aplikace:
+1. **Perzistence a serializace dat (`GameRepository.kt`)**: Bezpečné čtení přes `opt*()`, ochrana záchrannými zálohami (`saved_state_backup`, `saved_state_pre_restore`), forenzní archivace poškozeného JSONu (`saved_state_corrupted`) a bezpečné ukládání nových struktur (tendry, AI smlouvy, cooldowny událostí, historie výsledků linek).
+2. **Systémové zálohování Androidu (`backup_rules.xml`, `data_extraction_rules.xml`, `AndroidManifest.xml`)**: Správné zacílení pravidel zálohování na `dopravce_game_prefs.xml`.
+3. **Google Play Games & offline režim (`PlayGamesManager.kt`)**: Vypnutí neaktivního IPC Binderu (`_isSdkAvailable = false`) – aplikace funguje 100% stabilně a offline bez pádu na zařízeních bez GMS.
+4. **Zásady ochrany soukromí (`PrivacyPolicyDialog.kt`)**: Přesná deklarace lokálního ukládání v `SharedPreferences`, absence reklam, analytiky, sledování i runtime oprávnění.
+5. **Bezpečnost systému událostí (`GameViewModel.kt`, `GameEvent.kt`, `EventDialog.kt`)**: Atomický zámek `isResolvingEvent` proti dvojitému kliknutí, ochrana proti přepsání nevyřešené události, deterministická podpora `randomSource` a kontrola platební neschopnosti ihned po finančním dopadu události.
+6. **Automatizované testování**: Sada **109 testů** napříč `ExampleRobolectricTest` (40 testů), `EconomySimulationTest` (45 testů), `TenderEconomyTest` (12 testů), `SeasonManagerTest` (6 testů), `GameEventSystemTest` (5 testů) a `ExampleUnitTest` (1 test).
 
 ---
 
-## 2. Nalezené nedostatky a jejich řešení
+## 2. Vyřešené technické nedostatky
 
-### 2.1. Zranitelnost serializace při chybějících polích a neznámých hodnotách
-- **Původní stav:** `GameRepository.kt` používal na několika místech striktní metody jako `carsArr.getString(j)` nebo `o.getString("id")` v `getHallOfFameRecords()`. Pokud starší verze uložené pozice nebo poškozený soubor obsahoval chybějící či `null` hodnoty, docházelo k vyhození `JSONException` a pád/ztrátu celé Síně slávy nebo herního stavu.
-- **Oprava:** Všechna volání byla převedena na `opt*()` s explicitními bezpečnými výchozími hodnotami (např. `TrainCatalog.SPEC_810.id`, `RouteCatalog.ROUTE_162.id`, `ConductorRole.PRUVODCI`).
+### 2.1. Odolnost serializace při migraci a chybějících polích
+- **Řešení:** V `GameRepository.parseGameStateJson` je veškeré načítání z `JSONObject` řešeno defenzivně pomocí `opt*()` s bezpečnými výchozími hodnotami (např. `TrainCatalog.SPEC_810.id`, `RouteCatalog.ROUTE_162.id`, `ConductorRole.PRUVODCI`). Nová pole jako `eventCooldowns`, `availableTenders`, `submittedBids`, `competitorContracts` nebo `agreedCompensationPerRound` mají deterministické fallbacky, takže starší uložené kariéry lze bez problémů načíst.
 
 ### 2.2. Ochrana uložené pozice před přepsáním a ztrátou dat
-- **Původní stav:** Pokud došlo k poškození primárního uloženého řetězce (např. při neúplném zápisu nebo výpadku aplikace), byl stav vyhodnocen jako `null` a hráč přišel o veškerý postup.
-- **Oprava:** Implementován dvoustupňový záchranný systém:
-  1. Před každým novým úspěšným zápisem se předchozí platný stav archivuje do klíče `saved_state_backup`.
-  2. Pokud se primární stav `saved_state` nepodaří deserializovat, `GameRepository.loadGameState()` automaticky sáhne do `saved_state_backup` a hráči obnoví kariéru z předchozího kola.
-  3. Původní nečitelný JSON je navíc uložen do `saved_state_corrupted` pro možnost forenzní záchrany a nepřepisuje se.
+- **Řešení:** Implementován třístupňový záchranný systém v `GameRepository`:
+  1. Před každým zápisem nové pozice se dosavadní platný JSON zálohuje do `saved_state_backup`.
+  2. Při nečitelném `saved_state` se tento řetězec uchová v `saved_state_corrupted` a hra automaticky obnoví pozici ze zálohy `saved_state_backup`.
+  3. Pokud uživatel v Hlavním menu ručně spustí obnovu ze zálohy (`restoreBackupSafely()`), záloha se nejprve validuje parsováním a předchozí primární stav se před přepsáním ještě uloží do `saved_state_pre_restore`.
 
-### 2.3. Odolnost proti extrémním hodnotám
-- **Původní stav:** Extrémní záporné nebo obří hodnoty reputace, spokojenosti či paliva mohly rozbít výpočty v UI.
-- **Oprava:** V `saveGameState` i deserializaci jsou klíčové metriky bezpečně ohraničeny: `reputation.coerceIn(0, 100)`, `passengerSatisfaction.coerceIn(0, 100)`, `coffeeBags.coerceAtLeast(0)`, `dieselLiters.coerceAtLeast(0.0)`. Zároveň je zachována legitimní záporná hodnota hotovosti (dluh/krach).
+### 2.3. Odolnost proti přetečení a extrémním hodnotám
+- **Řešení:** Ve výpočtech celkového jmění (`GameState.totalDebt`, `totalCompanyWealth`) i při schvalování úvěrů (`takeBankLoan`) se používá `Math.addExact`, `Math.subtractExact` a `Math.multiplyExact` se zachycením `ArithmeticException`. Reputace a spokojenost se ohraničují do intervalu `0..100` (případně `10..100` po kole) a zásoby paliva/kávy na nezáporné hodnoty.
 
-### 2.4. Zálohování dat v Androidu
-- **Původní stav:** Konfigurace v XML pravidlech byla generická.
-- **Oprava:** Ověřeno a potvrzeno přesné zacílení domény `sharedpref` na `dopravce_game_prefs.xml` jak v `backup_rules.xml` (Full Backup), tak v `data_extraction_rules.xml` (Cloud Backup a Device-to-Device transfer).
+### 2.4. Konzistence přiřazení vlaků a ochrana proti vícenásobnému vyhodnocení
+- Při načtení stavu `GameRepository` ověří, zda `assignedRouteId` u vozidla odpovídá existující aktivní smlouvě; osiřelé reference bezpečně vynuluje.
+- Při vyhodnocování události v `GameViewModel.resolveEvent()` brání příznak `isResolvingEvent` vícenásobnému započtení dopadu a `checkAndTriggerEvent()` odmítá spustit novou událost, pokud již `currentActiveEvent != null`.
 
 ---
 
-## 3. Přehled pokrytých testovacích scénářů (Robolectric)
+## 3. Přehled hlavních testovaných oblastí
 
-Všechny níže uvedené scénáře jsou automatizovaně testovány v `ExampleRobolectricTest.kt`:
-
-1. **Uložení a obnovení kompletního herního stavu:** Testováno včetně vozového parku, vlakových čet, aktivních smluv a parametrů trhu.
-2. **Načtení staré uložené pozice s chybějícími poli:** Úspěšné doplnění výchozích hodnot.
-3. **Načtení neznámých enum hodnot:** Bezpečný fallback na existující konstanty (`ConductorRole.PRUVODCI`, bezpečné vynechání neznámých služeb).
-4. **Neplatný JSON:** Zvládnutí syntaktických chyb bez pádu aplikace (`assertNull(loadedState)`).
-5. **Prázdný JSON a neúplné objekty:** Prázdný objekt `{}` i pole s prázdnými objekty `[{}]` bez pádu.
-6. **Neočekávané datové typy:** Řetězce v číselných polích, čísla v booleanech.
-7. **Extrémní hodnoty financí a úvěrů:** Odolnost vůči obřím číslům (Long.MAX_VALUE) a bezpečný clamp reputace/spokojenosti.
-8. **Zachování achievementů a nákupní historie:** Trofeje a přepínače (`hasBought810`, `hasBoughtElectricTrain`) zůstávají netknuté.
-9. **Zachování aktivní náhodné události:** Zachování všech voleb a dopadů.
-10. **Opakované uložení a načtení (idempotence):** Tři po sobě jdoucí cykly save/load nezpůsobí drift ani mutaci dat.
-11. **Ochrana platné pozice a záložní obnova:** Obnova z `saved_state_backup` při poškození primárního souboru.
-12. **Kompatibilita se starším formátem (v1 legacy save):** Převedení historického JSONu na validní `GameState`.
+- **Robolectric & Perzistence (`ExampleRobolectricTest.kt` – 40 testů)**: Save/load kompletního stavu včetně tendrů a událostí, obnova z poškozeného JSONu, ochrana záloh, idempotence opakovaného uložení, migrace legacy formátů, validace krajních finančních hodnot a úvěrů.
+- **Systém událostí (`GameEventSystemTest.kt` – 5 testů)**: Kontrola všech 14 událostí a jejich možností, korektní finanční/reputační/spokojenostní dopady, cooldowny napříč koly, vážený výběr, zachování aktivní události, atomický zámek a okamžitý bankrot.
+- **Sezónní manažer (`SeasonManagerTest.kt` – 6 testů)**: Přesná detekce ročních období pro kalendářní data i kola.
 
 ---
 
-## 4. Výsledky testů a kompilace
+## 4. Zbývající doporučení pro další verze
 
-- **Gradle Unit & Robolectric Tests:**
-  `gradle :app:testDebugUnitTest` -> **BUILD SUCCESSFUL** (22 testů prošlo bez jediné chyby).
-- **Kompilace APK:**
-  `compile_applet` -> **Build succeeded - the applet is compiled**.
-
----
-
-## 5. Zbývající rizika a doporučení
-
-1. **Skutečný cloudový backup Google Drive:** Systémová pravidla jsou nakonfigurována správně (`data_extraction_rules.xml`), ale reálný cloud backup závisí na zapnutém zálohování v nastavení zařízení uživatele a dostupnosti sítě.
-2. **Velikost SharedPreferences:** Při odehrání stovek kol v režimu Endless roste počet záznamů v historii. Je doporučeno periodicky limitovat počet archivovaných `RoundSummary` a položek historie na posledních 50–100 kol, aby nedocházelo k nadměrnému růstu JSON stringu.
-3. **Plné napojení Google Play Games:** Jakmile bude k dispozici produkční Google Play Console s nakonfigurovanými ID achievementů, stačí v `PlayGamesManager.kt` povolit `_isSdkAvailable = true` a doplnit reálná achievement IDs. Offline režim a lokální trofeje fungují bezchybně již nyní.
+1. **Omezení velikosti JSON historie**: `roundResultsHistory` se v paměti ořezává na 200 záznamů a při ukládání do `SharedPreferences` na posledních **50 záznamů**, čímž je velikost uloženého JSONu dlouhodobě stabilizovaná i v Nekonečném režimu.
+2. **Budoucí aktivace Google Play Games**: Pokud bude v budoucnu přidán online žebříček přes Google Play Console, bude potřeba nastavit reálná ID trofejí a upravit příslušnou sekci v `PrivacyPolicyDialog.kt`.
+3. **Offline sandbox testování**: Pro lokální spouštění čistých unit testů bez stahování Robolectric SDK v offline prostředí doporučujeme spouštět `EconomySimulationTest`, `TenderEconomyTest`, `GameEventSystemTest` a `SeasonManagerTest` cíleně.

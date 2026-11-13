@@ -1,11 +1,13 @@
 package com.example.dopravce.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -21,7 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.dopravce.model.GameState
+import com.example.dopravce.model.*
 import com.example.dopravce.ui.components.*
 import com.example.ui.theme.*
 import java.text.NumberFormat
@@ -59,6 +61,13 @@ fun MainMenuScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showRestoreBackupConfirmDialog by remember { mutableStateOf(false) }
 
+    // Sezónní efekty počasí na úvodní obrazovce
+    var seasonalEffectsEnabled by remember { mutableStateOf(true) }
+    var seasonDateMode by remember { mutableStateOf(SeasonDateMode.REAL_DATE) }
+    var manualSeasonOverride by remember { mutableStateOf<Season?>(null) }
+    val currentSeason = manualSeasonOverride ?: SeasonManager.determineSeason(mode = seasonDateMode, gameRound = state.currentRound)
+    val seasonDateLabel = SeasonManager.getFormattedSeasonDate(mode = seasonDateMode, gameRound = state.currentRound)
+
     // Dialog state for new game
     var initialNameInput by remember { mutableStateOf("RegioBohemia s.r.o.") }
     var selectedRounds by remember { mutableStateOf(25) }
@@ -70,6 +79,11 @@ fun MainMenuScreen(
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center
     ) {
+        // 1. Částicový sezónní efekt na pozadí (padající listí / sněžení / kvítí / slunce)
+        SeasonalAtmosphereOverlay(
+            season = currentSeason,
+            isEnabled = seasonalEffectsEnabled
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -142,6 +156,34 @@ fun MainMenuScreen(
                             color = DispatchStatusPositive,
                             letterSpacing = 0.8.sp
                         )
+                    }
+
+                    // Sezónní informační badge s možností nastavení
+                    Surface(
+                        onClick = { showSettingsDialog = true },
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        modifier = Modifier.testTag("season_indicator_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(currentSeason.emoji, fontSize = 14.sp)
+                            Text(
+                                text = "$seasonDateLabel • ${currentSeason.displayName}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Icon(
+                                imageVector = if (seasonalEffectsEnabled) Icons.Default.AutoAwesome else Icons.Default.VisibilityOff,
+                                contentDescription = if (seasonalEffectsEnabled) "Sezónní efekty aktivní" else "Sezónní efekty vypnuty",
+                                tint = if (seasonalEffectsEnabled) SignalAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
 
@@ -725,6 +767,94 @@ fun MainMenuScreen(
                             onCheckedChange = { onToggleShowMenuOnStart(it) },
                             modifier = Modifier.testTag("setting_show_menu_on_start_switch")
                         )
+                    }
+
+                    HorizontalDivider()
+
+                    // Nastavení: Sezónní efekty počasí na pozadí
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sezónní efekty počasí na pozadí",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Jemné padající listí na podzim, sněžení v zimě, kvítí na jaře a sluneční třpyt v létě.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = seasonalEffectsEnabled,
+                            onCheckedChange = { seasonalEffectsEnabled = it },
+                            modifier = Modifier.testTag("setting_seasonal_effects_switch")
+                        )
+                    }
+
+                    if (seasonalEffectsEnabled) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Řídit období podle:",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = seasonDateMode == SeasonDateMode.REAL_DATE && manualSeasonOverride == null,
+                                    onClick = {
+                                        seasonDateMode = SeasonDateMode.REAL_DATE
+                                        manualSeasonOverride = null
+                                    },
+                                    label = { Text("Reálné datum", fontSize = 11.sp) },
+                                    leadingIcon = { Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(13.dp)) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = seasonDateMode == SeasonDateMode.GAME_ROUND && manualSeasonOverride == null,
+                                    onClick = {
+                                        seasonDateMode = SeasonDateMode.GAME_ROUND
+                                        manualSeasonOverride = null
+                                    },
+                                    label = { Text("Herní kolo", fontSize = 11.sp) },
+                                    leadingIcon = { Icon(Icons.Default.DirectionsTransit, contentDescription = null, modifier = Modifier.size(13.dp)) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Náhled konkrétního období:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Season.entries.forEach { s ->
+                                    FilterChip(
+                                        selected = currentSeason == s,
+                                        onClick = {
+                                            manualSeasonOverride = if (manualSeasonOverride == s) null else s
+                                        },
+                                        label = { Text("${s.emoji} ${s.displayName}", fontSize = 10.sp) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider()

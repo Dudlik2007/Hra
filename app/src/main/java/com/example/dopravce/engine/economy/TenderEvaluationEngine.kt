@@ -51,7 +51,9 @@ object TenderEvaluationEngine {
         val eligibleBids: List<DetailedScoredBid>,
         val ineligibleBids: List<IneligibleBid>,
         val winner: DetailedScoredBid?
-    )
+    ) {
+        val winningBid: TenderBid? get() = winner?.bid
+    }
 
     /**
      * Vygeneruje realistické nabídky AI dopravců ze žebříčku.
@@ -88,10 +90,13 @@ object TenderEvaluationEngine {
                 RouteCategory.FAST -> random.nextDouble(90.0, 160.0)
                 RouteCategory.SUBURBAN -> random.nextDouble(35.0, 75.0)
             }
-            // Objednatel požaduje kompenzaci na pokrytí provozních nákladů minus odhad tržeb
+            // Objednatel požaduje kompenzaci na pokrytí provozních nákladů minus odhad tržeb (v Kč / vlkm)
             val estimatedTicketRev = estimate.estimatedPassengers * baseTicketPrice
             val targetGrossRevenue = estimate.totalOperatingCosts * (1.0 + profitMargin)
-            val aiCompensation = (targetGrossRevenue - estimatedTicketRev).toLong().coerceAtLeast(30_000L)
+            val vlkm = estimate.vlKmPerRound.coerceAtLeast(1)
+            val rawComp = (targetGrossRevenue - estimatedTicketRev).coerceAtLeast(30_000.0)
+            val aiCompPerVlKm = (rawComp / vlkm).coerceIn(40.0, 450.0)
+            val aiCompensation = (aiCompPerVlKm * vlkm).toLong()
 
             TenderBid(
                 id = "bid_${tender.id}_${carrier.id}",
@@ -103,7 +108,8 @@ object TenderEvaluationEngine {
                 plannedTrainSetsCount = plan.neededSetsCount,
                 carsPerSet = plan.carsPerSet,
                 roundSubmitted = tender.roundAnnounced,
-                isPlayerBid = false
+                isPlayerBid = false,
+                requestedCompensationPerVlKm = aiCompPerVlKm
             )
         }
     }

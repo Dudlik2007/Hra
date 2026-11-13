@@ -1,104 +1,126 @@
 # 01. Architektura a technologie
 
-Tento dokument detailně popisuje softwarovou architekturu, použité knihovny a datové toky v aplikaci **Dopravce**.
+Tento dokument detailně popisuje softwarovou architekturu, použité knihovny, modulární rozdělení kódu a datové toky v aplikaci **Dopravce** (verze 13.0).
 
 ---
 
 ## 1. Architektonický přehled (MVVM & UDF)
 
-Aplikace je postavena na moderním doporučeném vzoru pro Android: **Model-View-ViewModel (MVVM)** s jednosměrným tokem dat (**Unidirectional Data Flow – UDF**).
+Aplikace je postavena na doporučeném vzoru pro moderní Android: **Model-View-ViewModel (MVVM)** s jednosměrným tokem dat (**Unidirectional Data Flow – UDF**) a oddělenou ekonomickou výpočetní vrstvou.
 
 ```
-┌────────────────────────────────────────────────────────┐
-│                   UI LAYER (Compose)                   │
-│  MainActivity ───► Navigace / Obrazovky (Screens)       │
-│  ↑                   │ (Uživatelské akce / Eventy)    │
-│  │ (StateFlow)       ▼                                │
-├────────────────────────────────────────────────────────┤
-│                 VIEWMODEL LAYER                        │
-│  GameViewModel                                         │
-│  - StateFlow<GameState>                                │
-│  - StateFlow<AppScreen>                                │
-│  - Byznys logika, simulace kola, validace               │
-├────────────────────────────────────────────────────────┤
-│                   DATA & MODEL LAYER                   │
-│  GameRepository (Ukládání/Načítání JSON SharedPreferences)│
-│  Katalogy: TrainCatalog, RouteCatalog, EventCatalog... │
-│  Doménové modely: GameState, OwnedTrainUnit, atd.      │
-└────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────┐
+│                        UI LAYER (Compose)                      │
+│  MainActivity ───► Navigace (AppScreen) / Screens / Dialogs    │
+│  ↑                   │ (Uživatelské akce / Eventy)            │
+│  │ (StateFlow)       ▼                                         │
+├────────────────────────────────────────────────────────────────┤
+│                        VIEWMODEL LAYER                         │
+│  GameViewModel                                                 │
+│  - StateFlow<GameState>                                        │
+│  - StateFlow<AppScreen>                                        │
+│  - StateFlow<List<HallOfFameRecord>>                           │
+│  - StateFlow<String?> (userMessage)                            │
+│  - StateFlow<Boolean> (showMainMenuOnStart)                    │
+├────────────────────────────────────────────────────────────────┤
+│                    DOMAIN & ECONOMY ENGINE                     │
+│  InfrastructureCostCalculator (Sazebník SŽ 2027, Příloha C)    │
+│  TenderCostEstimateCalculator (Odhad nákladů a elasticity)     │
+│  TenderEvaluationEngine       (Vícekriteriální tendry a AI)    │
+├────────────────────────────────────────────────────────────────┤
+│                      DATA & MODEL LAYER                        │
+│  GameRepository (Serializace/Deserializace JSON SharedPrefs)   │
+│  Katalogy: TrainCatalog, RouteCatalog, EventCatalog,           │
+│            AchievementCatalog, CarrierCatalog, D1QuestionBank  │
+│  Doménové modely: GameState, OwnedTrainUnit, ActiveContract... │
+└────────────────────────────────────────────────────────────────┘
 ```
 
 ### Klíčové principy:
-1. **Jediný zdroj pravdy (Single Source of Truth)**: Veškerý stav simulace je koncentrován v neměnné datové třídě `GameState`.
-2. **Imutabilita**: Každá změna stavu vytváří novou instanci `GameState` pomocí metody `.copy(...)`. Tím je zaručena determinističnost a eliminovány souběhy.
-3. **Reaktivita**: Změna stavu emituje novou hodnotu do `MutableStateFlow<GameState>`, na kterou reagují Compose composables odebírané pomocí `collectAsStateWithLifecycle()`.
+1. **Jediný zdroj pravdy (Single Source of Truth)**: Veškerý herní stav je soustředěn v neměnné datové třídě `GameState`.
+2. **Imutabilita**: Každá operace vytváří novou instanci `GameState` pomocí `.copy(...)`.
+3. **Reaktivita**: `MutableStateFlow<GameState>` emituje aktualizace do Compose UI odebíraného pomocí `collectAsStateWithLifecycle()`.
+4. **Bezpečný fallback výpočtů**: Ekonomický engine (`engine/economy/`) je čistě v Kotlinu bez závislosti na Android SDK, takže jej lze deterministicky testovat v rychlých JVM unit testech.
 
 ---
 
 ## 2. Uživatelské rozhraní (Jetpack Compose)
 
-Celé uživatelské rozhraní je vybudováno čistě v **Jetpack Compose** bez použití starých XML layoutů.
+Celé rozhraní je napsáno v **Jetpack Compose** bez použití XML layoutů.
 
-### Theming a vizuální styl
-- **Material 3 (M3)**: Aplikace využívá dynamický tmavý motiv (`DarkColorScheme`) navržený speciálně pro prostředí drážního dispečinku:
-  - *Pozadí*: Hluboká modro-šedá / antracitová (`#0B131E`, `#101E2E`)
-  - *Primární akcenty*: Bezpečnostní železniční žlutá/oranžová a tyrkysová (`#00C9A7`, `#FFB300`)
-  - *Karty a panely*: Mírně vyvýšené kontejnery se zaoblením 16–20 dp a jemnými rámečky
-- **Edge-to-Edge**: Aplikace podporuje bezokrajové zobrazení pomocí `enableEdgeToEdge()` s korektním zpracováním systémových lišt (`WindowInsets.safeDrawing`).
+### Theming a Dispatch Design System
+- **Material 3 + vlastní Dispatch paleta (`ui/theme/`)**:
+  - `Color.kt`, `Type.kt`, `Shape.kt`, `Spacing.kt`, `Theme.kt`
+  - *Základní tmavé plochy*: `DispatchDarkBase` (`#0A192F`), `DispatchNavySurface` (`#0F172A`), `DispatchPanel` (`#132238`), `DispatchCardSurface` (`#1E293B`)
+  - *Stavové barvy*: `SignalGreen` / `DispatchStatusPositive` (`#10B981`), `SignalAmber` / `DispatchStatusWarning` (`#F59E0B`), `SignalRed` / `DispatchStatusCritical` (`#EF4444` / `#E11D48`), `DispatchStatusInfo` (`#0284C7`)
+  - *Modulové akcenty*: Každá hlavní sekce má vlastní identifikační barvu (`ModuleDispatchColor`, `ModuleDepotColor`, `ModuleRoutesColor`, `ModulePersonnelColor`, `ModuleFinanceColor`, `ModuleOfficeColor`, `ModuleLeaderboardColor`)
+- **SDílené komponenty (`ui/components/DispatchDesignSystem.kt`)**: Jednotná tlačítka (`DispatchButton`), karty (`DispatchCard`), stavové čipy a hlavičky.
+- **Responzivní a adaptivní rozložení (`MainActivity.kt`)**:
+  - Podpora bezokrajového zobrazení pomocí `enableEdgeToEdge()` a `WindowInsets.safeDrawing`.
+  - Na telefonech (`maxWidth < 720.dp`) se používá spodní `NavigationBar`, na tabletech (`maxWidth >= 720.dp`) boční `NavigationRail`.
+  - Na obrazovce `RoutesScreen` je celá stránka sjednocena do jednoho plynule rolovatelného kontejneru (`LazyColumn`), takže se při posunu posouvá celá obrazovka včetně banneru a filtrů.
 
-### Struktura obrazovek (`ui/screens/`)
-Aplikace nepoužívá těžkopádný fragmentový backstack, nýbrž odlehčenou typově bezpečnou navigaci řízenou `AppScreen`:
+### Sezónní atmosféra (`SeasonModels.kt` & `SeasonalAtmosphereOverlay.kt`)
+- Aplikace obsahuje systém čtyř ročních období (`SPRING`, `SUMMER`, `AUTUMN`, `WINTER`) vypočítávaný přes `SeasonManager.determineSeason(...)` buď podle reálného data (`SeasonDateMode.REAL_DATE`), nebo podle herního kola (`SeasonDateMode.GAME_ROUND`, kdy 1 kolo = 1 měsíc).
+- V `MainMenuScreen` vykresluje `SeasonalAtmosphereOverlay` na `Canvas` částicové efekty (sněžení, padající listí, okvětní lístky, sluneční třpyt) s možností zapnutí/vypnutí či volby režimu.
+
+### Struktura obrazovek (`AppScreen`)
+Navigace je řízena stavem `StateFlow<AppScreen>` v `GameViewModel` s ošetřením systémového tlačítka Zpět (`BackHandler`):
 
 | Obrazovka (`AppScreen`) | Účel a funkce |
 |---|---|
-| `DASHBOARD` | Hlavní přehled dispečinku, rychlý stav paliva, stav depa, aktivní linky, tlačítko pro spuštění vyhodnocení kola |
-| `STORY_OFFICE` | Úvodní interaktivní rozhovor na Drážním úřadě (Ing. Votruba), formulář JOB, zkouška D1, vydání licence |
-| `DEPOT` | Správa vozového parku, nákup nových a ojetých vozů v bazaru, údržba a revize, řazení vozů do souprav, instalace ETCS a Wi-Fi, přejmenování vlaků |
-| `ROUTES` | Přehled železniční sítě ČR, účast ve výběrových řízeních krajů a MDČR, přiřazování souprav a personálu na tratě |
-| `PERSONNEL` | Nábor a správa strojvedoucích, vlakvedoucích a průvodčích, rozpis mezd, přiřazení k vlakům a linkám |
-| `FINANCE` | Finanční bilance společnosti, nákup motorové nafty a elektřiny, sjednání bankovních úvěrů, doplňkové služby pro cestující |
-| `LEADERBOARD` | Žebříček dopravců a Síň slávy zaznamenávající nejlepší dosažená skóre a finanční výsledky |
-| `ACHIEVEMENTS` | Seznam herních úspěchů a trofejí rozdělených do kategorií |
-| `SUMMARY` | Přehledné grafické vyhodnocení právě dokončeného kola (tržby, dotace, náklady SŽ, personál, spotřeba paliva) |
-| `GAME_OVER` | Konec hry (bankrot nebo dosažení limitu kol 25/50) s možností pokračovat v neomezeném režimu (Endless Mode) |
+| `MAIN_MENU` | Úvodní obrazovka (`MainMenuScreen`), pokračování v uložené kariéře, založení nové hry (15 / 25 kol / Nekonečný režim), správa záloh, nastavení a sezónní atmosféra |
+| `DASHBOARD` | Hlavní dispečink (`DashboardScreen`), rychlý přehled paliva, vozového parku, aktivních linek, spuštění vyhodnocení kola a návod |
+| `STORY_OFFICE` | Drážní úřad (`DrazniUradScreen`) – Kolo 0 s radou Ing. Votrubou, žádost o JOB, vyřízení licence dopravce |
+| `DEPOT` | Modulárně rozdělené Vozové depo (`DepotScreen` + `ui/screens/depot/`): `MyVehiclesView`, `NewVehiclesView`, `UsedMarketView`, `TrainFormationView`, `DepotDialogs` |
+| `ROUTES` | Železniční síť a soutěže (`RoutesScreen`), aktivní smlouvy, výběrová řízení krajů a MDČR, přehled tratí obsazených konkurencí a `TenderCompetitionArenaDialog` |
+| `PERSONNEL` | Nábor a správa strojvedoucích (včetně zkoušky D1 v `DriverLicenseDialog`), vlakvedoucích a průvodčích (`PersonnelScreen`) |
+| `FINANCE` | Nákup nafty, elektřiny a kávy, doplňkové palubní služby, bankovní úvěry a jejich předčasné splácení (`FinanceScreen`) |
+| `LEADERBOARD` | Žebříček dopravců (hráč vs. 6 AI dopravců) a Síň slávy (`LeaderboardScreen`) |
+| `ACHIEVEMENTS` | Katalog 12 herních úspěchů a trofejí (`AchievementsScreen`) |
+| `SUMMARY` | Finanční a provozní uzávěrka právě ukončeného kola (`SummaryScreen`) |
+| `GAME_OVER` | Konec kampaně nebo bankrot (`GameOverScreen`), zápis do Síně slávy a možnost pokračovat v Nekonečném režimu |
 
 ---
 
 ## 3. Správa stavu (`GameViewModel`)
 
-Třída `GameViewModel` rozšiřuje `AndroidViewModel` a spravuje životní cyklus herního stavu.
-
-### Klíčové StateFlow toky:
-- `val gameState: StateFlow<GameState>` – kompletní stav probíhající hry.
-- `val currentScreen: StateFlow<AppScreen>` – aktuálně zobrazená obrazovka.
-- `val hallOfFame: StateFlow<List<HallOfFameRecord>>` – uložené historické rekordy.
-- `val userMessage: StateFlow<String?>` – jedno-shot notifikace pro zobrazení v toastu či snackbaru.
+Třída `GameViewModel` rozšiřuje `AndroidViewModel` a řídí veškerou herní logiku:
+- `val gameState: StateFlow<GameState>` – kompletní neměnný stav hry.
+- `val currentScreen: StateFlow<AppScreen>` – aktivní obrazovka.
+- `val hallOfFame: StateFlow<List<HallOfFameRecord>>` – seznam historických rekordů.
+- `val userMessage: StateFlow<String?>` – jednorázové zprávy pro `Snackbar`.
+- `val showMainMenuOnStart: StateFlow<Boolean>` – předvolba zobrazení hlavního menu při spuštění aplikace.
+- Deterministické testování je umožněno přes `randomSource` a `setRandomSource(random)`.
 
 ### Automatická perzistence:
-Při každé významné hráčské akci (nákup vlaku, přejmenování, podepsání smlouvy, vyhodnocení kola) je volána privátní metoda `persist()`, která asynchronně nebo okamžitě provede serializaci do `GameRepository`.
+Každá důležitá akce (nákup/prodej/oprava vlaku, sestavení soupravy, podání nabídky do tendru, nábor personálu, řešení události, vyhodnocení kola) volá metodu `persist()`, která asynchronně ukládá `GameState` do `GameRepository`.
 
 ---
 
 ## 4. Datová vrstva a perzistence (`GameRepository`)
 
-Aplikace ukládá postup do privátních `SharedPreferences` s klíčem `"dopravce_game_prefs"` ve formátu strukturovaného **JSON**.
+Aplikace ukládá herní stav a Síň slávy lokálně do privátních `SharedPreferences` pod názvem `"dopravce_game_prefs"` ve formátu **JSON** (pomocí `org.json.JSONObject` a `JSONArray`).
 
-### Ukládané entity:
-- Základní stav firmy: název, hotovost v pokladně, zásoby paliva a energie, pytle kávy, reputace a spokojenost
-- Stav úředních povolení: `hasSafetyCertificate`, `hasTransportLicense`
-- Kolekce vlastněných vozidel: specifikace, stav opotřebení, nájezd v km, instalované ETCS/Wi-Fi, připojené vozy, vlastní jméno
-- Aktivní smlouvy na linky: ID trati, přiřazené soupravy a personál, zbývající kola smlouvy
-- Zaměstnanci: strojvedoucí s licencí a zkušenostmi, vlakvedoucí a průvodčí
-- Nabídka bazaru: generovaná dynamicky s každým kolem
-- Bankovní úvěry: výše jistiny, zbývající splátky a úroky
-- Odemčené trofeje: množina ID získaných ocenění
-- Síň slávy: pole dokončených her s dosaženým skóre, tržbami a přepravenými cestujícími
+### Klíče v `SharedPreferences`:
+- `saved_state` – aktuální uložená pozice.
+- `saved_state_backup` – automatická záloha předchozí platné pozice vytvářená před každým novým zápisem.
+- `saved_state_pre_restore` – záloha původní primární pozice před obnovením ze zálohy (`restoreBackupSafely()`).
+- `saved_state_corrupted` – forenzní archivace nečitelného JSONu při selhání deserializace.
+- `hall_of_fame` – pole záznamů Síně slávy.
+- `show_main_menu_on_start` – boolean nastavení zobrazení úvodního menu.
+
+### Ukládané entity v `GameState`:
+- Základní parametry firmy: název, `hasChosenInitialName`, hotovost, zásoby nafty/elektřiny/kávy, reputace, spokojenost, oprávnění (`hasSafetyCertificate`, `hasTransportLicense`), režim kampaně (`maxRounds`, `isEndlessMode`, `gameModeRounds`).
+- Vozový park (`ownedTrains`), bazar (`usedMarketListings`), palubní služby (`activeServices`) a bankovní úvěry (`activeLoans`).
+- Smlouvy a tendry: aktivní smlouvy hráče (`activeContracts`), otevřené soutěže (`availableTenders`), podané nabídky (`submittedBids`), smlouvy konkurence (`competitorContracts`) a historie výsledků linek (`roundResultsHistory`, ukládá se posledních 50 záznamů v JSONu).
+- Události: rozpracovaná aktivní událost (`currentActiveEvent`), poslední výsledek (`lastEventOutcome`) a mapa čekacích dob (`eventCooldowns`).
+- Zaměstnanci (`drivers`, `conductors`), poslední souhrn kola (`lastRoundSummary`) a odemčené trofeje (`unlockedAchievementIds`).
 
 ---
 
-## 5. Google Play Hry a bezpečný offline režim
+## 5. Google Play Hry a offline režim (`PlayGamesManager`)
 
-Systém úspěchů a žebříčků je zapouzdřen ve třídě `PlayGamesManager`:
-- **Safe Fallback**: V prostředí emulátoru nebo na zařízeních bez Google Play Services aplikace automaticky detekuje nedostupnost služeb a přepne se do bezpečného lokálního režimu (Local-Only Mode).
-- **Prevence Binder selhání**: Inicializace neblokuje hlavní UI vlákno a nezpůsobuje pád na `FAILED BINDER TRANSACTION`.
-- Hráč má plný přístup ke všem trofejím a síni slávy i bez připojení k internetu či přihlášení k účtu Google.
+Integrace Google Play Games je zapouzdřena v objektu `PlayGamesManager`:
+- **Lokální offline režim**: V aktuální verzi běží aplikace záměrně v bezpečném lokálním režimu (`_isSdkAvailable = false`, `_isSignedIn = false`), aby nedocházelo ke zbytečné komunikaci s IPC Binderem ani ke sběru dat třetími stranami.
+- Veškeré herní úspěchy (`AchievementCatalog`) i žebříčky (`HallOfFameRecord` a `CarrierCatalog`) fungují plně lokálně bez nutnosti připojení k internetu.

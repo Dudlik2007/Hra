@@ -2,6 +2,7 @@ package com.example.dopravce.ui.components
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -532,11 +533,23 @@ fun TenderCompetitionArenaDialog(
                                                 fontSize = 10.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                            val runs = tender.requirements.runsPerRound
+                                            val vlkm = (runs * route.distanceKm).coerceAtLeast(1)
+                                            val compPerVlKm = if (scoredItem.bid.requestedCompensationPerVlKm > 0.0) {
+                                                scoredItem.bid.requestedCompensationPerVlKm
+                                            } else {
+                                                scoredItem.bid.requestedCompensationPerRound.toDouble() / vlkm
+                                            }
                                             Text(
-                                                text = "${numberFormat.format(scoredItem.bid.requestedCompensationPerRound)} Kč / kolo",
+                                                text = "${compPerVlKm.roundToInt()} Kč / vlkm",
                                                 fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = if (isWinnerCard) SignalGreen else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "(${numberFormat.format(scoredItem.bid.requestedCompensationPerRound)} Kč / kolo)",
+                                                fontSize = 9.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
 
