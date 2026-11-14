@@ -357,6 +357,31 @@ object TenderEvaluationEngine {
     }
 
     /**
+     * Realistická očekávaná průměrná obsazenost v tendru v rozmezí 30–50 % (průměr vždy pod 50 %)
+     * podle druhu linky a základní poptávky tratě.
+     */
+    fun expectedOccupancyRange(route: RailwayRoute): Pair<Int, Int> {
+        return when (route.category) {
+            RouteCategory.EXPRESS -> if (route.avgPassengerDemand >= 245) 44 to 50 else 42 to 48
+            RouteCategory.FAST -> if (route.avgPassengerDemand >= 150) 38 to 44 else 36 to 42
+            RouteCategory.SUBURBAN -> if (route.avgPassengerDemand >= 140) 32 to 38 else 30 to 34
+        }
+    }
+
+    /**
+     * Aktualizuje starší uložené podmínky trhu (> 52 % max / >= 50 % průměr) na nový model 30–50 %.
+     */
+    fun normalizeLegacyMarketConditions(route: RailwayRoute, mc: TenderMarketConditions): TenderMarketConditions {
+        val avg = (mc.minOccupancyPercent + mc.maxOccupancyPercent) / 2.0
+        return if (avg >= 50.0 || mc.maxOccupancyPercent > 52) {
+            val (minOcc, maxOcc) = expectedOccupancyRange(route)
+            mc.copy(minOccupancyPercent = minOcc, maxOccupancyPercent = maxOcc)
+        } else {
+            mc
+        }
+    }
+
+    /**
      * Vytvoří novou instanci soutěže pro zadanou linku a kolo.
      */
     fun generateTenderForRoute(route: RailwayRoute, round: Int): RouteTender {
@@ -381,17 +406,10 @@ object TenderEvaluationEngine {
             }
         )
         val seed = (route.id.hashCode() * 31 + round)
+        val (minOcc, maxOcc) = expectedOccupancyRange(route)
         val cond = TenderMarketConditions(
-            minOccupancyPercent = when (route.category) {
-                RouteCategory.EXPRESS -> 50
-                RouteCategory.FAST -> 45
-                RouteCategory.SUBURBAN -> 40
-            },
-            maxOccupancyPercent = when (route.category) {
-                RouteCategory.EXPRESS -> 85
-                RouteCategory.FAST -> 80
-                RouteCategory.SUBURBAN -> 75
-            },
+            minOccupancyPercent = minOcc,
+            maxOccupancyPercent = maxOcc,
             basePunctualityPercent = when (route.category) {
                 RouteCategory.EXPRESS -> 93
                 RouteCategory.FAST -> 91

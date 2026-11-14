@@ -32,55 +32,92 @@ class TenderEconomyTest {
     }
 
     @Test
-    fun testTicketPriceElasticityOnDemand() {
-        val route = RouteCatalog.ROUTE_162 // Rakovník – Kralovice, distance 27km, ticketPrice 45.0
+    fun testOskmRevenueScalingAndCategoryYields() {
+        val suburbanRoute = RouteCatalog.ROUTE_S11
+        val fastRoute = RouteCatalog.ROUTE_R16
+        val expressRoute = RouteCatalog.ROUTE_EX1
+
+        assertEquals(0.75, TenderCostEstimateCalculator.getPlayerOskmYield(RouteCategory.SUBURBAN), 0.001)
+        assertEquals(0.80, TenderCostEstimateCalculator.getPlayerOskmYield(RouteCategory.FAST), 0.001)
+        assertEquals(0.86, TenderCostEstimateCalculator.getPlayerOskmYield(RouteCategory.EXPRESS), 0.001)
+        assertTrue(expressRoute.category.baseOskmYield > fastRoute.category.baseOskmYield)
+        assertTrue(fastRoute.category.baseOskmYield > suburbanRoute.category.baseOskmYield)
+
         val req = TenderRequirements(
             dailyTrainPairs = 6,
             requiredCapacityPerTrain = 120,
             requiredTraction = TractionType.DIESEL
         )
-        val cond = TenderMarketConditions(
-            minOccupancyPercent = 50,
-            maxOccupancyPercent = 70,
+        val lowOccCond = TenderMarketConditions(
+            minOccupancyPercent = 24,
+            maxOccupancyPercent = 34,
+            basePunctualityPercent = 90,
+            randomSeed = 42
+        )
+        val highOccCond = TenderMarketConditions(
+            minOccupancyPercent = 42,
+            maxOccupancyPercent = 48,
             basePunctualityPercent = 90,
             randomSeed = 42
         )
 
-        // Baseline price: 45 Kč
-        val baselineEstimate = TenderCostEstimateCalculator.calculateEstimate(
-            route = route,
+        val singleCarEstimate = TenderCostEstimateCalculator.calculateEstimate(
+            route = suburbanRoute,
             requirements = req,
-            marketConditions = cond,
-            bidTicketPrice = 45.0,
-            bidCompensationPerRound = 120_000L
+            marketConditions = highOccCond,
+            bidCompensationPerRound = 120_000L,
+            proposedVehicleSpecIds = listOf("spec_810") // 55 seats
+        )
+        val largerConsistEstimate = TenderCostEstimateCalculator.calculateEstimate(
+            route = suburbanRoute,
+            requirements = req,
+            marketConditions = highOccCond,
+            bidCompensationPerRound = 120_000L,
+            proposedVehicleSpecIds = listOf("spec_810", "spec_btax") // 111 seats
+        )
+        val lowOccupancyEstimate = TenderCostEstimateCalculator.calculateEstimate(
+            route = suburbanRoute,
+            requirements = req,
+            marketConditions = lowOccCond,
+            bidCompensationPerRound = 120_000L,
+            proposedVehicleSpecIds = listOf("spec_810", "spec_btax")
         )
 
-        // Expensive price: 90 Kč (2x price)
-        val expensiveEstimate = TenderCostEstimateCalculator.calculateEstimate(
-            route = route,
-            requirements = req,
-            marketConditions = cond,
-            bidTicketPrice = 90.0,
-            bidCompensationPerRound = 120_000L
-        )
+        assertTrue("Větší kapacita soupravy musí generovat vyšší přepravní výkon (oskm)", largerConsistEstimate.annualOskm > singleCarEstimate.annualOskm)
+        assertTrue("Vyšší průměrná obsazenost musí přinést vyšší tržby z oskm", largerConsistEstimate.ticketRevenue > lowOccupancyEstimate.ticketRevenue)
+        assertEquals(largerConsistEstimate.monthlyOskm * 12L, largerConsistEstimate.annualOskm)
 
-        // Cheap price: 25 Kč (discounted)
-        val cheapEstimate = TenderCostEstimateCalculator.calculateEstimate(
-            route = route,
-            requirements = req,
-            marketConditions = cond,
-            bidTicketPrice = 25.0,
-            bidCompensationPerRound = 120_000L
-        )
+        // Ověření realistické průměrné obsazenosti 30–50 % (pod 50 %) podle druhu linky
+        val subTender = TenderEvaluationEngine.generateTenderForRoute(suburbanRoute, 1)
+        val fastTender = TenderEvaluationEngine.generateTenderForRoute(fastRoute, 1)
+        val expTender = TenderEvaluationEngine.generateTenderForRoute(expressRoute, 1)
 
-        // Elasticity property: Cheap price attracts more passengers, expensive price repels passengers
-        assertTrue("Levnější jízdné musí přilákat více cestujících než standardní", cheapEstimate.estimatedPassengers > baselineEstimate.estimatedPassengers)
-        assertTrue("Dražší jízdné musí odradit část cestujících", expensiveEstimate.estimatedPassengers < baselineEstimate.estimatedPassengers)
+        val subAvg = (subTender.marketConditions.minOccupancyPercent + subTender.marketConditions.maxOccupancyPercent) / 2.0
+        val fastAvg = (fastTender.marketConditions.minOccupancyPercent + fastTender.marketConditions.maxOccupancyPercent) / 2.0
+        val expAvg = (expTender.marketConditions.minOccupancyPercent + expTender.marketConditions.maxOccupancyPercent) / 2.0
+
+        assertTrue("Příměstská linka musí mít průměrnou obsazenost v 30..49 % ($subAvg)", subAvg in 30.0..49.9 && subAvg < 50.0)
+        assertTrue("Rychlíková linka musí mít průměrnou obsazenost v 30..49 % ($fastAvg)", fastAvg in 30.0..49.9 && fastAvg < 50.0)
+        assertTrue("Expresní linka musí mít průměrnou obsazenost v 30..49 % ($expAvg)", expAvg in 30.0..49.9 && expAvg < 50.0)
+        assertTrue("Expresní linky mají vyšší obsazenost než rychlíky a ty vyšší než osobní/příměstské", subAvg < fastAvg && fastAvg < expAvg)
+
+        RouteCatalog.allRoutes.forEach { route ->
+            val t = TenderEvaluationEngine.generateTenderForRoute(route, 1)
+            val mc = t.marketConditions
+            val avg = (mc.minOccupancyPercent + mc.maxOccupancyPercent) / 2.0
+            assertTrue("${route.code}: min (${mc.minOccupancyPercent}) >= 30", mc.minOccupancyPercent >= 30)
+            assertTrue("${route.code}: max (${mc.maxOccupancyPercent}) <= 50", mc.maxOccupancyPercent <= 50)
+            assertTrue("${route.code}: avg ($avg) < 50", avg < 50.0)
+        }
+
+        val legacyMc = TenderMarketConditions(minOccupancyPercent = 45, maxOccupancyPercent = 80, basePunctualityPercent = 91, randomSeed = 77)
+        val normalizedMc = TenderEvaluationEngine.normalizeLegacyMarketConditions(fastRoute, legacyMc)
+        assertTrue("Starý rozsah obsazenosti se musí znormalizovat do 30..50 %", normalizedMc.maxOccupancyPercent <= 50 && normalizedMc.minOccupancyPercent >= 30)
     }
 
     @Test
     fun testInfrastructureCostCalculatorSZ2027Tariff() {
-        val route = RouteCatalog.ROUTE_162
+        val route = RouteCatalog.ROUTE_S11
         // Single 810 railcar: weight approx 20 t, 55 seats
         val train810 = OwnedTrainUnit(
             id = "train_1",
@@ -105,7 +142,7 @@ class TenderEconomyTest {
 
     @Test
     fun testTenderTrainPlanCalculation() {
-        val route = RouteCatalog.ROUTE_162
+        val route = RouteCatalog.ROUTE_S11
         val req = TenderRequirements(
             dailyTrainPairs = 8,
             requiredCapacityPerTrain = 150,
@@ -120,7 +157,7 @@ class TenderEconomyTest {
 
     @Test
     fun testTenderEvaluationEnginePicksBestBid() {
-        val route = RouteCatalog.ROUTE_162
+        val route = RouteCatalog.ROUTE_S11
         val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
 
         val playerBid = TenderBid(
@@ -169,7 +206,7 @@ class TenderEconomyTest {
     @Test
     fun testTenderReplenishmentKeepsTargetCount() {
         val existingTenders = emptyList<RouteTender>()
-        val activeRouteIds = setOf(RouteCatalog.ROUTE_162.id)
+        val activeRouteIds = setOf(RouteCatalog.ROUTE_S11.id)
 
         val replenished = TenderEvaluationEngine.replenishAvailableTenders(
             currentTenders = existingTenders,
@@ -186,7 +223,7 @@ class TenderEconomyTest {
 
     @Test
     fun testElectricTrainCannotOperateDieselRouteInComprehensiveEvaluation() {
-        val dieselRoute = RouteCatalog.ROUTE_162 // Diesel route Rakovník - Kralovice
+        val dieselRoute = RouteCatalog.ROUTE_S11 // Diesel route Rakovník - Kralovice
         val tender = TenderEvaluationEngine.generateTenderForRoute(dieselRoute, round = 1)
 
         val electricBid = TenderBid(
@@ -270,7 +307,7 @@ class TenderEconomyTest {
 
     @Test
     fun testCentralTenderEvaluationConsistency() {
-        val route = RouteCatalog.ROUTE_162
+        val route = RouteCatalog.ROUTE_S11
         val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
 
         val playerBid = TenderBid(
@@ -310,7 +347,7 @@ class TenderEconomyTest {
 
     @Test
     fun testIneligibleBidderCannotWin() {
-        val route = RouteCatalog.ROUTE_162
+        val route = RouteCatalog.ROUTE_S11
         val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
 
         val insolventPlayerBid = TenderBid(

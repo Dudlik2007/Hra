@@ -468,7 +468,7 @@ fun TenderCompetitionArenaDialog(
                                                     }
                                                 }
                                                 Text(
-                                                    text = "Soupravy: ${scoredItem.bid.plannedTrainSetsCount}x (${scoredItem.bid.carsPerSet} vozů) • Jízdné: ${scoredItem.bid.ticketPrice.toInt()} Kč",
+                                                    text = "Soupravy: ${scoredItem.bid.plannedTrainSetsCount}× (${scoredItem.bid.carsPerSet} vozů)",
                                                     fontSize = 10.5.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )

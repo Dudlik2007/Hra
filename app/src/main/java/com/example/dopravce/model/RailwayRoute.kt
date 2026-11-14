@@ -1,9 +1,13 @@
 package com.example.dopravce.model
 
-enum class RouteCategory(val code: String, val title: String) {
-    SUBURBAN("S", "Příměstské (S)"),
-    FAST("R", "Rychlíky (R)"),
-    EXPRESS("Ex", "Expresy (Ex)")
+enum class RouteCategory(
+    val code: String,
+    val title: String,
+    val baseOskmYield: Double
+) {
+    SUBURBAN("S", "Příměstské (S)", 0.75),
+    FAST("R", "Rychlíky (R)", 0.80),
+    EXPRESS("Ex", "Expresy (Ex)", 0.86)
 }
 
 data class RailwayRoute(
@@ -33,7 +37,7 @@ data class RailwayRoute(
     val roundVlKm: Int get() = distanceKm * totalRoundTrips
 
     /**
-     * Standard passenger line code designation (e.g. "S2", "EX1", "R16", "S58").
+     * Standard passenger line code designation (e.g. "S2", "EX1", "R16", "S11").
      */
     val lineDesignation: String get() {
         val firstPart = code.split("/").first().trim()
@@ -94,29 +98,6 @@ data class ActiveContract(
 }
 
 object RouteCatalog {
-    // Regionální linka S58 / trať 162
-    val ROUTE_162 = RailwayRoute(
-        id = "route_162",
-        code = "S58 / Trať 162",
-        category = RouteCategory.SUBURBAN,
-        name = "Rakovník – Kralovice u Rakovníka",
-        fromStation = "Rakovník",
-        toStation = "Kralovice u Rakovníka",
-        distanceKm = 27,
-        dailyTrips = 4,
-        traction = TractionType.DIESEL,
-        avgPassengerDemand = 38,
-        requiredCapacity = 45,
-        requiresLowFloor = false,
-        requiresEtcs = false,
-        trackRentalCost = 14.50,
-        subsidyPerVlKm = 48.0,
-        ticketPrice = 42.0,
-        description = "Klidná regionální lokálka v západních Čechách. Ideální pro motoráky řady 810.",
-        difficulty = "Snadná",
-        availableFromRound = 1
-    )
-
     // =========================================================================
     // EXPRESNÍ LINKY (Ex) - Dálkové páteřní koridory s ETCS
     // =========================================================================
@@ -1624,7 +1605,6 @@ object RouteCatalog {
 
     // Complete catalog of all routes
     val allRoutes = listOf(
-        ROUTE_162,
         // Expresy
         ROUTE_EX1,
         ROUTE_EX2,
@@ -1698,8 +1678,6 @@ object RouteCatalog {
         ROUTE_S99
     )
 
-    val ROUTE_STARTER: RailwayRoute get() = ROUTE_162
-
     fun getById(id: String): RailwayRoute =
-        allRoutes.find { it.id == id } ?: ROUTE_162
+        allRoutes.find { it.id == id } ?: ROUTE_S11
 }

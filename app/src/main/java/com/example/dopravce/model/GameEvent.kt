@@ -48,7 +48,7 @@ object EventCatalog {
         id = "ev_810_breakdown",
         title = "Porucha motoru u Motorového vozu",
         situation = "Na trati došlo k přehřátí chladícího okruhu u motorového vozu. Vlak stojí v mezistaničním úseku s 35 cestujícími na palubě.",
-        location = "Trať 162 (úsek Rakovník – Kralovice)",
+        location = "Regionální trať S11 (úsek Pečky – Kouřim)",
         severity = EventSeverity.CRITICAL,
         category = EventCategory.TECHNICAL,
         minRound = 1,

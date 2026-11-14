@@ -227,18 +227,18 @@ class FullEconomyAuditSimulationTest {
                     val allBids = mutableListOf<TenderBid>()
 
                     // 1a. Rozhodnutí hráče (symetrická ekonomická kalkulace bez čtení cizích nabídek)
-                    val playerBidDecision = evaluateSimulatedPlayerBid(
-                        tender = tender,
-                        route = route,
-                        round = round,
-                        playerCash = playerCash,
-                        playerLoans = playerLoans,
-                        playerUnits = playerUnits,
-                        playerContracts = playerContracts,
-                        market = market,
-                        rng = rng
-                    )
-                    if (!playerBankrupt) {
+                    if (!playerBankrupt && playerContracts.size < 12) {
+                        val playerBidDecision = evaluateSimulatedPlayerBid(
+                            tender = tender,
+                            route = route,
+                            round = round,
+                            playerCash = playerCash,
+                            playerLoans = playerLoans,
+                            playerUnits = playerUnits,
+                            playerContracts = playerContracts,
+                            market = market,
+                            rng = rng
+                        )
                         if (playerBidDecision == null) {
                             accumulators["player"]!!.rejected++
                         } else {
@@ -434,15 +434,21 @@ class FullEconomyAuditSimulationTest {
             playerContracts.forEach { contract ->
                 val route = RouteCatalog.getById(contract.routeId)
                 val units = playerUnits.filter { it.id in contract.assignedTrainUnitIds }
-                val baseSeats = units.map { it.seats() }.average().takeIf { !it.isNaN() }?.toInt()?.coerceAtLeast(1) ?: 55
-                val marketOcc = contract.marketConditions?.let { (it.minOccupancyPercent + it.maxOccupancyPercent) / 2 } ?: 65
-                val priceRatio = contract.agreedTicketPrice / route.ticketPrice.coerceAtLeast(10.0)
-                val elasticity = (1.0 - (priceRatio - 1.0) * 0.45).coerceIn(0.4, 1.6)
+                val baseSeats = units.map { it.seats() }.average().takeIf { !it.isNaN() }?.roundToInt()?.coerceAtLeast(1) ?: 55
+                val minOcc = contract.marketConditions?.minOccupancyPercent ?: 30
+                val maxOcc = contract.marketConditions?.maxOccupancyPercent ?: 46
                 val satMod = (1.0 + (playerSatisfaction - 50) / 100.0)
-                val demandPerTrip = (route.avgPassengerDemand * market.demandMultiplier * (marketOcc / 60.0) * elasticity * satMod)
-                    .toInt().coerceIn(minOf(5, baseSeats), baseSeats)
-                val roundPax = demandPerTrip * route.totalRoundTrips
-                val ticketRev = (roundPax * contract.agreedTicketPrice).toLong()
+                val oskmRev = TenderCostEstimateCalculator.calculateOskmRevenue(
+                    category = route.category,
+                    distanceKm = route.distanceKm,
+                    runsPerRound = route.totalRoundTrips,
+                    plannedTrainSeats = baseSeats,
+                    minOccupancyPercent = minOcc,
+                    maxOccupancyPercent = maxOcc,
+                    demandMultiplier = market.demandMultiplier * satMod,
+                    oskmYieldFactor = 1.0
+                )
+                val ticketRev = oskmRev.roundFareRevenue
                 val compRev = contract.agreedCompensationPerRound
 
                 // SŽ poplatek rozdělený mezi soupravy
@@ -796,26 +802,26 @@ class FullEconomyAuditSimulationTest {
             route = route,
             requirements = req,
             marketConditions = tender.marketConditions,
-            bidTicketPrice = route.ticketPrice,
             bidCompensationPerRound = (route.subsidyPerVlKm * route.roundVlKm).toLong(),
             fuelPrices = market.fuelPrices,
-            referenceTicketPrice = route.ticketPrice,
-            proposedVehicleSpecIds = chosenSpecs.map { it.id }
+            proposedVehicleSpecIds = chosenSpecs.map { it.id },
+            demandMultiplier = market.demandMultiplier
         )
 
         val scaledCost = (est.totalOperatingCosts * market.operatingCostMultiplier).roundToLong() +
             ((plan.neededSetsCount * unitCapex) / 48.0).roundToLong()
         val marginTarget = (0.058 - (market.priceWarIntensity * 0.025) - (market.strongCompetitionBias * 0.015) +
             rng.nextDouble(-0.008, 0.008)).coerceIn(0.025, 0.12)
-        val scaledTicketRev = (est.ticketRevenue * market.demandMultiplier).roundToLong()
+        val scaledTicketRev = est.ticketRevenue
         val targetGross = (scaledCost * (1.0 + marginTarget)).roundToLong()
         val benchmarkComp = (route.subsidyPerVlKm * est.vlKmPerRound).coerceAtLeast(35_000.0)
-        val costRecoveryNeed = targetGross - (scaledTicketRev * 0.92).roundToLong()
-        val costAnchor = scaledCost * (0.48 + marginTarget * 2.5)
-        val psoShare = (0.50 + (marginTarget * 2.2) - (market.strongCompetitionBias * 0.08) - (market.priceWarIntensity * 0.14))
-            .coerceIn(0.26, 1.30)
+        val costRecoveryNeed = targetGross - (scaledTicketRev * 0.94).roundToLong()
+        val costAnchor = (scaledCost * (0.58 + marginTarget * 2.2) - scaledTicketRev * 0.40)
+            .coerceAtLeast(est.vlKmPerRound * 8.0)
+        val psoShare = (0.78 + (marginTarget * 2.0) - (market.strongCompetitionBias * 0.08) - (market.priceWarIntensity * 0.14))
+            .coerceIn(0.60, 1.30)
         val commercialPsoComp = ((costAnchor * 0.55) + (benchmarkComp * psoShare * 0.45)).roundToLong()
-        val minComp = max((est.vlKmPerRound * 16.0).roundToLong(), 25_000L)
+        val minComp = max((est.vlKmPerRound * 2.0).roundToLong(), 1_000L)
         val reqComp = maxOf(costRecoveryNeed, commercialPsoComp, minComp)
 
         val authorityMax = (benchmarkComp * market.maxAuthoritySubsidyMultiplier).roundToLong()

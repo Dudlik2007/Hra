@@ -21,7 +21,7 @@ class AiCompetitorBiddingTest {
 
     @Test
     fun testA_ProfitableContractProducesCompetitiveRationalBids() {
-        val route = RouteCatalog.ROUTE_162
+        val route = RouteCatalog.ROUTE_S11
         val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
         val decisions = AiCarrierBiddingEngine.evaluateAllCarriersForTender(
             tender = tender,
@@ -63,7 +63,14 @@ class AiCompetitorBiddingTest {
             ticketPrice = 30.0,
             description = "Testovací ztrátová zakázka"
         )
-        val tender = TenderEvaluationEngine.generateTenderForRoute(lossRoute, round = 2)
+        val tender = TenderEvaluationEngine.generateTenderForRoute(lossRoute, round = 2).let {
+            it.copy(
+                marketConditions = it.marketConditions.copy(
+                    minOccupancyPercent = 8,
+                    maxOccupancyPercent = 16
+                )
+            )
+        }
         val decisions = AiCarrierBiddingEngine.evaluateAllCarriersForTender(
             tender = tender,
             route = lossRoute,
@@ -209,7 +216,7 @@ class AiCompetitorBiddingTest {
 
     @Test
     fun testF_LongDistanceEmptyKmAndCycleBurden() {
-        val shortRoute = RouteCatalog.ROUTE_162
+        val shortRoute = RouteCatalog.ROUTE_S11
         val longRoute = RouteCatalog.ROUTE_EX1
         val shortTender = TenderEvaluationEngine.generateTenderForRoute(shortRoute, round = 1)
         val longTender = TenderEvaluationEngine.generateTenderForRoute(longRoute, round = 10)
@@ -317,7 +324,7 @@ class AiCompetitorBiddingTest {
 
     @Test
     fun bugFix_MultiUnitSzTrackAndFuelDoNotDoubleCount() {
-        val route = RouteCatalog.ROUTE_162
+        val route = RouteCatalog.ROUTE_S11
         val unit1 = OwnedTrainUnit(id = "u1", specId = TrainCatalog.SPEC_810.id, customName = "810 #1")
         val unit2 = OwnedTrainUnit(id = "u2", specId = TrainCatalog.SPEC_810.id, customName = "810 #2")
 
@@ -378,7 +385,7 @@ class AiCompetitorBiddingTest {
         // Repository round-trip fidelity
         val repo = GameRepository(app)
         val sampleResult = RouteRoundResult(
-            contractId = "c_1", routeId = RouteCatalog.ROUTE_162.id, roundNumber = 1,
+            contractId = "c_1", routeId = RouteCatalog.ROUTE_S11.id, roundNumber = 1,
             plannedRuns = 120, actualRuns = 120, trainKm = 3240, passengersCarried = 3500,
             punctualityPercent = 94, ticketRevenue = 147_000L, compensationRevenue = 95_000L,
             trackInfrastructureFee = 7_500L, dieselLitersConsumed = 1166.4, fuelCost = 44_900L,
@@ -397,5 +404,43 @@ class AiCompetitorBiddingTest {
         assertEquals(7_500L, loaded.roundResultsHistory.first().trackInfrastructureFee)
         assertEquals(81_000L, loaded.roundResultsHistory.first().maintenanceCost)
         assertEquals(listOf("spec_810"), loaded.submittedBids.first().proposedVehicleSpecIds)
+    }
+
+    @Test
+    fun oskm_AiHasLowerOskmYieldAndOrganicDiversifiedCompWithoutHardFloor() {
+        val route = RouteCatalog.ROUTE_S4
+        val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 3)
+        val decisions = AiCarrierBiddingEngine.evaluateAllCarriersForTender(
+            tender = tender,
+            route = route,
+            aiStates = defaultStates()
+        ).filterIsInstance<AiBidDecision.Accepted>()
+
+        assertTrue("AI dopravci musí podat nabídky", decisions.size >= 3)
+        val distinctVlKmPrices = decisions.map { it.bid.requestedCompensationPerVlKm.toInt() }.toSet()
+        assertTrue("Nabídky AI dopravců se musí přirozeně diverzifikovat", distinctVlKmPrices.size >= 2)
+
+        decisions.forEach { dec ->
+            val profile = AiCarrierProfileCatalog.getProfile(dec.bid.carrierId)!!
+            assertTrue("AI profil ${profile.carrierId} musí mít nižší výnos na oskm než hráč", profile.oskmYieldFactor < 1.0)
+            val leadSeats = TrainCatalog.getById(dec.bid.proposedVehicleSpecIds.first()).seats
+            val carSeats = if (dec.bid.proposedVehicleSpecIds.size > 1) {
+                TrainCatalog.getById(dec.bid.proposedVehicleSpecIds[1]).seats * (dec.bid.carsPerSet - 1)
+            } else 0
+            val consistSeats = leadSeats + carSeats
+            val playerEquivOskm = com.example.dopravce.engine.economy.TenderCostEstimateCalculator.calculateOskmRevenue(
+                category = route.category,
+                distanceKm = route.distanceKm,
+                runsPerRound = tender.requirements.runsPerRound,
+                plannedTrainSeats = consistSeats,
+                minOccupancyPercent = tender.marketConditions.minOccupancyPercent,
+                maxOccupancyPercent = tender.marketConditions.maxOccupancyPercent,
+                oskmYieldFactor = 1.0
+            )
+            assertTrue(
+                "Tržby AI z oskm (${dec.breakdown.estimatedTicketRevenue}) musí být nižší než ekvivalent hráče (${playerEquivOskm.roundFareRevenue})",
+                dec.breakdown.estimatedTicketRevenue < playerEquivOskm.roundFareRevenue
+            )
+        }
     }
 }

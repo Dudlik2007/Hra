@@ -18,13 +18,10 @@ Ekonomický model ve hře **Dopravce** simuluje finanční a provozní realitu o
 
 Příjmy dopravce za každé vyhodnocené kolo tvoří:
 
-### A. Tržby z jízdného od cestujících
-Poptávka na lince vychází z kapacity nasazených souprav, průměrné obsazenosti trhu (`TenderMarketConditions`), spokojenosti cestujících a **cenové elasticity jízdného**:
-- Porovnává se sjednaná cena jízdného (`agreedTicketPrice`) s referenční cenou trati (`route.ticketPrice`):
-  $$\text{elasticityFactor} = \text{coerceIn}\bigl(1.0 - 0.45 \times (\text{priceRatio} - 1.0),\; 0.4,\; 1.6\bigr)$$
-- Levnější jízdenky obsazenost zvyšují, předražené jízdenky ji snižují.
-- Spokojenost cestujících (včetně bonusů ze služeb) upravuje obsazenost faktorem $1.0 + (\text{spokojenost} - 50) / 100.0$.
-- Tržby dále navyšují aktivní doplňkové palubní služby (`serviceBonusPercent`).
+### A. Tržby z jízdních dokladů (oskm)
+Výnos z jízdného vychází z přepravního výkonu v **osobokilometrech (oskm)** — maximální počet míst soupravy se zkrátí o realistickou průměrnou obsazenost trati (`TenderMarketConditions`, v rozmezí **30–50 %** podle kategorie: příměstské cca 31–34 %, rychlíky 38–41 %, expresní spoje 45–47 %) a vynásobí délkou trasy a počtem spojů:
+- Základní výnos na osobokilometr se pohybuje kolem **0,80 Kč/oskm** (`SUBURBAN` 0,75 Kč/oskm, `FAST` 0,80 Kč/oskm, `EXPRESS` 0,86 Kč/oskm).
+- Spokojenost cestujících a doplňkové palubní služby (`serviceBonusPercent`) výnos mírně upravují.
 
 ### B. Provozní kompenzace (dotace kraje / MDČR)
 U vysoutěžených smluv dostává dopravce sjednanou měsíční kompenzaci (`agreedCompensationPerRound`), případně u starších smluv bez pevné částky $\text{roundVlKm} \times \text{contractedSubsidyPerVlKm}$.

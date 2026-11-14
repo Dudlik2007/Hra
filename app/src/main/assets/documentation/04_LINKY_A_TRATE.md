@@ -1,17 +1,17 @@
 # 04. Linky, tratě a výběrová řízení
 
-Železniční síť ve hře **Dopravce** obsahuje **69 autentických českých a přeshraničních linek** rozdělených do tří kategorií, o které dopravce soutěží v realistických výběrových řízeních proti AI konkurenci.
+Železniční síť ve hře **Dopravce** obsahuje **68 autentických českých a přeshraničních linek** rozdělených do tří kategorií, o které dopravce soutěží v realistických výběrových řízeních proti AI konkurenci.
 
 ---
 
-## 1. Katalog tratí (`RouteCatalog` – celkem 69 linek)
+## 1. Katalog tratí (`RouteCatalog` – celkem 68 linek)
 
 Linky odpovídají systému objednávání veřejné dopravy v ČR (`RouteCategory`):
 
-### A. Příměstské a regionální linky (`SUBURBAN / S` – 42 linek)
+### A. Příměstské a regionální linky (`SUBURBAN / S` – 41 linek)
 - Objednatel: Příslušný krajský úřad či koordinátor IDS dle regionu (`TenderEvaluationEngine.determineAuthority`), např. Středočeský kraj (IDSK), Jihomoravský kraj (IDS JMK), Moravskoslezský kraj (ODIS), Plzeňský kraj (IDPK), Ústecký kraj (DÚK), IREDO, IDOL, JIKORD, IDSOK, IDZK, VDV.
 - Krátké a střední vzdálenosti (15–92 km), často požadována nízkopodlažnost (`requiresLowFloor = true`).
-- Příklady: *S58 / Trať 162* (Rakovník – Kralovice), *S1*, *S7*, *S8 / Posázavský pacifik*, *S11* (Pečky – Kouřim), *S98*, *S99*.
+- Příklady: *S1*, *S7*, *S8 / Posázavský pacifik*, *S11* (Pečky – Kouřim), *S98*, *S99*.
 
 ### B. Rychlíkové linky (`FAST / R` – 20 linek)
 - Objednatel: Ministerstvo dopravy ČR (MDČR).
@@ -37,9 +37,9 @@ Systém otevřených soutěží automaticky udržuje až **6 aktivních výběro
 
 ### A. Podání nabídky (`submitTenderBid`)
 1. Podmínkou je platná **Licence dopravce** a složení **vratné/účastnické kauce 50 000 Kč**.
-2. Hráč v dialogu tendru vidí kalkulaci potřebných souprav (`TenderCostEstimateCalculator.calculateTrainPlan`), odhad tržeb při zvolené ceně jízdného (s cenovou elasticitou), poplatky SŽ dle sazebníku 2027, odhad paliva, údržby i mezd.
-3. Hráč zadává požadovanou **kompenzaci v Kč/vlkm** (z níž se vypočítá měsíční kompenzace), **cenu jízdenky** a může nezávazně navrhnout konkrétní typy vozidel ze svého parku či katalogu.
-4. Proti hráči automaticky podává realistické nabídky **2 až 3 AI dopravci** z `CarrierCatalog` (dle kategorie tratě, s marží 3–12 %).
+2. Hráč na celostránkové obrazovce tendru (`TenderBidScreen`) nakliká vzorovou soupravu z katalogu (obdobně jako v Depu) a vidí kalkulaci potřebných souprav (`TenderCostEstimateCalculator.calculateTrainPlan`), výpočet přepravního výkonu v osobokilometrech (`oskm`) při výnosu kolem 0,80 Kč/oskm (`0,75 / 0,80 / 0,86 Kč/oskm`), poplatky SŽ dle sazebníku 2027, odhad paliva, údržby i mezd.
+3. Hráč zadává požadovanou **kompenzaci v Kč/vlkm** (z níž se vypočítá měsíční kompenzace) a předkládá sestavenou vzorovou soupravu z katalogu.
+4. Proti hráči automaticky podávají nabídky **2 až 3 AI dopravci** z `CarrierCatalog` s vlastními provozními náklady a mírně nižším výnosem na `oskm`.
 
 ### B. Vícekriteriální vyhodnocení (`TenderEvaluationEngine.evaluateTenderComprehensively`)
 Po uzávěrce tendru (`roundDeadline`) – případně interaktivně v dialogu **`TenderCompetitionArenaDialog`** – proběhne kontrola způsobilosti a bodování:

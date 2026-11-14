@@ -74,6 +74,8 @@ fun MainAppContent(viewModel: GameViewModel) {
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val showMainMenuOnStart by viewModel.showMainMenuOnStart.collectAsStateWithLifecycle()
+    val selectedTenderForBid by viewModel.selectedTenderForBid.collectAsStateWithLifecycle()
+    val pendingArenaTender by viewModel.pendingArenaTender.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -198,9 +200,13 @@ fun MainAppContent(viewModel: GameViewModel) {
         )
     }
 
-    // Handle back button to return to Dashboard or Main Menu if inside a subscreen
+    // Handle back button to return to Routes/Dashboard or Main Menu if inside a subscreen
     if (currentScreen != AppScreen.DASHBOARD && currentScreen != AppScreen.GAME_OVER && currentScreen != AppScreen.MAIN_MENU) {
         BackHandler {
+            if (currentScreen == AppScreen.TENDER_BID) {
+                viewModel.closeTenderBidPage()
+                return@BackHandler
+            }
             if (state.currentRound == 0) {
                 // V Kole 0 nelze opustit licenční rozhovor na Drážním úřadě do jiné herní obrazovky
                 return@BackHandler
@@ -227,6 +233,10 @@ fun MainAppContent(viewModel: GameViewModel) {
         }
     }
 
+    val isFullScreenModalRoute = currentScreen == AppScreen.GAME_OVER ||
+        currentScreen == AppScreen.MAIN_MENU ||
+        currentScreen == AppScreen.TENDER_BID
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 720.dp
 
@@ -234,7 +244,7 @@ fun MainAppContent(viewModel: GameViewModel) {
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                if (currentScreen != AppScreen.GAME_OVER && currentScreen != AppScreen.MAIN_MENU) {
+                if (!isFullScreenModalRoute) {
                     FinancialTopBar(
                         state = state,
                         onTitleClick = { viewModel.navigateTo(AppScreen.DASHBOARD) },
@@ -249,7 +259,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                 }
             },
             bottomBar = {
-                if (!isTablet && currentScreen != AppScreen.GAME_OVER && currentScreen != AppScreen.MAIN_MENU && state.currentRound > 0) {
+                if (!isTablet && !isFullScreenModalRoute && state.currentRound > 0) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         tonalElevation = 6.dp,
@@ -317,7 +327,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
             ) {
-                if (isTablet && currentScreen != AppScreen.GAME_OVER && currentScreen != AppScreen.MAIN_MENU && state.currentRound > 0) {
+                if (isTablet && !isFullScreenModalRoute && state.currentRound > 0) {
                     // Tablet NavigationRail
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
@@ -444,7 +454,13 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 state = state,
                                 onHireDriver = { viewModel.hireDriver(it) },
                                 onFireDriver = { viewModel.fireDriver(it) },
-                                onHireConductor = { name, role -> viewModel.hireConductor(name, role) },
+                                onUpskillDriverTraction = { driverId, traction ->
+                                    viewModel.upskillDriverTraction(driverId, traction)
+                                },
+                                onUpskillDriverEtcs = { driverId ->
+                                    viewModel.upskillDriverEtcs(driverId)
+                                },
+                                onHireConductors = { names, role -> viewModel.hireConductors(names, role) },
                                 onFireConductor = { viewModel.fireConductor(it) }
                             )
                         }
@@ -454,12 +470,32 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 state = state,
                                 onToggleTrainAssignment = { routeId, trainId -> viewModel.toggleTrainAssignment(routeId, trainId) },
                                 onBidForRoute = { viewModel.tenderForRoute(it) },
-                                onSubmitTenderBid = { tenderId, comp, price, specIds, names, compPerVlKm ->
-                                    viewModel.submitTenderBid(tenderId, comp, price, specIds, names, compPerVlKm)
-                                },
+                                onOpenTenderPage = { viewModel.openTenderBidPage(it) },
+                                pendingArenaTender = pendingArenaTender,
+                                onClearPendingArenaTender = { viewModel.clearPendingArenaTender() },
                                 onCancelContract = { viewModel.cancelContract(it) },
                                 onResolveTender = { tender, winningBid -> viewModel.resolveTenderEvaluation(tender, winningBid) }
                             )
+                        }
+
+                        AppScreen.TENDER_BID -> {
+                            val activeTender = selectedTenderForBid
+                            if (activeTender != null) {
+                                val tenderRoute = com.example.dopravce.model.RouteCatalog.getById(activeTender.routeId)
+                                TenderBidScreen(
+                                    tender = activeTender,
+                                    route = tenderRoute,
+                                    state = state,
+                                    onBack = { viewModel.closeTenderBidPage() },
+                                    onSubmit = { tenderId, comp, price, specIds, names, compPerVlKm ->
+                                        viewModel.submitTenderBid(tenderId, comp, price, specIds, names, compPerVlKm)
+                                    }
+                                )
+                            } else {
+                                LaunchedEffect(Unit) {
+                                    viewModel.closeTenderBidPage()
+                                }
+                            }
                         }
 
                         AppScreen.FINANCE -> {

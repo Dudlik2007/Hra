@@ -25,8 +25,8 @@ data class TenderRequirements(
  * Generují se jednou při vyhlášení soutěže a ukládají se.
  */
 data class TenderMarketConditions(
-    val minOccupancyPercent: Int, // e.g. 45%
-    val maxOccupancyPercent: Int, // e.g. 80%
+    val minOccupancyPercent: Int, // e.g. 27%
+    val maxOccupancyPercent: Int, // e.g. 47%
     val basePunctualityPercent: Int, // e.g. 92%
     val randomSeed: Int
 )

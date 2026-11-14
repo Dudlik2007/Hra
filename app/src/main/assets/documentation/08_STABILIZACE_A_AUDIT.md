@@ -20,7 +20,7 @@ V rámci průběžného technického auditu a rozvoje hry **Dopravce** byly ově
 ## 2. Vyřešené technické nedostatky
 
 ### 2.1. Odolnost serializace při migraci a chybějících polích
-- **Řešení:** V `GameRepository.parseGameStateJson` je veškeré načítání z `JSONObject` řešeno defenzivně pomocí `opt*()` s bezpečnými výchozími hodnotami (např. `TrainCatalog.SPEC_810.id`, `RouteCatalog.ROUTE_162.id`, `ConductorRole.PRUVODCI`). Nová pole jako `eventCooldowns`, `availableTenders`, `submittedBids`, `competitorContracts` nebo `agreedCompensationPerRound` mají deterministické fallbacky, takže starší uložené kariéry lze bez problémů načíst.
+- **Řešení:** V `GameRepository.parseGameStateJson` je veškeré načítání z `JSONObject` řešeno defenzivně pomocí `opt*()` s bezpečnými výchozími hodnotami (např. `TrainCatalog.SPEC_810.id`, `RouteCatalog.ROUTE_S11.id`, `ConductorRole.PRUVODCI`). Nová pole jako `eventCooldowns`, `availableTenders`, `submittedBids`, `competitorContracts` nebo `agreedCompensationPerRound` mají deterministické fallbacky, takže starší uložené kariéry lze bez problémů načíst.
 
 ### 2.2. Ochrana uložené pozice před přepsáním a ztrátou dat
 - **Řešení:** Implementován třístupňový záchranný systém v `GameRepository`:

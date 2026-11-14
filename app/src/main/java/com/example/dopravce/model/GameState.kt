@@ -111,19 +111,31 @@ data class GameState(
             return wealthPts + fleetPts + routePts + repPts + passPts
         }
 
+    fun getFleetCrewCoverage(): FleetCrewCoverageSummary {
+        return CrewDispatchEngine.evaluateFleetCoverage(this)
+    }
+
     fun getCrewStatusForContract(contract: ActiveContract): CrewRequirementStatus {
+        val coverage = CrewDispatchEngine.evaluateFleetCoverage(this)
+            .routeCoverages
+            .find { it.routeId == contract.routeId }
+        if (coverage != null) {
+            return CrewRules.evaluateCrew(
+                carCount = coverage.totalCars,
+                driversCount = coverage.driversAssigned,
+                vlakvedouciCount = coverage.vlakvedouciAssigned,
+                pruvodciCount = coverage.pruvodciAssigned,
+                leadingUnitsCount = coverage.leadingUnitsCount
+            )
+        }
         val assignedUnits = ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
         val totalCars = assignedUnits.sumOf { it.getTotalVehicleCount() }
         val leadingUnits = assignedUnits.count { TrainCatalog.getById(it.specId).canLeadTrain }
-        val assignedDrivers = drivers.count { d -> assignedUnits.any { it.id == d.assignedTrainUnitId } }
-        val assignedVlakvedouci = conductors.count { it.assignedRouteId == contract.routeId && it.role == ConductorRole.VLAKVEDOUCI }
-        val assignedPruvodci = conductors.count { it.assignedRouteId == contract.routeId && it.role == ConductorRole.PRUVODCI }
-
         return CrewRules.evaluateCrew(
             carCount = totalCars,
-            driversCount = if (assignedDrivers > 0) assignedDrivers else drivers.size.coerceAtMost(assignedUnits.size),
-            vlakvedouciCount = if (assignedVlakvedouci > 0) assignedVlakvedouci else conductors.count { it.role == ConductorRole.VLAKVEDOUCI },
-            pruvodciCount = if (assignedPruvodci > 0) assignedPruvodci else conductors.count { it.role == ConductorRole.PRUVODCI },
+            driversCount = 0,
+            vlakvedouciCount = 0,
+            pruvodciCount = 0,
             leadingUnitsCount = leadingUnits
         )
     }

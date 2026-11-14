@@ -41,7 +41,9 @@ fun RoutesScreen(
     state: GameState,
     onToggleTrainAssignment: (routeId: String, trainId: String) -> Unit,
     onBidForRoute: (RailwayRoute) -> Unit,
-    onSubmitTenderBid: (tenderId: String, requestedCompensation: Long, ticketPrice: Double, proposedSpecIds: List<String>, proposedNames: List<String>, requestedCompensationPerVlKm: Double) -> Unit = { _, _, _, _, _, _ -> },
+    onOpenTenderPage: (RouteTender) -> Unit = {},
+    pendingArenaTender: RouteTender? = null,
+    onClearPendingArenaTender: () -> Unit = {},
     onCancelContract: (routeId: String) -> Unit = {},
     onResolveTender: (RouteTender, TenderBid) -> Unit = { _, _ -> }
 ) {
@@ -50,8 +52,14 @@ fun RoutesScreen(
     var selectedCategoryFilter by remember { mutableStateOf<RouteCategory?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var routeToManage by remember { mutableStateOf<RailwayRoute?>(null) }
-    var tenderToBid by remember { mutableStateOf<RouteTender?>(null) }
     var tenderForArena by remember { mutableStateOf<RouteTender?>(null) }
+
+    LaunchedEffect(pendingArenaTender) {
+        if (pendingArenaTender != null) {
+            tenderForArena = pendingArenaTender
+            onClearPendingArenaTender()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -434,7 +442,13 @@ fun RoutesScreen(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
-                                                    Text("Cestující: ${numberFormat.format(res.passengersCarried)}", fontSize = 11.sp)
+                                                    val occSuffix = if (res.actualOccupancyPercent > 0) {
+                                                        val expectedText = contract.marketConditions?.let { mc ->
+                                                            " / oč. ${((mc.minOccupancyPercent + mc.maxOccupancyPercent) / 2.0).roundToInt()} %"
+                                                        } ?: ""
+                                                        " (${res.actualOccupancyPercent} %$expectedText)"
+                                                    } else ""
+                                                    Text("Cestující: ${numberFormat.format(res.passengersCarried)}$occSuffix", fontSize = 11.sp)
                                                     Text("Tržby: +${numberFormat.format(res.ticketRevenue + res.compensationRevenue)} Kč", fontSize = 11.sp)
                                                 }
                                                 Row(
@@ -759,7 +773,7 @@ fun RoutesScreen(
                                                             playerBid.requestedCompensationPerRound.toDouble() / vlkm
                                                         }
                                                         Text(
-                                                            text = "Kompenzace: ${perVlKm.roundToInt()} Kč/vlkm (${numberFormat.format(playerBid.requestedCompensationPerRound)} Kč/kolo) • Jízdné: ${playerBid.ticketPrice.toInt()} Kč",
+                                                            text = "Kompenzace: ${perVlKm.roundToInt()} Kč/vlkm (${numberFormat.format(playerBid.requestedCompensationPerRound)} Kč/kolo) • ${playerBid.plannedTrainSetsCount}× souprava (${playerBid.carsPerSet} voz.)",
                                                             fontSize = 10.5.sp,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
@@ -784,7 +798,7 @@ fun RoutesScreen(
                                         }
                                     } else {
                                         Button(
-                                            onClick = { tenderToBid = tender },
+                                            onClick = { onOpenTenderPage(tender) },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .testTag("bid_tender_${tender.id}"),
@@ -938,24 +952,6 @@ fun RoutesScreen(
             )
         }
 
-        // Tender Bidding Dialog
-        tenderToBid?.let { tender ->
-            val route = RouteCatalog.getById(tender.routeId)
-            TenderBiddingDialog(
-                tender = tender,
-                route = route,
-                playerMoney = state.money,
-                state = state,
-                numberFormat = numberFormat,
-                onDismiss = { tenderToBid = null },
-                onSubmit = { tenderId, comp, price, specIds, names, compPerVlKm ->
-                    onSubmitTenderBid(tenderId, comp, price, specIds, names, compPerVlKm)
-                    tenderToBid = null
-                    tenderForArena = tender
-                }
-            )
-        }
-
         // Animated Tender Competition Arena Dialog
         tenderForArena?.let { tender ->
             val route = RouteCatalog.getById(tender.routeId)
@@ -977,453 +973,4 @@ fun RoutesScreen(
     }
 }
 
-@Composable
-fun TenderBiddingDialog(
-    tender: RouteTender,
-    route: RailwayRoute,
-    playerMoney: Long,
-    state: GameState,
-    numberFormat: NumberFormat,
-    onDismiss: () -> Unit,
-    onSubmit: (tenderId: String, compensation: Long, ticketPrice: Double, proposedSpecIds: List<String>, proposedNames: List<String>, compensationPerVlKm: Double) -> Unit
-) {
-    var ticketPrice by remember(tender) { mutableStateOf(route.ticketPrice) }
-    val vlkmPerRound = remember(tender, route) {
-        val runs = tender.requirements.runsPerRound
-        (runs * route.distanceKm).coerceAtLeast(1)
-    }
-    val defaultCompPerVlKm = remember(tender, route) {
-        val base = if (route.subsidyPerVlKm > 10.0) route.subsidyPerVlKm else when (route.category) {
-            RouteCategory.SUBURBAN -> 160.0
-            RouteCategory.FAST -> 180.0
-            RouteCategory.EXPRESS -> 210.0
-        }
-        base.coerceIn(40.0, 500.0)
-    }
-    var requestedCompensationPerVlKm by remember(tender) { mutableStateOf(defaultCompPerVlKm) }
-    val requestedCompensation = (requestedCompensationPerVlKm * vlkmPerRound).toLong().coerceAtLeast(10_000L)
-    var selectedVehicleSpecIds by remember(tender) { mutableStateOf<Set<String>>(emptySet()) }
-    var selectedVehicleNames by remember(tender) { mutableStateOf<List<String>>(emptyList()) }
-
-    val trainPlan = remember(tender, route) {
-        TenderCostEstimateCalculator.calculateTrainPlan(route, tender.requirements)
-    }
-    val estimate = remember(tender, route, ticketPrice, requestedCompensation, selectedVehicleSpecIds, state.fuelPrices) {
-        TenderCostEstimateCalculator.calculateEstimate(
-            route = route,
-            requirements = tender.requirements,
-            marketConditions = tender.marketConditions,
-            bidTicketPrice = ticketPrice,
-            bidCompensationPerRound = requestedCompensation,
-            fuelPrices = state.fuelPrices,
-            referenceTicketPrice = route.ticketPrice,
-            proposedVehicleSpecIds = selectedVehicleSpecIds.toList()
-        )
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("Výběrové řízení na linku", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(
-                    text = "${route.code} • ${route.name}",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Objednatel: ${tender.authorityName}",
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        text = {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 640.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Section 1: Inputs (Kč / vlkm)
-                item {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("1. Nabídková kompenzace za vlkm", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(4.dp)
-                                ) {
-                                    Text(
-                                        text = "${numberFormat.format(vlkmPerRound)} vlkm / měsíc",
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "V železniční dopravě dopravce soutěží nabídkovou kompenzaci v Kč za vlakový kilometr (vl/km). Objednatel hradí výkon dle ujetých kilometrů.",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "${requestedCompensationPerVlKm.roundToInt()} Kč / vlkm",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "= ${numberFormat.format(requestedCompensation)} Kč / měsíc",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 2.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { requestedCompensationPerVlKm = (requestedCompensationPerVlKm - 25.0).coerceAtLeast(30.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("-25 Kč", fontSize = 10.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { requestedCompensationPerVlKm = (requestedCompensationPerVlKm - 5.0).coerceAtLeast(30.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("-5 Kč", fontSize = 10.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { requestedCompensationPerVlKm = (requestedCompensationPerVlKm + 5.0).coerceAtMost(600.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("+5 Kč", fontSize = 10.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { requestedCompensationPerVlKm = (requestedCompensationPerVlKm + 25.0).coerceAtMost(600.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("+25 Kč", fontSize = 10.sp)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { requestedCompensationPerVlKm = (requestedCompensationPerVlKm - 1.0).coerceAtLeast(30.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("-1 Kč", fontSize = 10.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { requestedCompensationPerVlKm = (requestedCompensationPerVlKm + 1.0).coerceAtMost(600.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("+1 Kč", fontSize = 10.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text("2. Vlastní jízdné pro cestující", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                            Text("Cena jízdného ovlivňuje zájem cestujících (cenová elasticita).", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${ticketPrice.toInt()} Kč / cestující",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { ticketPrice = (ticketPrice - 10.0).coerceAtLeast(15.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("-10", fontSize = 10.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { ticketPrice = (ticketPrice - 2.0).coerceAtLeast(15.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("-2", fontSize = 10.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { ticketPrice = (ticketPrice + 2.0).coerceAtMost(500.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("+2", fontSize = 10.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { ticketPrice = (ticketPrice + 10.0).coerceAtMost(500.0) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                                ) {
-                                    Text("+10", fontSize = 10.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Section 3: Proposed Vehicles (Non-binding)
-                item {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.DirectionsTransit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("3. Návrh vozidel pro linku (Nezávazné)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Nezávazný návrh pro posouzení nabídky. Výběr nic nekupuje, neblokuje vozidla v depu a po vítězství můžete nasadit libovolná vyhovující vozidla.",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            val candidateOptions = remember(route, state.ownedTrains) {
-                                val depotOptions = state.ownedTrains.filter { unit ->
-                                    val spec = TrainCatalog.getById(unit.specId)
-                                    spec.canLeadTrain
-                                }.map { unit ->
-                                    val spec = TrainCatalog.getById(unit.specId)
-                                    Triple(spec.id, "${unit.customName} (${spec.modelName})", spec)
-                                }
-                                val catalogOptions = TrainCatalog.allSpecs.filter { spec ->
-                                    spec.canLeadTrain && depotOptions.none { it.third.id == spec.id }
-                                }.map { spec ->
-                                    Triple(spec.id, "${spec.modelName} [Katalog]", spec)
-                                }
-                                depotOptions + catalogOptions
-                            }
-
-                            if (candidateOptions.isEmpty()) {
-                                Text("V katalogu nejsou dostupná hnací vozidla.", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    candidateOptions.take(8).forEach { (specId, displayName, spec) ->
-                                        val isSelected = selectedVehicleSpecIds.contains(specId)
-                                        Surface(
-                                            onClick = {
-                                                if (isSelected) {
-                                                    selectedVehicleSpecIds = selectedVehicleSpecIds - specId
-                                                    selectedVehicleNames = selectedVehicleNames - displayName
-                                                } else {
-                                                    selectedVehicleSpecIds = selectedVehicleSpecIds + specId
-                                                    selectedVehicleNames = selectedVehicleNames + displayName
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                            ),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Checkbox(
-                                                    checked = isSelected,
-                                                    onCheckedChange = { checked ->
-                                                        if (checked) {
-                                                            selectedVehicleSpecIds = selectedVehicleSpecIds + specId
-                                                            selectedVehicleNames = selectedVehicleNames + displayName
-                                                        } else {
-                                                            selectedVehicleSpecIds = selectedVehicleSpecIds - specId
-                                                            selectedVehicleNames = selectedVehicleNames - displayName
-                                                        }
-                                                    },
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(displayName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                                    Text(
-                                                        text = "${spec.traction.displayName} • ${spec.seats} míst${if (spec.hasEtcsDefault) " • ETCS" else ""}",
-                                                        fontSize = 9.5.sp,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Section 4: Economics preview
-                item {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text("Předpokládaná ekonomika za 1 kolo (30 dní)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Vlakové kilometry:", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${numberFormat.format(estimate.trainKilometersPerRound)} vlkm (${estimate.trainRunsPerRound} spojů)", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Odhad cestujících:", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${numberFormat.format(estimate.estimatedPassengers)} osob", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Tržby z jízdného:", fontSize = 10.5.sp, color = SignalGreen)
-                                Text("+${numberFormat.format(estimate.ticketRevenue)} Kč", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Požadovaná kompenzace:", fontSize = 10.5.sp, color = SignalGreen)
-                                Text("+${numberFormat.format(estimate.compensationRevenue)} Kč (${requestedCompensationPerVlKm.roundToInt()} Kč/vlkm)", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SignalGreen)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Poplatek SŽ (2027 Příloha C):", fontSize = 10.5.sp, color = SignalRed)
-                                Text("-${numberFormat.format(estimate.trackInfrastructureCost)} Kč", fontSize = 10.5.sp, color = SignalRed)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Trakční energie:", fontSize = 10.5.sp, color = SignalRed)
-                                Text("-${numberFormat.format(estimate.fuelOrElectricityCost)} Kč", fontSize = 10.5.sp, color = SignalRed)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Personál a údržba:", fontSize = 10.5.sp, color = SignalRed)
-                                Text("-${numberFormat.format(estimate.personnelCost + estimate.maintenanceCost)} Kč", fontSize = 10.5.sp, color = SignalRed)
-                            }
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Odhad zisku / ztráty:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = "${if (estimate.estimatedOperatingResult >= 0) "+" else ""}${numberFormat.format(estimate.estimatedOperatingResult)} Kč",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (estimate.estimatedOperatingResult >= 0) SignalGreen else SignalRed
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Section 5: Fleet requirement
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text("Plán potřebného vozového parku", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Potřeba ${trainPlan.neededSetsCount} souprav (po ${trainPlan.carsPerSet} vozech, celkem ${trainPlan.totalCarsNeeded} vozidel)",
-                                fontSize = 10.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "Plánovaná kapacita: ${trainPlan.plannedCapacityPerTrain} míst (požadováno: ${trainPlan.requiredCapacityPerTrain} míst)",
-                                fontSize = 10.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                item {
-                    Surface(
-                        color = SignalAmber.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.Info, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Kauce za účast v soutěži činí 50 000 Kč. Objednatel vyhodnotí nabídky v Kole ${tender.roundDeadline}.",
-                                fontSize = 10.sp,
-                                color = SignalAmber,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSubmit(tender.id, requestedCompensation, ticketPrice, selectedVehicleSpecIds.toList(), selectedVehicleNames, requestedCompensationPerVlKm)
-                    onDismiss()
-                },
-                enabled = playerMoney >= 50_000L,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857))
-            ) {
-                Text("Podat nabídku (Kauce 50 000 Kč)", fontSize = 11.sp)
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Zrušit", fontSize = 11.sp)
-            }
-        }
-    )
-}
 

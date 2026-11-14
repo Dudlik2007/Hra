@@ -49,7 +49,7 @@ class ExampleRobolectricTest {
       lastEventOutcome = "Záložní souprava dorazila.",
       activeContracts = listOf(
         ActiveContract(
-          routeId = "route_162",
+          routeId = "route_s11",
           assignedTrainUnitIds = listOf("unit_810_1", "unit_810_2"),
           contractRoundsLeft = 5,
           contractedSubsidyPerVlKm = 88.0
@@ -208,16 +208,17 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `catalog contains series 810 and route 162`() {
+  fun `catalog contains series 810 and route S11 without starter route 162`() {
     val spec810 = TrainCatalog.SPEC_810
     assertEquals("810", spec810.modelName)
     assertEquals(55, spec810.seats)
     assertEquals(70, spec810.baseReliability)
 
-    val route162 = RouteCatalog.ROUTE_162
-    assertEquals("route_162", route162.id)
-    assertEquals(27, route162.distanceKm)
-    assertEquals(1, route162.unlockRound)
+    val routeS11 = RouteCatalog.ROUTE_S11
+    assertEquals("route_s11", routeS11.id)
+    assertEquals(17, routeS11.distanceKm)
+    assertEquals(1, routeS11.unlockRound)
+    assertTrue("Route 162 must be completely removed from catalog", RouteCatalog.allRoutes.none { it.id == "route_162" })
   }
 
   @Test
@@ -290,7 +291,7 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
 
-    val route162 = RouteCatalog.ROUTE_162
+    val route162 = RouteCatalog.ROUTE_S11
     val testTrain = OwnedTrainUnit(
       id = "test_810",
       specId = TrainCatalog.SPEC_810.id,
@@ -338,7 +339,7 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vm = com.example.dopravce.viewmodel.GameViewModel(context as android.app.Application)
 
-    val route162 = RouteCatalog.ROUTE_162
+    val route162 = RouteCatalog.ROUTE_S11
     val testTrain = OwnedTrainUnit(
       id = "test_810",
       specId = TrainCatalog.SPEC_810.id,

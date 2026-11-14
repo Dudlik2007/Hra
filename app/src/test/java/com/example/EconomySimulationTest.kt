@@ -328,13 +328,13 @@ class EconomySimulationTest {
         val flow = field.get(vm) as MutableStateFlow<GameState>
         flow.value = flow.value.copy(money = 5_000_000L)
 
-        vm.tenderForRoute(RouteCatalog.ROUTE_162) // Route 162 is DIESEL
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11) // Route 162 is DIESEL
         vm.buyTrain(TrainCatalog.SPEC_650)            // RegioPanter is ELECTRIC
         val panter = vm.gameState.value.ownedTrains.first { it.specId == TrainCatalog.SPEC_650.id }
 
         // Attempt assignment
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, panter.id)
-        val contract = vm.gameState.value.activeContracts.first { it.routeId == RouteCatalog.ROUTE_162.id }
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, panter.id)
+        val contract = vm.gameState.value.activeContracts.first { it.routeId == RouteCatalog.ROUTE_S11.id }
         assertFalse("Electric train must NOT be assigned to diesel route", contract.assignedTrainUnitIds.contains(panter.id))
         assertTrue(vm.userMessage.value!!.contains("nelze nasadit na nezatrolejovanou"))
     }
@@ -353,7 +353,7 @@ class EconomySimulationTest {
         // Force an electric train into active contracts (simulating legacy corrupted save)
         val unitElectric = OwnedTrainUnit(id = "electric_panter", specId = TrainCatalog.SPEC_650.id, customName = "Panter 650")
         val contract = ActiveContract(
-            routeId = RouteCatalog.ROUTE_162.id, // DIESEL route
+            routeId = RouteCatalog.ROUTE_S11.id, // DIESEL route
             assignedTrainUnitIds = listOf(unitElectric.id),
             contractedSubsidyPerVlKm = 48.0
         )
@@ -440,10 +440,10 @@ class EconomySimulationTest {
         val car = vm.gameState.value.ownedTrains.find { it.specId == TrainCatalog.SPEC_BDMTEE.id }!!
         vm.attachCarToTrain(loco.id, car.id)
 
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, loco.id)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, loco.id)
 
-        val contract = vm.gameState.value.activeContracts.first { it.routeId == RouteCatalog.ROUTE_162.id }
+        val contract = vm.gameState.value.activeContracts.first { it.routeId == RouteCatalog.ROUTE_S11.id }
         assertTrue("Diesel loco with passenger car must be assigned cleanly", contract.assignedTrainUnitIds.contains(loco.id))
     }
 
@@ -475,16 +475,16 @@ class EconomySimulationTest {
 
         vm.buyTrain(TrainCatalog.SPEC_810)
         val train = vm.gameState.value.ownedTrains.first()
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, train.id)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, train.id)
 
         // First cancel
-        vm.cancelContract(RouteCatalog.ROUTE_162.id)
+        vm.cancelContract(RouteCatalog.ROUTE_S11.id)
         val moneyAfterFirst = vm.gameState.value.money
         val repAfterFirst = vm.gameState.value.reputation
 
         // Second cancel attempt
-        vm.cancelContract(RouteCatalog.ROUTE_162.id)
+        vm.cancelContract(RouteCatalog.ROUTE_S11.id)
         assertEquals("Money must not change on duplicate cancel", moneyAfterFirst, vm.gameState.value.money)
         assertEquals("Reputation must not change on duplicate cancel", repAfterFirst, vm.gameState.value.reputation)
     }
@@ -496,7 +496,7 @@ class EconomySimulationTest {
         setupKolo0(vm)
 
         // Tender while solvent
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
 
         val field = vm.javaClass.getDeclaredField("_gameState")
         field.isAccessible = true
@@ -506,7 +506,7 @@ class EconomySimulationTest {
         flow.value = flow.value.copy(money = -200_000L)
 
         // Cancelling triggers penalty of at least 75 000 Kč, pushing cash to -275 000 Kč
-        vm.cancelContract(RouteCatalog.ROUTE_162.id)
+        vm.cancelContract(RouteCatalog.ROUTE_S11.id)
 
         val stateAfter = vm.gameState.value
         assertTrue("Must trigger game over on insolvency", stateAfter.isGameOver)
@@ -609,10 +609,10 @@ class EconomySimulationTest {
         assertEquals("Conductor must not be fired after game over", frozenState.conductors.size, vm.gameState.value.conductors.size)
 
         // 4. Routes and tenders
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
         assertEquals("Cannot bid for routes after game over", frozenState.activeContracts.size, vm.gameState.value.activeContracts.size)
 
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, initialTrain.id)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, initialTrain.id)
         assertEquals("Train route assignment cannot change", frozenState.ownedTrains.first().assignedRouteId, vm.gameState.value.ownedTrains.first().assignedRouteId)
 
         // 5. Fuel, coffee, and services
@@ -736,19 +736,19 @@ class EconomySimulationTest {
 
         // 3. Try traction mismatch
         val routeS20 = RouteCatalog.ROUTE_S20 // Electric
-        vm.tenderForRoute(RouteCatalog.ROUTE_162) // Diesel
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11) // Diesel
         val panterUnit = OwnedTrainUnit(id = "panter", specId = TrainCatalog.SPEC_650.id, customName = "Panter")
         val field = vm.javaClass.getDeclaredField("_gameState")
         field.isAccessible = true
         @Suppress("UNCHECKED_CAST")
         val flow = field.get(vm) as MutableStateFlow<GameState>
         flow.value = flow.value.copy(ownedTrains = flow.value.ownedTrains + panterUnit)
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, panterUnit.id) // rejected
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, panterUnit.id) // rejected
         assertFalse(vm.gameState.value.activeContracts.first().assignedTrainUnitIds.contains(panterUnit.id))
 
         // Legitimate round with 810
         vm.hireDriver(newDriverApp("Karel"))
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, train.id)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, train.id)
         val req = vm.calculateFuelRequirement()
         if (!req.isSufficient) vm.quickRefuelMissingFuel(req)
         vm.executeRound()
@@ -847,9 +847,9 @@ class EconomySimulationTest {
 
         vm.buyTrain(TrainCatalog.SPEC_810)
         vm.hireDriver(newDriverApp("Josef Novák"))
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
         val train810 = vm.gameState.value.ownedTrains.first()
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, train810.id)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, train810.id)
 
         val profits = mutableListOf<Long>()
         var totalTickets = 0L
@@ -873,11 +873,11 @@ class EconomySimulationTest {
                 vm.repairTrain(currentTrain)
             }
 
-            val contract = vm.gameState.value.activeContracts.find { it.routeId == RouteCatalog.ROUTE_162.id }
+            val contract = vm.gameState.value.activeContracts.find { it.routeId == RouteCatalog.ROUTE_S11.id }
             if (contract == null && vm.gameState.value.money >= 50_000L) {
-                vm.tenderForRoute(RouteCatalog.ROUTE_162)
+                vm.tenderForRoute(RouteCatalog.ROUTE_S11)
                 val t = vm.gameState.value.ownedTrains.firstOrNull()
-                if (t != null) vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, t.id)
+                if (t != null) vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, t.id)
             }
 
             if (vm.checkAndTriggerEvent()) vm.resolveEvent(0)
@@ -943,12 +943,12 @@ class EconomySimulationTest {
         vm.hireDriver(newDriverApp("Strojvedoucí 2"))
         vm.hireConductor("Vlakvedoucí 1", ConductorRole.VLAKVEDOUCI)
 
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
         val routeS40 = RouteCatalog.allRoutes.find { it.code.contains("S40") } ?: RouteCatalog.ROUTE_S20
         vm.tenderForRoute(routeS40)
 
         val trains = vm.gameState.value.ownedTrains
-        if (trains.isNotEmpty()) vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, trains[0].id)
+        if (trains.isNotEmpty()) vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, trains[0].id)
         if (trains.size > 1) vm.toggleTrainAssignment(routeS40.id, trains[1].id)
 
         val profits = mutableListOf<Long>()
@@ -965,10 +965,10 @@ class EconomySimulationTest {
         for (r in 1..targetRounds) {
             if (vm.gameState.value.isGameOver) break
 
-            if (vm.gameState.value.activeContracts.none { it.routeId == RouteCatalog.ROUTE_162.id } && vm.gameState.value.money >= 50_000L) {
-                vm.tenderForRoute(RouteCatalog.ROUTE_162)
+            if (vm.gameState.value.activeContracts.none { it.routeId == RouteCatalog.ROUTE_S11.id } && vm.gameState.value.money >= 50_000L) {
+                vm.tenderForRoute(RouteCatalog.ROUTE_S11)
                 val t = vm.gameState.value.ownedTrains.firstOrNull()
-                if (t != null) vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, t.id)
+                if (t != null) vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, t.id)
             }
             if (vm.gameState.value.activeContracts.none { it.routeId == routeS40.id } && vm.gameState.value.money >= 50_000L) {
                 vm.tenderForRoute(routeS40)
@@ -1140,9 +1140,9 @@ class EconomySimulationTest {
         }
 
         vm.hireDriver(newDriverApp("Bazarista"))
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
         val train = vm.gameState.value.ownedTrains.first()
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, train.id)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, train.id)
 
         val profits = mutableListOf<Long>()
         var roundsDone = 0
@@ -1308,9 +1308,9 @@ class EconomySimulationTest {
 
         vm.buyTrain(TrainCatalog.SPEC_810)
         vm.hireDriver(newDriverApp("Strojvůdce"))
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
         val train = vm.gameState.value.ownedTrains.first()
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, train.id)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, train.id)
 
         val profits = mutableListOf<Long>()
         var roundsDone = 0
@@ -1370,9 +1370,9 @@ class EconomySimulationTest {
 
         vm.buyTrain(TrainCatalog.SPEC_810)
         vm.hireDriver(newDriverApp("Statečný"))
-        vm.tenderForRoute(RouteCatalog.ROUTE_162)
+        vm.tenderForRoute(RouteCatalog.ROUTE_S11)
         val train = vm.gameState.value.ownedTrains.first()
-        vm.toggleTrainAssignment(RouteCatalog.ROUTE_162.id, train.id)
+        vm.toggleTrainAssignment(RouteCatalog.ROUTE_S11.id, train.id)
 
         val profits = mutableListOf<Long>()
         var roundsDone = 0

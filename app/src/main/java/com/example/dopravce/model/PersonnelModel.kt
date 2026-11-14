@@ -11,16 +11,29 @@ data class TrainDriver(
     val licenseNumber: String,
     val salaryPerRound: Long = 38_000L,
     val assignedTrainUnitId: String? = null,
-    val experienceRounds: Int = 1
-)
+    val experienceRounds: Int = 1,
+    val qualifiedTractions: Set<TractionType> = setOf(TractionType.DIESEL, TractionType.ELECTRIC),
+    val hasEtcsQualification: Boolean = true
+) {
+    val careerTier: CareerTier get() = CareerTier.fromRounds(experienceRounds)
+
+    fun isQualifiedFor(traction: TractionType, requiresEtcs: Boolean): Boolean {
+        val tractionOk = traction == TractionType.NONE || qualifiedTractions.contains(traction)
+        val etcsOk = !requiresEtcs || hasEtcsQualification
+        return tractionOk && etcsOk
+    }
+}
 
 data class TrainConductor(
     val id: String,
     val name: String,
     val role: ConductorRole,
     val salaryPerRound: Long,
-    val assignedRouteId: String? = null
-)
+    val assignedRouteId: String? = null,
+    val experienceRounds: Int = 1
+) {
+    val careerTier: CareerTier get() = CareerTier.fromRounds(experienceRounds)
+}
 
 data class D1ExamQuestion(
     val id: String,
@@ -177,7 +190,11 @@ data class DriverLicenseApplication(
     val medicalCheckPassed: Boolean,
     val psychologicalExamPassed: Boolean,
     val technicalEducation: Boolean,
-    val answeredQuestions: Map<String, Int> // questionId to selectedOptionIndex
+    val answeredQuestions: Map<String, Int>, // questionId to selectedOptionIndex
+    val qualifiedTractions: Set<TractionType> = setOf(TractionType.DIESEL, TractionType.ELECTRIC),
+    val hasEtcsQualification: Boolean = true,
+    val extraNames: List<String> = emptyList(),
+    val trainingFeePerDriver: Long = 15_000L
 )
 
 data class CrewRequirementStatus(

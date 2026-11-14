@@ -399,17 +399,19 @@ object AiCarrierBiddingEngine {
             )
         }
 
-        // Očekávané tržby z jízdného (bez jakéhokoli čtení cizích nabídek!)
-        val bidTicketPrice = (route.ticketPrice * profile.ticketPriceFactor).coerceIn(15.0, 500.0)
-        val avgOcc = (tender.marketConditions.minOccupancyPercent + tender.marketConditions.maxOccupancyPercent) / 2.0
-        val priceRatio = bidTicketPrice / route.ticketPrice.coerceAtLeast(10.0)
-        val elasticity = (1.0 - 0.45 * (priceRatio - 1.0)).coerceIn(0.4, 1.3)
-        val effOcc = (avgOcc * elasticity).coerceIn(20.0, 98.0)
-        val maxSeats = fleetSelection.totalSeatsPerTrain.coerceAtLeast(0)
-        val paxPerRun = (route.avgPassengerDemand * market.demandMultiplier * (effOcc / 60.0))
-            .roundToInt().coerceIn(minOf(5, maxSeats), maxSeats)
-        val estPassengers = paxPerRun * runsPerRound
-        val estTicketRevenue = (estPassengers * bidTicketPrice).roundToLong()
+        // Očekávané tržby z jízdních dokladů podle osobokilometrů (oskm) a nižší výnosnosti AI na oskm
+        val oskmBreakdown = TenderCostEstimateCalculator.calculateOskmRevenue(
+            category = route.category,
+            distanceKm = route.distanceKm,
+            runsPerRound = runsPerRound,
+            plannedTrainSeats = fleetSelection.totalSeatsPerTrain,
+            minOccupancyPercent = tender.marketConditions.minOccupancyPercent,
+            maxOccupancyPercent = tender.marketConditions.maxOccupancyPercent,
+            demandMultiplier = market.demandMultiplier,
+            oskmYieldFactor = profile.oskmYieldFactor
+        )
+        val estPassengers = oskmBreakdown.passengersPerRound
+        val estTicketRevenue = oskmBreakdown.roundFareRevenue
 
         // 10. Konkurenční tlak odhadnutý čistě ze struktury trhu a počtu vhodných soupeřů v oboru
         val structuralRivalsCount = AiCarrierProfileCatalog.PROFILES.values.count { other ->
@@ -448,7 +450,7 @@ object AiCarrierBiddingEngine {
                 carrier.id.hashCode().toLong() +
                 tender.roundAnnounced.toLong() * 17L
         )
-        val minorVariance = deterministicRng.nextDouble(-0.008, 0.008)
+        val minorVariance = deterministicRng.nextDouble(-0.010, 0.010)
 
         val effectiveMinMargin = if (isInDistress) {
             max(profile.minMargin, 0.055)
@@ -464,29 +466,29 @@ object AiCarrierBiddingEngine {
 
         val targetGrossRevenue = (totalEconomicCost * (1.0 + chosenMargin)).roundToLong()
 
-        // Racionální odhad výnosů z jízdného s opatrnostním diskontem pro čistý tendr
+        // Racionální odhad výnosů z jízdného na oskm s opatrnostním diskontem pro čistý tendr
         val ticketConfidenceFactor = if (isInDistress) 0.84 else 0.92
         val prudentTicketRev = (estTicketRevenue * ticketConfidenceFactor).roundToLong()
 
         // Objednatelův orientační dotační rozpočet podle kategorie a délky linky
         val benchmarkComp = (route.subsidyPerVlKm * vlKmPerRound).coerceAtLeast(35_000.0)
 
-        // Komerčně-nákladová kotva pro tratě s vysokými tržbami z jízdného (dopravce nejezdí za symbolických 16 Kč/vlkm,
-        // nýbrž promítá své skutečné ekonomické náklady, riziko poptávky, marži a tržní konkurenci).
+        // Organická kompenzace bez umělých podlah (např. bez pevného limitu 70 Kč/vlkm):
+        // nižší výnosnost AI na oskm přirozeně zvyšuje costRecoveryNeed a diverzifikuje ceny mezi dopravci.
         val costRecoveryNeed = targetGrossRevenue - prudentTicketRev
-        val costAnchor = totalEconomicCost * (0.50 + chosenMargin * 2.5)
-        val marketBidShare = (0.55 + (chosenMargin * 2.4) + (scarcityMarginBoost * 1.6) +
-            (distressMarginBoost * 1.4) - (competitiveCut * 2.2) - (priceWarCut * 3.0)).coerceIn(0.24, 1.45)
+        val costAnchor = (totalEconomicCost * (0.58 + chosenMargin * 2.2) - prudentTicketRev * 0.40)
+            .coerceAtLeast(vlKmPerRound * 8.0)
+        val oskmShortfallPremium = (1.0 - profile.oskmYieldFactor).coerceAtLeast(0.0) * 0.45
+        val marketBidShare = (0.74 + (chosenMargin * 2.0) + oskmShortfallPremium + (scarcityMarginBoost * 1.5) +
+            (distressMarginBoost * 1.3) - (competitiveCut * 1.8) - (priceWarCut * 2.4)).coerceIn(0.62, 1.35)
         val psoAnchor = benchmarkComp * marketBidShare
         val commercialPsoComp = ((costAnchor * 0.55) + (psoAnchor * 0.45)).roundToLong()
 
-        // Minimální smysluplná kompenzace za vypravení spojů + tvrdá racionální podlaha (zohledňuje i kapacitní vzácnost)
-        val baseSensibleComp = max((vlKmPerRound * 16.0).roundToLong(), 25_000L)
-        val minSensibleComp = (baseSensibleComp * (1.0 + scarcityMarginBoost * 3.0)).roundToLong() +
+        // Pouze technická minimální podlaha > 0 Kč a krytí mezních hotovostních nákladů
+        val minSensibleComp = max((vlKmPerRound * 2.0).roundToLong(), 1_000L) +
             (capacityScarcityPenalty * 0.35).roundToLong()
         val rawNeededComp = max(costRecoveryNeed, max(commercialPsoComp, minSensibleComp))
 
-        // Tvrdé ekonomické dno: nikdy nepodstřelit hotovostní náklady ani celkové ekonomické náklady s min. marží
         val minEconomicGross = max(
             (marginalCashCost * profile.minMarginalCashFactor).roundToLong(),
             (totalEconomicCost * (1.0 + effectiveMinMargin)).roundToLong()
@@ -548,7 +550,7 @@ object AiCarrierBiddingEngine {
             carrierId = carrier.id,
             carrierName = carrier.name,
             requestedCompensationPerRound = requestedCompensation,
-            ticketPrice = bidTicketPrice,
+            ticketPrice = route.ticketPrice,
             plannedTrainSetsCount = neededSets,
             carsPerSet = fleetSelection.carsPerSet,
             roundSubmitted = tender.roundAnnounced,
@@ -645,15 +647,16 @@ object AiCarrierBiddingEngine {
             RouteCategory.FAST -> rng.nextInt(45, 81)
             RouteCategory.SUBURBAN -> rng.nextInt(40, 76)
         }
-        val ticketPrice = (route.ticketPrice * profile.ticketPriceFactor).coerceIn(15.0, 500.0)
-        val priceRatio = ticketPrice / route.ticketPrice.coerceAtLeast(10.0)
-        val elasticity = (1.0 - 0.45 * (priceRatio - 1.0)).coerceIn(0.4, 1.3)
         val repMod = (1.0 + (aiState.reputation - 60) / 250.0).coerceIn(0.85, 1.15)
         val maxSeats = fleet.totalSeatsPerTrain.coerceAtLeast(0)
-        val paxPerTrip = (route.avgPassengerDemand * market.demandMultiplier * (baseOcc / 60.0) * elasticity * repMod)
-            .roundToInt().coerceIn(minOf(5, maxSeats), maxSeats)
+        val effOccPercent = (baseOcc * market.demandMultiplier * repMod).coerceIn(15.0, 95.0)
+        val paxPerTrip = if (maxSeats > 0) {
+            (maxSeats * (effOccPercent / 100.0)).roundToInt().coerceIn(1, maxSeats)
+        } else 0
         val passengersCarried = paxPerTrip * runsPerRound
-        val ticketRevenue = (passengersCarried * ticketPrice).roundToLong()
+        val monthlyOskm = passengersCarried.toLong() * route.distanceKm.toLong()
+        val aiOskmYield = TenderCostEstimateCalculator.getPlayerOskmYield(route.category) * profile.oskmYieldFactor
+        val ticketRevenue = (monthlyOskm * aiOskmYield).roundToLong()
 
         val trackCost = (InfrastructureCostCalculator.calculateRoundTrackCost(
             route = route,

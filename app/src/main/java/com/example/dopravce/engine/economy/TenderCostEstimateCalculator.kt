@@ -5,12 +5,76 @@ import com.example.dopravce.model.infrastructure.InfrastructureTariff
 import com.example.dopravce.model.route.*
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+data class OskmRevenueBreakdown(
+    val plannedTrainSeats: Int,
+    val avgOccupancyPercent: Double,
+    val passengersPerRun: Int,
+    val passengersPerRound: Int,
+    val annualPassengers: Long,
+    val monthlyOskm: Long,
+    val annualOskm: Long,
+    val yieldPerOskm: Double,
+    val roundFareRevenue: Long,
+    val annualFareRevenue: Long
+)
 
 /**
- * Kalkulátor nabídky dopravce a plánu souprav.
+ * Kalkulátor nabídky dopravce, plánu souprav a přepravního výkonu v osobokilometrech (oskm).
  * Všechny výpočty mají jasně definované jednotky a zaokrouhlování.
  */
 object TenderCostEstimateCalculator {
+
+    /**
+     * Výnos na osobokilometr (Kč/oskm) mírně rozlišený podle kategorie linky kolem 0,80 Kč/oskm.
+     */
+    fun getPlayerOskmYield(category: RouteCategory): Double = category.baseOskmYield
+
+    /**
+     * Vypočítá přepravní výkon v osobokilometrech (oskm) a tržby z jízdních dokladů
+     * na základě maximální kapacity soupravy zkrácené o průměrnou obsazenost.
+     */
+    fun calculateOskmRevenue(
+        category: RouteCategory,
+        distanceKm: Int,
+        runsPerRound: Int,
+        plannedTrainSeats: Int,
+        minOccupancyPercent: Int,
+        maxOccupancyPercent: Int,
+        demandMultiplier: Double = 1.0,
+        oskmYieldFactor: Double = 1.0
+    ): OskmRevenueBreakdown {
+        val safeSeats = plannedTrainSeats.coerceAtLeast(0)
+        val baseOcc = (minOccupancyPercent + maxOccupancyPercent) / 2.0
+        val avgOccPercent = (baseOcc * demandMultiplier).coerceIn(15.0, 95.0)
+        val passengersPerRun = if (safeSeats > 0) {
+            (safeSeats * (avgOccPercent / 100.0)).roundToInt().coerceIn(1, safeSeats)
+        } else {
+            0
+        }
+        val passengersPerRound = passengersPerRun * runsPerRound.coerceAtLeast(0)
+        val annualPassengers = passengersPerRound.toLong() * 12L
+        val safeDist = distanceKm.coerceAtLeast(1).toLong()
+        val monthlyOskm = passengersPerRound.toLong() * safeDist
+        val annualOskm = annualPassengers * safeDist
+        val yieldPerOskm = getPlayerOskmYield(category) * oskmYieldFactor
+        val annualFareRevenue = (annualOskm * yieldPerOskm).roundToLong()
+        val roundFareRevenue = (monthlyOskm * yieldPerOskm).roundToLong()
+
+        return OskmRevenueBreakdown(
+            plannedTrainSeats = safeSeats,
+            avgOccupancyPercent = avgOccPercent,
+            passengersPerRun = passengersPerRun,
+            passengersPerRound = passengersPerRound,
+            annualPassengers = annualPassengers,
+            monthlyOskm = monthlyOskm,
+            annualOskm = annualOskm,
+            yieldPerOskm = yieldPerOskm,
+            roundFareRevenue = roundFareRevenue,
+            annualFareRevenue = annualFareRevenue
+        )
+    }
 
     /**
      * Vypočítá potřebný počet souprav na základě vlakových párů a obratu.
@@ -53,21 +117,22 @@ object TenderCostEstimateCalculator {
     }
 
     /**
-     * Spočítá kompletní odhad nákladů, tržeb a provozního výsledku pro hráče.
+     * Spočítá kompletní odhad nákladů, tržeb (oskm) a provozního výsledku pro hráče.
      */
     fun calculateEstimate(
         route: RailwayRoute,
         requirements: TenderRequirements,
         marketConditions: TenderMarketConditions,
-        bidTicketPrice: Double,
+        @Suppress("UNUSED_PARAMETER") bidTicketPrice: Double = 0.0,
         bidCompensationPerRound: Long,
         fuelPrices: FuelPrices = FuelPrices(),
-        referenceTicketPrice: Double = route.ticketPrice,
-        proposedVehicleSpecIds: List<String> = emptyList()
+        @Suppress("UNUSED_PARAMETER") referenceTicketPrice: Double = route.ticketPrice,
+        proposedVehicleSpecIds: List<String> = emptyList(),
+        demandMultiplier: Double = 1.0
     ): TenderCostEstimate {
         val runsPerDay = requirements.runsPerDay
         val runsPerRound = requirements.runsPerRound
-        val vlKmPerRound = runsPerRound * route.distanceKm
+        val vlKmPerRound = (runsPerRound * route.distanceKm).coerceAtLeast(1)
 
         val proposedSpecs = proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
         val carsPerTrain = if (proposedSpecs.isNotEmpty()) {
@@ -76,23 +141,21 @@ object TenderCostEstimateCalculator {
             ceil(requirements.requiredCapacityPerTrain / 75.0).toInt().coerceIn(1, 6)
         }
         val plannedTrainSeats = if (proposedSpecs.isNotEmpty()) {
-            proposedSpecs.sumOf { it.seats }.coerceAtLeast(requirements.requiredCapacityPerTrain)
+            proposedSpecs.sumOf { it.seats }
         } else {
             requirements.requiredCapacityPerTrain
         }
 
-        // Elasticita poptávky podle ceny jízdného ukotvená k přirozené poptávce linky
-        val avgBaseOccupancy = (marketConditions.minOccupancyPercent + marketConditions.maxOccupancyPercent) / 2.0
-        val effectiveRefPrice = referenceTicketPrice.coerceAtLeast(10.0)
-        val priceRatio = bidTicketPrice / effectiveRefPrice
-        val elasticityFactor = (1.0 - 0.45 * (priceRatio - 1.0)).coerceIn(0.4, 1.3)
-        val effectiveOccupancyPercent = (avgBaseOccupancy * elasticityFactor).coerceIn(20.0, 98.0)
-
-        val safeSeats = plannedTrainSeats.coerceAtLeast(0)
-        val passengersPerRun = (route.avgPassengerDemand * (effectiveOccupancyPercent / 60.0))
-            .roundToInt().coerceIn(minOf(5, safeSeats), safeSeats)
-        val totalPassengers = passengersPerRun * runsPerRound
-        val ticketRevenue = (totalPassengers * bidTicketPrice).toLong()
+        val oskm = calculateOskmRevenue(
+            category = route.category,
+            distanceKm = route.distanceKm,
+            runsPerRound = runsPerRound,
+            plannedTrainSeats = plannedTrainSeats,
+            minOccupancyPercent = marketConditions.minOccupancyPercent,
+            maxOccupancyPercent = marketConditions.maxOccupancyPercent,
+            demandMultiplier = demandMultiplier,
+            oskmYieldFactor = 1.0
+        )
 
         // Hrubá hmotnost pro SŽ (t) dle reálných vozidel nebo normovaného odhadu
         val trainWeightTons = if (proposedSpecs.isNotEmpty()) {
@@ -154,14 +217,24 @@ object TenderCostEstimateCalculator {
         val maintenanceCost = (vlKmPerRound * maintRatePerKm).toLong()
 
         val totalOperatingCosts = fuelCost + elecCost + szTrackCost + personnelCost + maintenanceCost
-        val estimatedOperatingResult = ticketRevenue + bidCompensationPerRound - totalOperatingCosts
+        val estimatedOperatingResult = oskm.roundFareRevenue + bidCompensationPerRound - totalOperatingCosts
+
+        // Orientační doporučená kompenzace vycházející z nákladů minus tržby z oskm + skromná marže
+        val costRecoveryComp = (totalOperatingCosts * 1.07).roundToLong() - oskm.roundFareRevenue
+        val benchmarkComp = (route.subsidyPerVlKm * vlKmPerRound).roundToLong()
+        val blendedRecComp = maxOf(
+            costRecoveryComp,
+            ((totalOperatingCosts * 0.60 - oskm.roundFareRevenue * 0.40) + benchmarkComp * 0.35).roundToLong(),
+            vlKmPerRound * 15L
+        )
+        val recPerVlKm = blendedRecComp.toDouble() / vlKmPerRound.toDouble()
 
         return TenderCostEstimate(
             runsPerDay = runsPerDay,
             runsPerRound = runsPerRound,
             vlKmPerRound = vlKmPerRound,
-            estimatedPassengers = totalPassengers,
-            ticketRevenue = ticketRevenue,
+            estimatedPassengers = oskm.passengersPerRound,
+            ticketRevenue = oskm.roundFareRevenue,
             fuelCost = fuelCost,
             electricityCost = elecCost,
             szTrackCost = szTrackCost,
@@ -169,7 +242,17 @@ object TenderCostEstimateCalculator {
             maintenanceCost = maintenanceCost,
             totalOperatingCosts = totalOperatingCosts,
             requestedCompensation = bidCompensationPerRound,
-            estimatedOperatingResult = estimatedOperatingResult
+            estimatedOperatingResult = estimatedOperatingResult,
+            plannedTrainSeats = oskm.plannedTrainSeats,
+            avgOccupancyPercent = oskm.avgOccupancyPercent,
+            annualPassengers = oskm.annualPassengers,
+            monthlyOskm = oskm.monthlyOskm,
+            annualOskm = oskm.annualOskm,
+            yieldPerOskm = oskm.yieldPerOskm,
+            annualFareRevenue = oskm.annualFareRevenue,
+            recommendedCompensationPerRound = blendedRecComp,
+            recommendedCompensationPerVlKm = recPerVlKm
         )
     }
 }
+

@@ -44,7 +44,8 @@ data class AiCarrierProfile(
     val riskTolerance: Double,
     val economicLifeRounds: Int = 48,
     val preferredSpecIds: List<String> = emptyList(),
-    val initialCommittedSets: Int = 0
+    val initialCommittedSets: Int = 0,
+    val oskmYieldFactor: Double = 0.88
 )
 
 /**
@@ -105,21 +106,22 @@ object AiCarrierProfileCatalog {
             supportsLowFloor = true,
             maxRouteDistanceKm = 500,
             maxRequiredCapacityPerTrain = 400,
-            minMargin = 0.04,
-            targetMargin = 0.09,
-            maxMargin = 0.16,
+            minMargin = 0.03,
+            targetMargin = 0.060,
+            maxMargin = 0.14,
             allowsStrategicDiscount = false,
             minMarginalCashFactor = 1.03,
-            overheadFactor = 1.12, // vyšší režie tradičního giganta
-            energyEfficiencyFactor = 0.96, // množstevní sleva na energie
-            maintenanceFactor = 1.04,
-            capitalCostFactor = 0.95,
+            overheadFactor = 1.02, // režie velkého síťového dopravce vyvážená úsporami z rozsahu
+            energyEfficiencyFactor = 0.95, // množstevní sleva na energie
+            maintenanceFactor = 1.00,
+            capitalCostFactor = 0.92,
             ticketPriceFactor = 1.00,
-            emptyKmBaseRate = 0.045,
-            scarcitySensitivity = 0.70,
+            emptyKmBaseRate = 0.042,
+            scarcitySensitivity = 0.65,
             riskTolerance = 0.65,
             preferredSpecIds = listOf("spec_810", "spec_814_2", "spec_844", "spec_640p", "spec_471", "spec_163", "spec_362", "spec_383", "spec_754", "spec_bdmtee", "spec_bmz"),
-            initialCommittedSets = 24
+            initialCommittedSets = 24,
+            oskmYieldFactor = 0.90
         ),
         "carrier_bj" to AiCarrierProfile(
             carrierId = "carrier_bj",
@@ -131,11 +133,11 @@ object AiCarrierProfileCatalog {
             maxRouteDistanceKm = 500,
             maxRequiredCapacityPerTrain = 350,
             minMargin = 0.025,
-            targetMargin = 0.065,
-            maxMargin = 0.13,
+            targetMargin = 0.068,
+            maxMargin = 0.14,
             allowsStrategicDiscount = true,
             minMarginalCashFactor = 1.02, // nikdy nepodstřelí hotovostní náklady
-            overheadFactor = 0.94, // štíhlá soukromá administrativa
+            overheadFactor = 0.95, // štíhlá soukromá administrativa
             energyEfficiencyFactor = 0.95,
             maintenanceFactor = 0.96,
             capitalCostFactor = 1.02,
@@ -144,7 +146,8 @@ object AiCarrierProfileCatalog {
             scarcitySensitivity = 0.90,
             riskTolerance = 0.75,
             preferredSpecIds = listOf("spec_383", "spec_362", "spec_640p", "spec_844", "spec_bmz", "spec_abmz346"),
-            initialCommittedSets = 16
+            initialCommittedSets = 16,
+            oskmYieldFactor = 0.93
         ),
         "carrier_lri" to AiCarrierProfile(
             carrierId = "carrier_lri",
@@ -155,21 +158,22 @@ object AiCarrierProfileCatalog {
             supportsLowFloor = true,
             maxRouteDistanceKm = 500,
             maxRequiredCapacityPerTrain = 350,
-            minMargin = 0.08,
-            targetMargin = 0.125,
-            maxMargin = 0.20,
+            minMargin = 0.045,
+            targetMargin = 0.078,
+            maxMargin = 0.16,
             allowsStrategicDiscount = false,
-            minMarginalCashFactor = 1.05,
-            overheadFactor = 1.02,
+            minMarginalCashFactor = 1.04,
+            overheadFactor = 0.98,
             energyEfficiencyFactor = 0.92, // moderní rekuperace
             maintenanceFactor = 0.95,
-            capitalCostFactor = 1.08, // drahý moderní vozový park
+            capitalCostFactor = 1.02, // moderní vozový park
             ticketPriceFactor = 1.08, // prémiová kvalita
             emptyKmBaseRate = 0.04,
-            scarcitySensitivity = 1.05,
-            riskTolerance = 0.35, // vybíravý, odmítá nízké marže
+            scarcitySensitivity = 0.95,
+            riskTolerance = 0.45,
             preferredSpecIds = listOf("spec_383", "spec_640p", "spec_471", "spec_bmz", "spec_abmz346"),
-            initialCommittedSets = 10
+            initialCommittedSets = 10,
+            oskmYieldFactor = 0.92
         ),
         "carrier_vmv" to AiCarrierProfile(
             carrierId = "carrier_vmv",
@@ -180,21 +184,22 @@ object AiCarrierProfileCatalog {
             supportsLowFloor = true,
             maxRouteDistanceKm = 220,
             maxRequiredCapacityPerTrain = 240,
-            minMargin = 0.045,
-            targetMargin = 0.078,
-            maxMargin = 0.15,
+            minMargin = 0.035,
+            targetMargin = 0.062,
+            maxMargin = 0.14,
             allowsStrategicDiscount = false,
             minMarginalCashFactor = 1.03,
-            overheadFactor = 0.96,
-            energyEfficiencyFactor = 0.99,
-            maintenanceFactor = 0.98,
-            capitalCostFactor = 0.97,
+            overheadFactor = 0.95,
+            energyEfficiencyFactor = 0.98,
+            maintenanceFactor = 0.97,
+            capitalCostFactor = 0.96,
             ticketPriceFactor = 0.98,
             emptyKmBaseRate = 0.038,
-            scarcitySensitivity = 0.95,
-            riskTolerance = 0.30,
+            scarcitySensitivity = 0.90,
+            riskTolerance = 0.35,
             preferredSpecIds = listOf("spec_814_2", "spec_844", "spec_640p", "spec_754", "spec_163", "spec_bdmtee", "spec_btax"),
-            initialCommittedSets = 9
+            initialCommittedSets = 9,
+            oskmYieldFactor = 0.89
         ),
         "carrier_hsd" to AiCarrierProfile(
             carrierId = "carrier_hsd",
@@ -203,23 +208,24 @@ object AiCarrierProfileCatalog {
             allowedTractions = setOf(TractionType.DIESEL), // lokálkový diesel
             supportsEtcs = false,
             supportsLowFloor = true,
-            maxRouteDistanceKm = 75,
+            maxRouteDistanceKm = 110,
             maxRequiredCapacityPerTrain = 135,
-            minMargin = 0.045,
-            targetMargin = 0.078,
-            maxMargin = 0.15,
+            minMargin = 0.030,
+            targetMargin = 0.058,
+            maxMargin = 0.13,
             allowsStrategicDiscount = false,
-            minMarginalCashFactor = 1.03,
-            overheadFactor = 1.03, // malý dopravce má vyšší jednotkové režijní náklady než agresivní nízkonákladový hráč
-            energyEfficiencyFactor = 1.01,
-            maintenanceFactor = 1.02,
-            capitalCostFactor = 0.94,
+            minMarginalCashFactor = 1.025,
+            overheadFactor = 0.93, // štíhlý lokální provoz bez centrální byrokracie
+            energyEfficiencyFactor = 1.00,
+            maintenanceFactor = 0.99,
+            capitalCostFactor = 0.93,
             ticketPriceFactor = 0.97,
             emptyKmBaseRate = 0.025, // lokální základna přímo u tratě -> nižší přístavné jízdy
-            scarcitySensitivity = 1.20,
-            riskTolerance = 0.25,
+            scarcitySensitivity = 1.05,
+            riskTolerance = 0.30,
             preferredSpecIds = listOf("spec_814_2", "spec_810", "spec_btax"),
-            initialCommittedSets = 6
+            initialCommittedSets = 6,
+            oskmYieldFactor = 0.86
         ),
         "carrier_slz" to AiCarrierProfile(
             carrierId = "carrier_slz",
@@ -244,7 +250,8 @@ object AiCarrierProfileCatalog {
             scarcitySensitivity = 1.35, // malá flotila rychle naráží na kapacitní strop
             riskTolerance = 0.80,
             preferredSpecIds = listOf("spec_810", "spec_814_2", "spec_844", "spec_640p", "spec_btax"),
-            initialCommittedSets = 4
+            initialCommittedSets = 4,
+            oskmYieldFactor = 0.88
         )
     )
 

@@ -292,6 +292,10 @@ class GameRepository(context: Context) {
                 o.put("salaryPerRound", d.salaryPerRound)
                 o.put("assignedTrainUnitId", d.assignedTrainUnitId ?: "")
                 o.put("experienceRounds", d.experienceRounds)
+                val tractionsArr = JSONArray()
+                d.qualifiedTractions.forEach { tractionsArr.put(it.name) }
+                o.put("qualifiedTractions", tractionsArr)
+                o.put("hasEtcsQualification", d.hasEtcsQualification)
                 driversArray.put(o)
             }
             json.put("drivers", driversArray)
@@ -305,6 +309,7 @@ class GameRepository(context: Context) {
                 o.put("role", c.role.name)
                 o.put("salaryPerRound", c.salaryPerRound)
                 o.put("assignedRouteId", c.assignedRouteId ?: "")
+                o.put("experienceRounds", c.experienceRounds)
                 conductorsArray.put(o)
             }
             json.put("conductors", conductorsArray)
@@ -528,7 +533,7 @@ class GameRepository(context: Context) {
                         }
                     }
 
-                    val routeId = o.optString("routeId", RouteCatalog.ROUTE_162.id)
+                    val routeId = o.optString("routeId", RouteCatalog.ROUTE_S11.id)
                     val route = RouteCatalog.getById(routeId)
                     val contractedSubsidy = o.optDouble("contractedSubsidyPerVlKm", 85.0)
                     val agreedComp = if (o.has("agreedCompensationPerRound")) {
@@ -558,8 +563,8 @@ class GameRepository(context: Context) {
                     val mcObj = o.optJSONObject("marketConditions")
                     val contractMc = mcObj?.let {
                         com.example.dopravce.model.route.TenderMarketConditions(
-                            minOccupancyPercent = it.optInt("minOccupancyPercent", 45),
-                            maxOccupancyPercent = it.optInt("maxOccupancyPercent", 80),
+                            minOccupancyPercent = it.optInt("minOccupancyPercent", 30),
+                            maxOccupancyPercent = it.optInt("maxOccupancyPercent", 46),
                             basePunctualityPercent = it.optInt("basePunctualityPercent", 90),
                             randomSeed = it.optInt("randomSeed", 12345)
                         )
@@ -593,6 +598,21 @@ class GameRepository(context: Context) {
             if (drvArr != null) {
                 for (i in 0 until drvArr.length()) {
                     val o = drvArr.getJSONObject(i)
+                    val parsedTractions = mutableSetOf<TractionType>()
+                    val trArr = o.optJSONArray("qualifiedTractions")
+                    if (trArr != null && trArr.length() > 0) {
+                        for (j in 0 until trArr.length()) {
+                            try {
+                                val t = TractionType.valueOf(trArr.optString(j))
+                                if (t != TractionType.NONE) parsedTractions.add(t)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    if (parsedTractions.isEmpty()) {
+                        parsedTractions.add(TractionType.DIESEL)
+                        parsedTractions.add(TractionType.ELECTRIC)
+                    }
                     drivers.add(
                         TrainDriver(
                             id = o.optString("id", java.util.UUID.randomUUID().toString()),
@@ -600,7 +620,9 @@ class GameRepository(context: Context) {
                             licenseNumber = o.optString("licenseNumber", "CZ-000000"),
                             salaryPerRound = o.optLong("salaryPerRound", 38_000L),
                             assignedTrainUnitId = o.optString("assignedTrainUnitId").takeIf { it.isNotEmpty() },
-                            experienceRounds = o.optInt("experienceRounds", 1)
+                            experienceRounds = o.optInt("experienceRounds", 1).coerceAtLeast(1),
+                            qualifiedTractions = parsedTractions,
+                            hasEtcsQualification = o.optBoolean("hasEtcsQualification", true)
                         )
                     )
                 }
@@ -618,7 +640,8 @@ class GameRepository(context: Context) {
                             name = o.optString("name", "Průvodčí"),
                             role = role,
                             salaryPerRound = o.optLong("salaryPerRound", 28_000L),
-                            assignedRouteId = o.optString("assignedRouteId").takeIf { it.isNotEmpty() }
+                            assignedRouteId = o.optString("assignedRouteId").takeIf { it.isNotEmpty() },
+                            experienceRounds = o.optInt("experienceRounds", 1).coerceAtLeast(1)
                         )
                     )
                 }
@@ -737,8 +760,8 @@ class GameRepository(context: Context) {
                         minRequiredPunctualityPercent = reqObj.optInt("minRequiredPunctualityPercent", 85)
                     )
                     val mc = com.example.dopravce.model.route.TenderMarketConditions(
-                        minOccupancyPercent = mcObj.optInt("minOccupancyPercent", 45),
-                        maxOccupancyPercent = mcObj.optInt("maxOccupancyPercent", 80),
+                        minOccupancyPercent = mcObj.optInt("minOccupancyPercent", 30),
+                        maxOccupancyPercent = mcObj.optInt("maxOccupancyPercent", 46),
                         basePunctualityPercent = mcObj.optInt("basePunctualityPercent", 90),
                         randomSeed = mcObj.optInt("randomSeed", 12345)
                     )
@@ -749,7 +772,7 @@ class GameRepository(context: Context) {
                     tenders.add(
                         com.example.dopravce.model.route.RouteTender(
                             id = o.optString("id", java.util.UUID.randomUUID().toString()),
-                            routeId = o.optString("routeId", RouteCatalog.ROUTE_162.id),
+                            routeId = o.optString("routeId", RouteCatalog.ROUTE_S11.id),
                             authorityName = o.optString("authorityName", "Krajský úřad"),
                             requirements = req,
                             marketConditions = mc,
@@ -864,7 +887,7 @@ class GameRepository(context: Context) {
                             plannedRuns = planned,
                             actualRuns = actual,
                             trainKm = o.optInt("trainKm", 0),
-                            actualOccupancyPercent = o.optInt("actualOccupancyPercent", 70),
+                            actualOccupancyPercent = o.optInt("actualOccupancyPercent", 38),
                             passengersCarried = o.optInt("passengersCarried", 100),
                             punctualityPercent = punct,
                             actualPunctualityPercent = o.optInt("actualPunctualityPercent", punct),
