@@ -63,6 +63,7 @@ data class GameState(
     val availableTenders: List<com.example.dopravce.model.route.RouteTender> = emptyList(),
     val submittedBids: List<com.example.dopravce.model.route.TenderBid> = emptyList(),
     val competitorContracts: List<com.example.dopravce.model.route.CompetitorContract> = emptyList(),
+    val aiCarrierStates: Map<String, com.example.dopravce.model.route.AiCarrierState> = emptyMap(),
     val roundResultsHistory: List<com.example.dopravce.model.route.RouteRoundResult> = emptyList(),
     val lastSavedTimestamp: Long = System.currentTimeMillis()
 ) {
@@ -113,6 +114,7 @@ data class GameState(
     fun getCrewStatusForContract(contract: ActiveContract): CrewRequirementStatus {
         val assignedUnits = ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
         val totalCars = assignedUnits.sumOf { it.getTotalVehicleCount() }
+        val leadingUnits = assignedUnits.count { TrainCatalog.getById(it.specId).canLeadTrain }
         val assignedDrivers = drivers.count { d -> assignedUnits.any { it.id == d.assignedTrainUnitId } }
         val assignedVlakvedouci = conductors.count { it.assignedRouteId == contract.routeId && it.role == ConductorRole.VLAKVEDOUCI }
         val assignedPruvodci = conductors.count { it.assignedRouteId == contract.routeId && it.role == ConductorRole.PRUVODCI }
@@ -121,13 +123,14 @@ data class GameState(
             carCount = totalCars,
             driversCount = if (assignedDrivers > 0) assignedDrivers else drivers.size.coerceAtMost(assignedUnits.size),
             vlakvedouciCount = if (assignedVlakvedouci > 0) assignedVlakvedouci else conductors.count { it.role == ConductorRole.VLAKVEDOUCI },
-            pruvodciCount = if (assignedPruvodci > 0) assignedPruvodci else conductors.count { it.role == ConductorRole.PRUVODCI }
+            pruvodciCount = if (assignedPruvodci > 0) assignedPruvodci else conductors.count { it.role == ConductorRole.PRUVODCI },
+            leadingUnitsCount = leadingUnits
         )
     }
 
     /**
      * Jednotná centrální kalkulace potřeby paliva a trakční energie pro všechny naplánované spoje.
-     * Zajišťuje přesnou toleranci proti plovoucí řádové čárce (epsilon).
+     * Rozděluje spoje mezi nasazené soupravy stejně jako executeRound() a zabraňuje dvojímu započtení.
      */
     fun calculateFuelRequirement(): FuelRequirement {
         var totalDieselNeeded = 0.0
@@ -136,9 +139,16 @@ data class GameState(
         activeContracts.forEach { contract ->
             val route = RouteCatalog.getById(contract.routeId)
             val assignedUnits = ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
-            val totalKm = route.roundVlKm
+            if (assignedUnits.isEmpty()) return@forEach
 
-            assignedUnits.forEach { unit ->
+            val numberOfUnits = assignedUnits.size
+            val baseRunsPerUnit = route.totalRoundTrips / numberOfUnits
+            val remainderRuns = route.totalRoundTrips % numberOfUnits
+
+            assignedUnits.forEachIndexed { idx, unit ->
+                val unitRuns = baseRunsPerUnit + if (idx < remainderRuns) 1 else 0
+                val unitKm = unitRuns * route.distanceKm
+
                 val spec = TrainCatalog.getById(unit.specId)
                 var trainFuelPer100 = spec.fuelPer100Km
                 unit.attachedCarIds.forEach { carId ->
@@ -150,9 +160,9 @@ data class GameState(
                 }
 
                 if (spec.traction == TractionType.DIESEL) {
-                    totalDieselNeeded += (totalKm / 100.0) * trainFuelPer100
+                    totalDieselNeeded += (unitKm / 100.0) * trainFuelPer100
                 } else {
-                    totalElecNeeded += ((totalKm / 100.0) * trainFuelPer100) / 1000.0
+                    totalElecNeeded += ((unitKm / 100.0) * trainFuelPer100) / 1000.0
                 }
             }
         }

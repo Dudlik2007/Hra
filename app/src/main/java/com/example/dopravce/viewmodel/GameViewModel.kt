@@ -86,6 +86,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
+        if (_gameState.value.aiCarrierStates.isEmpty()) {
+            _gameState.value = _gameState.value.copy(
+                aiCarrierStates = AiCarrierProfileCatalog.createInitialAiStates()
+            )
+        }
+
         // Initialize available tenders if needed (maintain up to 6 open tenders)
         val currentTenders = _gameState.value.availableTenders
         val replenished = TenderEvaluationEngine.replenishAvailableTenders(
@@ -162,7 +168,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             currentRound = 0,
             currentDialogNodeId = "entry",
             usedMarketListings = TrainCatalog.generateUsedMarketListings(1),
-            availableTenders = initialTenders
+            availableTenders = initialTenders,
+            aiCarrierStates = AiCarrierProfileCatalog.createInitialAiStates()
         )
         _gameState.value = newState
         _currentScreen.value = AppScreen.STORY_OFFICE
@@ -267,7 +274,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         val competitors = CarrierCatalog.FICTIONAL_COMPETITORS.map { carrier ->
-            CarrierCatalog.calculateCompetitorEntry(carrier, state.currentRound)
+            val liveAi = state.aiCarrierStates[carrier.id]
+            if (liveAi != null) {
+                val activeCount = state.competitorContracts.count { it.carrierId == carrier.id }
+                CarrierCatalog.toLeaderboardEntry(carrier, liveAi, activeCount)
+            } else {
+                CarrierCatalog.calculateCompetitorEntry(carrier, state.currentRound)
+            }
         }
 
         val all = (competitors + playerEntry).sortedByDescending { it.totalScore }
@@ -985,8 +998,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         val existingAiBids = state.submittedBids.filter { it.tenderId == tenderId && !it.isPlayerBid }
+        val activeAiStates = state.aiCarrierStates.ifEmpty { AiCarrierProfileCatalog.createInitialAiStates() }
         val aiBids = if (existingAiBids.isEmpty()) {
-            TenderEvaluationEngine.generateAiBids(tender, route, state.currentRound)
+            TenderEvaluationEngine.generateAiBids(
+                tender = tender,
+                route = route,
+                currentRound = tender.roundAnnounced,
+                aiStates = activeAiStates,
+                market = AiMarketEnvironment(fuelPrices = state.fuelPrices),
+                activeCompetitorContracts = state.competitorContracts
+            )
         } else {
             emptyList()
         }
@@ -1060,8 +1081,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resolveTenderEvaluation(tender: RouteTender, winningBid: TenderBid) {
         val state = _gameState.value
+        val currentTender = state.availableTenders.find { it.id == tender.id }
+        if (currentTender != null && currentTender.status != TenderStatus.OPEN) {
+            return
+        }
+        if (state.activeContracts.any { it.routeId == tender.routeId } ||
+            state.competitorContracts.any { it.routeId == tender.routeId }
+        ) {
+            return
+        }
         val route = RouteCatalog.getById(tender.routeId)
+        val tenderBids = state.submittedBids.filter { it.tenderId == tender.id }
+        val updatedAiStates = state.aiCarrierStates.ifEmpty { AiCarrierProfileCatalog.createInitialAiStates() }.toMutableMap()
+        tenderBids.filter { !it.isPlayerBid }.forEach { b ->
+            updatedAiStates[b.carrierId]?.let { ai ->
+                updatedAiStates[b.carrierId] = ai.copy(
+                    tendersParticipated = ai.tendersParticipated + 1,
+                    tendersWon = if (!winningBid.isPlayerBid && winningBid.carrierId == b.carrierId) ai.tendersWon + 1 else ai.tendersWon
+                )
+            }
+        }
+        if (!winningBid.isPlayerBid && tenderBids.none { it.carrierId == winningBid.carrierId }) {
+            updatedAiStates[winningBid.carrierId]?.let { ai ->
+                updatedAiStates[winningBid.carrierId] = ai.copy(
+                    tendersParticipated = ai.tendersParticipated + 1,
+                    tendersWon = ai.tendersWon + 1
+                )
+            }
+        }
+
         if (winningBid.isPlayerBid) {
+            _gameState.value = state.copy(aiCarrierStates = updatedAiStates)
             awardWonTenderContract(tender, winningBid)
         } else {
             val competitorContract = com.example.dopravce.model.route.CompetitorContract(
@@ -1096,6 +1146,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _gameState.value = state.copy(
                 competitorContracts = updatedCompetitorContracts,
                 availableTenders = finalTenders,
+                aiCarrierStates = updatedAiStates,
                 lastSavedTimestamp = System.currentTimeMillis()
             )
             _userMessage.value = "Soutěž na linku ${route.code} (${route.name}) skončila. Zakázku získal dopravce ${winningBid.carrierName} na ${tender.requirements.contractRounds} kol."
@@ -1667,14 +1718,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         contractPenalties += 20_000L
                     }
 
-                    // Passengers calculation with price elasticity
+                    // Passengers calculation with price elasticity anchored to natural route demand
                     val effectiveTicketPrice = if (contract.agreedTicketPrice > 0.0) contract.agreedTicketPrice else route.ticketPrice
                     val priceRatio = effectiveTicketPrice / route.ticketPrice.coerceAtLeast(10.0)
                     val elasticityFactor = (1.0 - (priceRatio - 1.0) * 0.45).coerceIn(0.4, 1.6)
                     val marketOcc = contract.marketConditions?.let { (it.minOccupancyPercent + it.maxOccupancyPercent) / 2 } ?: 65
-                    val baseSeats = avgSeatsPerTrain.coerceAtLeast(1)
+                    val baseSeats = avgSeatsPerTrain.coerceAtLeast(0)
                     val satisfactionModifier = (1.0 + (state.passengerSatisfaction + serviceSatisfactionBonus - 50) / 100.0)
-                    val demandPerTrip = (baseSeats * (marketOcc / 100.0) * elasticityFactor * satisfactionModifier).toInt().coerceIn(5, baseSeats)
+                    val potentialDemand = route.avgPassengerDemand * (marketOcc / 60.0) * elasticityFactor * satisfactionModifier
+                    val demandPerTrip = potentialDemand.toInt().coerceIn(minOf(5, baseSeats), baseSeats)
                     val roundPassengers = demandPerTrip * route.totalRoundTrips
                     totalPassengers += roundPassengers
                     contractPassengers = roundPassengers
@@ -1899,6 +1951,81 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val newMoney = state.money + netProfit
         val newRound = state.currentRound + 1
 
+        // Simulace aktivních konkurenčních smluv v tomto kole a aktualizace AI ekonomik
+        val liveAiStates = state.aiCarrierStates.ifEmpty { AiCarrierProfileCatalog.createInitialAiStates() }.toMutableMap()
+        val roundMarket = AiMarketEnvironment(fuelPrices = state.fuelPrices)
+        val roundAiOutcomes = mutableMapOf<String, MutableList<AiContractRoundOutcome>>()
+        state.competitorContracts.forEach { comp ->
+            val aiState = liveAiStates[comp.carrierId] ?: return@forEach
+            val r = RouteCatalog.getById(comp.routeId)
+            val outcome = AiCarrierBiddingEngine.simulateContractRound(
+                contract = comp,
+                route = r,
+                aiState = aiState,
+                roundNumber = state.currentRound,
+                market = roundMarket
+            )
+            roundAiOutcomes.getOrPut(comp.carrierId) { mutableListOf() }.add(outcome)
+        }
+        liveAiStates.keys.toList().forEach { carrierId ->
+            val currentAi = liveAiStates[carrierId] ?: return@forEach
+            val profile = AiCarrierProfileCatalog.getProfile(carrierId) ?: return@forEach
+            val outcomes = roundAiOutcomes[carrierId].orEmpty()
+            val roundPax = outcomes.sumOf { it.passengersCarried.toLong() }
+            val roundRev = outcomes.sumOf { it.ticketRevenue + it.compensationRevenue + it.bonuses }
+            val roundCost = outcomes.sumOf { it.trackCost + it.energyCost + it.crewCost + it.maintenanceCost + it.emptyKmCost + it.penalties + it.depreciationCost }
+            val roundCashNet = outcomes.sumOf { it.cashNetProfit }
+            val roundEconNet = outcomes.sumOf { it.economicNetProfit }
+            val roundDep = outcomes.sumOf { it.depreciationCost }
+            val lossesInRound = outcomes.count { it.economicNetProfit < 0L }
+
+            val bgCashGain = if (!currentAi.isBankrupt) {
+                ((profile.initialCommittedSets * 14_000L) * (if (currentAi.consecutiveLossRounds > 0) 0.5 else 1.0)).toLong()
+            } else 0L
+
+            var updatedCash = currentAi.cash + roundCashNet + bgCashGain
+            var updatedFleetBook = (currentAi.fleetBookValue - roundDep).coerceAtLeast(500_000L)
+            var updatedFleetSize = currentAi.fleetSize
+
+            val activeSetsForCarrier = state.competitorContracts
+                .filter { it.carrierId == carrierId }
+                .sumOf { comp ->
+                    val r = RouteCatalog.getById(comp.routeId)
+                    TenderCostEstimateCalculator.calculateTrainPlan(
+                        r,
+                        TenderRequirements((r.dailyTrips / 2).coerceAtLeast(1), r.requiredCapacity, requiredTraction = r.traction)
+                    ).neededSetsCount
+                }
+            val committedTotal = profile.initialCommittedSets + activeSetsForCarrier
+            if (updatedCash > 6_000_000L && committedTotal >= (updatedFleetSize * 0.85)) {
+                updatedCash -= 2_200_000L
+                updatedFleetBook += 2_200_000L
+                updatedFleetSize += 1
+            }
+
+            val newLossStreak = if (roundEconNet < 0L) currentAi.consecutiveLossRounds + 1 else 0
+            val repShift = when {
+                outcomes.isEmpty() -> 0
+                outcomes.all { it.punctualityPercent >= 91 } -> 1
+                outcomes.any { it.punctualityPercent < 78 } -> -1
+                else -> 0
+            }
+            liveAiStates[carrierId] = currentAi.copy(
+                cash = updatedCash,
+                fleetBookValue = updatedFleetBook,
+                fleetSize = updatedFleetSize,
+                committedBaseSets = committedTotal,
+                reputation = (currentAi.reputation + repShift).coerceIn(25, 99),
+                totalPassengersCarried = currentAi.totalPassengersCarried + roundPax,
+                totalRevenue = currentAi.totalRevenue + roundRev,
+                totalCosts = currentAi.totalCosts + roundCost,
+                netProfitAllTime = currentAi.netProfitAllTime + roundEconNet,
+                lossMakingContracts = currentAi.lossMakingContracts + lossesInRound,
+                consecutiveLossRounds = newLossStreak,
+                isBankrupt = updatedCash < -250_000L
+            )
+        }
+
         // Process due / open tenders
         val newlyAwardedContracts = mutableListOf<ActiveContract>()
         val newlyAwardedCompetitorContracts = mutableListOf<CompetitorContract>()
@@ -1907,12 +2034,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val route = RouteCatalog.getById(tender.routeId)
                 val tenderBids = state.submittedBids.filter { it.tenderId == tender.id }
                 val aiBids = if (tenderBids.none { !it.isPlayerBid }) {
-                    TenderEvaluationEngine.generateAiBids(tender, route, state.currentRound)
+                    val allDecisions = AiCarrierBiddingEngine.evaluateAllCarriersForTender(
+                        tender = tender,
+                        route = route,
+                        aiStates = liveAiStates,
+                        market = roundMarket,
+                        activeCompetitorContracts = state.competitorContracts
+                    )
+                    allDecisions.filterIsInstance<AiBidDecision.Rejected>().forEach { rej ->
+                        liveAiStates[rej.carrierId]?.let { ai ->
+                            liveAiStates[rej.carrierId] = ai.copy(tendersRejected = ai.tendersRejected + 1)
+                        }
+                    }
+                    val accepted = allDecisions.filterIsInstance<AiBidDecision.Accepted>().map { it.bid }
+                    val stableRng = kotlin.random.Random((tender.marketConditions.randomSeed.toLong() * 31L) + tender.roundAnnounced.toLong())
+                    if (accepted.size <= 4) accepted else accepted.shuffled(stableRng).take(4)
                 } else {
                     tenderBids.filter { !it.isPlayerBid }
                 }
+                aiBids.forEach { b ->
+                    liveAiStates[b.carrierId]?.let { ai ->
+                        liveAiStates[b.carrierId] = ai.copy(tendersParticipated = ai.tendersParticipated + 1)
+                    }
+                }
                 val allBids = tenderBids.filter { it.isPlayerBid } + aiBids
-                val evalResult = TenderEvaluationEngine.evaluateTenderComprehensively(tender, route, allBids, state)
+                val evalResult = TenderEvaluationEngine.evaluateTenderComprehensively(
+                    tender = tender,
+                    route = route,
+                    allBids = allBids,
+                    playerState = state,
+                    aiStates = liveAiStates
+                )
                 val winner = evalResult.winner?.bid
                 if (winner != null) {
                     if (winner.isPlayerBid) {
@@ -1935,6 +2087,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         narrativeParts.add("🏆 VÝBĚROVÉ ŘÍZENÍ VYHRÁNO: Zvítězili jste v tendru na linku ${route.code} (${route.name}) s kompenzací ${winner.requestedCompensationPerRound} Kč/kolo!")
                         tender.copy(status = TenderStatus.AWARDED, winningBidId = winner.id)
                     } else {
+                        liveAiStates[winner.carrierId]?.let { ai ->
+                            liveAiStates[winner.carrierId] = ai.copy(tendersWon = ai.tendersWon + 1)
+                        }
                         if (tenderBids.any { it.isPlayerBid }) {
                             narrativeParts.add("ℹ️ Soutěž na linku ${route.code} vyhrál dopravce ${winner.carrierName} s kompenzací ${winner.requestedCompensationPerRound} Kč/kolo.")
                         }
@@ -2067,6 +2222,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             overMsg = "Dokončili jste všech ${state.maxRounds} kol manažerské kampaně! Vaše celkové jmění činí ${newMoney} Kč. Můžete buď kampaň uzavřít se zápisem do Síně slávy, nebo pokračovat dál v nekonečném režimu (Endless Mode)!"
         }
 
+        val openTenderIds = replenishedTenders.filter { it.status == TenderStatus.OPEN }.map { it.id }.toSet()
+        val prunedSubmittedBids = state.submittedBids.filter { openTenderIds.contains(it.tenderId) }
+
         val updatedState = state.copy(
             currentRound = newRound,
             money = newMoney,
@@ -2077,6 +2235,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ownedTrains = updatedTrains,
             activeContracts = updatedContracts,
             competitorContracts = finalCompetitorContracts,
+            aiCarrierStates = liveAiStates,
+            submittedBids = prunedSubmittedBids,
             activeLoans = updatedLoans,
             activeServices = updatedServices,
             availableTenders = replenishedTenders,
@@ -2108,7 +2268,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         repository.clearSavedGame()
         _gameState.value = GameState(
             hasChosenInitialName = false,
-            usedMarketListings = TrainCatalog.generateUsedMarketListings(1)
+            usedMarketListings = TrainCatalog.generateUsedMarketListings(1),
+            aiCarrierStates = AiCarrierProfileCatalog.createInitialAiStates()
         )
         _hallOfFame.value = repository.getHallOfFameRecords()
         _currentScreen.value = AppScreen.STORY_OFFICE

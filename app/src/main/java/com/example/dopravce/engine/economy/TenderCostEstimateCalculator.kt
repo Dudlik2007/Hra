@@ -62,26 +62,45 @@ object TenderCostEstimateCalculator {
         bidTicketPrice: Double,
         bidCompensationPerRound: Long,
         fuelPrices: FuelPrices = FuelPrices(),
-        referenceTicketPrice: Double = 50.0
+        referenceTicketPrice: Double = route.ticketPrice,
+        proposedVehicleSpecIds: List<String> = emptyList()
     ): TenderCostEstimate {
         val runsPerDay = requirements.runsPerDay
         val runsPerRound = requirements.runsPerRound
         val vlKmPerRound = runsPerRound * route.distanceKm
 
-        // Elasticita poptávky podle ceny jízdného:
-        // Vyšší jízdné snižuje obsazenost, nižší jízdné přiláká cestující
+        val proposedSpecs = proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
+        val carsPerTrain = if (proposedSpecs.isNotEmpty()) {
+            proposedSpecs.size.coerceAtLeast(1)
+        } else {
+            ceil(requirements.requiredCapacityPerTrain / 75.0).toInt().coerceIn(1, 6)
+        }
+        val plannedTrainSeats = if (proposedSpecs.isNotEmpty()) {
+            proposedSpecs.sumOf { it.seats }.coerceAtLeast(requirements.requiredCapacityPerTrain)
+        } else {
+            requirements.requiredCapacityPerTrain
+        }
+
+        // Elasticita poptávky podle ceny jízdného ukotvená k přirozené poptávce linky
         val avgBaseOccupancy = (marketConditions.minOccupancyPercent + marketConditions.maxOccupancyPercent) / 2.0
-        val priceRatio = if (referenceTicketPrice > 0.0) bidTicketPrice / referenceTicketPrice else 1.0
+        val effectiveRefPrice = referenceTicketPrice.coerceAtLeast(10.0)
+        val priceRatio = bidTicketPrice / effectiveRefPrice
         val elasticityFactor = (1.0 - 0.45 * (priceRatio - 1.0)).coerceIn(0.4, 1.3)
         val effectiveOccupancyPercent = (avgBaseOccupancy * elasticityFactor).coerceIn(20.0, 98.0)
 
-        val passengersPerRun = (requirements.requiredCapacityPerTrain * (effectiveOccupancyPercent / 100.0)).roundToInt().coerceAtLeast(5)
+        val safeSeats = plannedTrainSeats.coerceAtLeast(0)
+        val passengersPerRun = (route.avgPassengerDemand * (effectiveOccupancyPercent / 60.0))
+            .roundToInt().coerceIn(minOf(5, safeSeats), safeSeats)
         val totalPassengers = passengersPerRun * runsPerRound
         val ticketRevenue = (totalPassengers * bidTicketPrice).toLong()
 
-        // Hrubá hmotnost pro SŽ (t): souprava cca 35 tun na vůz + cestující
-        val carsPerTrain = ceil(requirements.requiredCapacityPerTrain / 75.0).toInt().coerceIn(1, 6)
-        val trainWeightTons = (carsPerTrain * 38.0) + (requirements.requiredCapacityPerTrain * 0.08)
+        // Hrubá hmotnost pro SŽ (t) dle reálných vozidel nebo normovaného odhadu
+        val trainWeightTons = if (proposedSpecs.isNotEmpty()) {
+            proposedSpecs.sumOf { InfrastructureCostCalculator.getEstimatedVehicleWeightTons(it) } +
+                (plannedTrainSeats * 0.08)
+        } else {
+            (carsPerTrain * 38.0) + (requirements.requiredCapacityPerTrain * 0.08)
+        }
 
         // Poplatek za dopravní cestu SŽ
         val szTrackCost = InfrastructureCostCalculator.calculateRoundTrackCost(
@@ -90,29 +109,48 @@ object TenderCostEstimateCalculator {
             runsPerRound = runsPerRound
         )
 
-        // Odhad spotřeby paliva a elektřiny
-        val (fuelCost, elecCost) = if (requirements.requiredTraction == TractionType.DIESEL) {
-            // cca 35-50 litrů / 100 km na vůz/jednotku
-            val dieselPer100Km = carsPerTrain * 42.0
+        // Spotřeba paliva a elektřiny
+        val isDieselOp = if (proposedSpecs.isNotEmpty()) {
+            val lead = proposedSpecs.firstOrNull { it.canLeadTrain }
+            lead?.traction == TractionType.DIESEL
+        } else {
+            requirements.requiredTraction == TractionType.DIESEL
+        }
+        val (fuelCost, elecCost) = if (isDieselOp) {
+            val dieselPer100Km = if (proposedSpecs.isNotEmpty()) {
+                proposedSpecs.sumOf { it.fuelPer100Km }
+            } else {
+                carsPerTrain * 42.0
+            }
             val totalDieselLiters = (vlKmPerRound / 100.0) * dieselPer100Km
             val cost = (totalDieselLiters * fuelPrices.dieselPerLiter).toLong()
             Pair(cost, 0L)
         } else {
-            // cca 150-250 kWh / 100 km na vůz/jednotku
-            val kwhPer100Km = carsPerTrain * 180.0
+            val kwhPer100Km = if (proposedSpecs.isNotEmpty()) {
+                proposedSpecs.sumOf { it.fuelPer100Km }
+            } else {
+                carsPerTrain * 180.0
+            }
             val totalMWh = ((vlKmPerRound / 100.0) * kwhPer100Km) / 1000.0
             val cost = (totalMWh * fuelPrices.electricityPerMWh).toLong()
             Pair(0L, cost)
         }
 
-        // Odhad personálu (1 strojvedoucí + 1 průvodčí při větších vlacích)
+        // Personál podle CrewRules (1 strojvedoucí / souprava, vlakvedoucí > 1 vůz, průvodčí >= 6 vozů)
         val plan = calculateTrainPlan(route, requirements)
         val driversNeeded = plan.neededSetsCount
-        val conductorsNeeded = if (carsPerTrain > 1) plan.neededSetsCount else 0
-        val personnelCost = (driversNeeded * 38_000L) + (conductorsNeeded * 28_000L)
+        val vlakvedouciNeeded = if (carsPerTrain > 1) plan.neededSetsCount else 0
+        val pruvodciNeeded = if (carsPerTrain >= 6) plan.neededSetsCount else 0
+        val personnelCost = (driversNeeded * 38_000L) +
+            (vlakvedouciNeeded * 35_000L) +
+            (pruvodciNeeded * 28_000L)
 
         // Údržba vlaku dle nájezdu
-        val maintRatePerKm = carsPerTrain * 12.0
+        val maintRatePerKm = if (proposedSpecs.isNotEmpty()) {
+            proposedSpecs.sumOf { it.maintenancePerKm }
+        } else {
+            carsPerTrain * 12.0
+        }
         val maintenanceCost = (vlKmPerRound * maintRatePerKm).toLong()
 
         val totalOperatingCosts = fuelCost + elecCost + szTrackCost + personnelCost + maintenanceCost

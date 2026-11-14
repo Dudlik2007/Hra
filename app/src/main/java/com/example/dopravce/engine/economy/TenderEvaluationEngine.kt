@@ -56,75 +56,63 @@ object TenderEvaluationEngine {
     }
 
     /**
-     * Vygeneruje realistické nabídky AI dopravců ze žebříčku.
+     * Vygeneruje racionální nabídky AI dopravců podle ekonomiky zakázky a stavu dopravců.
+     * Zachovává původní signaturu pro zpětnou kompatibilitu.
      */
     fun generateAiBids(
         tender: RouteTender,
         route: RailwayRoute,
         currentRound: Int
     ): List<TenderBid> {
-        val random = Random((tender.marketConditions.randomSeed * 31 + currentRound).toLong())
-        val plan = TenderCostEstimateCalculator.calculateTrainPlan(route, tender.requirements)
-        val estimate = TenderCostEstimateCalculator.calculateEstimate(
+        return generateAiBids(
+            tender = tender,
             route = route,
-            requirements = tender.requirements,
-            marketConditions = tender.marketConditions,
-            bidTicketPrice = 60.0,
-            bidCompensationPerRound = 150_000L
+            currentRound = currentRound,
+            aiStates = emptyMap(),
+            market = AiMarketEnvironment(),
+            activeCompetitorContracts = emptyList()
         )
+    }
 
-        // Vybereme 2 až 4 konkurenty z CarrierCatalog podle typu trati
-        val candidateCarriers = CarrierCatalog.FICTIONAL_COMPETITORS.filter { carrier ->
-            when (route.category) {
-                RouteCategory.EXPRESS -> carrier.shortCode in listOf("ND", "BJ", "LRI")
-                RouteCategory.FAST -> carrier.shortCode in listOf("ND", "BJ", "VMV", "LRI")
-                RouteCategory.SUBURBAN -> carrier.shortCode in listOf("ND", "VMV", "HŠD", "SLŽ")
-            }
-        }.ifEmpty { CarrierCatalog.FICTIONAL_COMPETITORS.take(2) }
+    /**
+     * Plná verze generátoru AI nabídek zohledňující dynamický stav dopravců a tržní prostředí.
+     * Vybírá nabídky bez zkreslení pořadím v katalogu (žádné pevné .take(3)) a bez driftu RNG podle aktuálního kola.
+     */
+    fun generateAiBids(
+        tender: RouteTender,
+        route: RailwayRoute,
+        @Suppress("UNUSED_PARAMETER") currentRound: Int,
+        aiStates: Map<String, AiCarrierState> = emptyMap(),
+        market: AiMarketEnvironment = AiMarketEnvironment(),
+        activeCompetitorContracts: List<CompetitorContract> = emptyList(),
+        maxBidders: Int = 4
+    ): List<TenderBid> {
+        val decisions = AiCarrierBiddingEngine.evaluateAllCarriersForTender(
+            tender = tender,
+            route = route,
+            aiStates = aiStates,
+            market = market,
+            activeCompetitorContracts = activeCompetitorContracts
+        )
+        val acceptedBids = decisions.filterIsInstance<AiBidDecision.Accepted>().map { it.bid }
+        if (acceptedBids.size <= maxBidders) return acceptedBids
 
-        return candidateCarriers.take(3).map { carrier ->
-            // AI marže od 3% do 12%
-            val profitMargin = random.nextDouble(0.03, 0.12)
-            val baseTicketPrice = when (route.category) {
-                RouteCategory.EXPRESS -> random.nextDouble(180.0, 320.0)
-                RouteCategory.FAST -> random.nextDouble(90.0, 160.0)
-                RouteCategory.SUBURBAN -> random.nextDouble(35.0, 75.0)
-            }
-            // Objednatel požaduje kompenzaci na pokrytí provozních nákladů minus odhad tržeb (v Kč / vlkm)
-            val estimatedTicketRev = estimate.estimatedPassengers * baseTicketPrice
-            val targetGrossRevenue = estimate.totalOperatingCosts * (1.0 + profitMargin)
-            val vlkm = estimate.vlKmPerRound.coerceAtLeast(1)
-            val rawComp = (targetGrossRevenue - estimatedTicketRev).coerceAtLeast(30_000.0)
-            val aiCompPerVlKm = (rawComp / vlkm).coerceIn(40.0, 450.0)
-            val aiCompensation = (aiCompPerVlKm * vlkm).toLong()
-
-            TenderBid(
-                id = "bid_${tender.id}_${carrier.id}",
-                tenderId = tender.id,
-                carrierId = carrier.id,
-                carrierName = carrier.name,
-                requestedCompensationPerRound = aiCompensation,
-                ticketPrice = baseTicketPrice,
-                plannedTrainSetsCount = plan.neededSetsCount,
-                carsPerSet = plan.carsPerSet,
-                roundSubmitted = tender.roundAnnounced,
-                isPlayerBid = false,
-                requestedCompensationPerVlKm = aiCompPerVlKm
-            )
-        }
+        // Deterministický výběr podle seedu vyhlášení tendru (nikdy nezávisí na tom, kdy UI dialog otevřeme)
+        val stableRng = kotlin.random.Random((tender.marketConditions.randomSeed.toLong() * 31L) + tender.roundAnnounced.toLong())
+        return acceptedBids.shuffled(stableRng).take(maxBidders)
     }
 
     /**
      * Centrální vícekriteriální engine hodnocení výběrových řízení.
-     * Vrací seznam způsobilých i nezpůsobilých nabídek, jejich bodové ohodnocení,
-     * pořadí a celkového vítěze.
+     * Posuzuje hráče i AI dopravce symetricky a vrací seznam způsobilých i nezpůsobilých nabídek.
      */
     fun evaluateTenderComprehensively(
         tender: RouteTender,
         route: RailwayRoute,
         allBids: List<TenderBid>,
         playerState: GameState,
-        weights: EvaluationWeights = EvaluationWeights()
+        weights: EvaluationWeights = EvaluationWeights(),
+        aiStates: Map<String, AiCarrierState> = playerState.aiCarrierStates
     ): TenderEvaluationResult {
         val ineligibleBids = mutableListOf<IneligibleBid>()
         val candidateBids = mutableListOf<TenderBid>()
@@ -210,6 +198,38 @@ object TenderEvaluationEngine {
 
                 candidateBids.add(bid)
             } else {
+                // Symetrická kontrola solventnosti a technické trakce i pro AI dopravce
+                val aiRuntime = aiStates[bid.carrierId]
+                if (aiRuntime != null && (aiRuntime.isBankrupt || aiRuntime.cash < 0L)) {
+                    ineligibleBids.add(
+                        IneligibleBid(
+                            bid = bid,
+                            carrierShortCode = carrierCode,
+                            brandColorHex = brandColor,
+                            reason = "Dopravce je v platební neschopnosti (záporný účet)."
+                        )
+                    )
+                    continue
+                }
+
+                if (bid.proposedVehicleSpecIds.isNotEmpty()) {
+                    val proposedSpecs = bid.proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
+                    val leadSpecs = proposedSpecs.filter { it.canLeadTrain }
+                    val isNonElectrifiedRoute = route.traction == TractionType.DIESEL
+                    val hasOnlyElectricLead = leadSpecs.isNotEmpty() && leadSpecs.all { it.traction == TractionType.ELECTRIC }
+                    if (isNonElectrifiedRoute && hasOnlyElectricLead) {
+                        ineligibleBids.add(
+                            IneligibleBid(
+                                bid = bid,
+                                carrierShortCode = carrierCode,
+                                brandColorHex = brandColor,
+                                reason = "Elektrická vozidla nemohou jezdit na neelektrifikované trati."
+                            )
+                        )
+                        continue
+                    }
+                }
+
                 candidateBids.add(bid)
             }
         }
@@ -236,10 +256,11 @@ object TenderEvaluationEngine {
                 )
             } else {
                 val carrier = CarrierCatalog.FICTIONAL_COMPETITORS.find { it.id == bid.carrierId }
+                val liveReputation = aiStates[bid.carrierId]?.reputation ?: carrier?.baseReputation ?: 70
                 Triple(
                     carrier?.shortCode ?: "AI",
                     carrier?.brandColorHex ?: 0xFF475569L,
-                    carrier?.baseReputation?.toDouble() ?: 70.0
+                    liveReputation.toDouble()
                 )
             }
 

@@ -1125,8 +1125,19 @@ class EconomySimulationTest {
         setupKolo0(vm)
         vm.setRandomSource(Random(seed))
 
-        val listing = vm.gameState.value.usedMarketListings.first()
-        vm.buyUsedTrain(listing)
+        val affordableLead = vm.gameState.value.usedMarketListings
+            .filter { it.purchasePrice <= vm.gameState.value.money && TrainCatalog.getById(it.specId).canLeadTrain }
+            .minByOrNull { it.purchasePrice }
+        if (affordableLead != null) {
+            vm.buyUsedTrain(affordableLead)
+        } else {
+            val cheapestUsed = vm.gameState.value.usedMarketListings.minByOrNull { it.purchasePrice }
+            if (cheapestUsed != null && cheapestUsed.purchasePrice <= vm.gameState.value.money && TrainCatalog.getById(cheapestUsed.specId).traction != TractionType.ELECTRIC) {
+                vm.buyUsedTrain(cheapestUsed)
+            } else {
+                vm.buyTrain(TrainCatalog.SPEC_810)
+            }
+        }
 
         vm.hireDriver(newDriverApp("Bazarista"))
         vm.tenderForRoute(RouteCatalog.ROUTE_162)

@@ -1008,13 +1008,16 @@ fun TenderBiddingDialog(
     val trainPlan = remember(tender, route) {
         TenderCostEstimateCalculator.calculateTrainPlan(route, tender.requirements)
     }
-    val estimate = remember(tender, route, ticketPrice, requestedCompensation) {
+    val estimate = remember(tender, route, ticketPrice, requestedCompensation, selectedVehicleSpecIds, state.fuelPrices) {
         TenderCostEstimateCalculator.calculateEstimate(
             route = route,
             requirements = tender.requirements,
             marketConditions = tender.marketConditions,
             bidTicketPrice = ticketPrice,
-            bidCompensationPerRound = requestedCompensation
+            bidCompensationPerRound = requestedCompensation,
+            fuelPrices = state.fuelPrices,
+            referenceTicketPrice = route.ticketPrice,
+            proposedVehicleSpecIds = selectedVehicleSpecIds.toList()
         )
     }
 

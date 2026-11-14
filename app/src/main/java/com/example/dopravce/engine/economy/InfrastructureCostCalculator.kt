@@ -94,26 +94,29 @@ object InfrastructureCostCalculator {
         runsPerRound: Int,
         tariff: InfrastructureTariff = InfrastructureTariff.TARIFF_2027
     ): Long {
-        var totalWeight = 0.0
-        assignedUnits.forEach { unit ->
+        if (assignedUnits.isEmpty() || runsPerRound <= 0) return 0L
+        val numberOfUnits = assignedUnits.size
+        val baseRunsPerUnit = runsPerRound / numberOfUnits
+        val remainderRuns = runsPerRound % numberOfUnits
+
+        var totalTrackCost = 0.0
+        assignedUnits.forEachIndexed { idx, unit ->
+            val unitRuns = baseRunsPerUnit + if (idx < remainderRuns) 1 else 0
+            if (unitRuns <= 0) return@forEachIndexed
+
             val leadSpec = com.example.dopravce.model.TrainCatalog.getById(unit.specId)
-            totalWeight += getEstimatedVehicleWeightTons(leadSpec)
+            var unitWeight = getEstimatedVehicleWeightTons(leadSpec)
             unit.attachedCarIds.forEach { carId ->
                 allTrains.find { it.id == carId }?.let { car ->
                     val carSpec = com.example.dopravce.model.TrainCatalog.getById(car.specId)
-                    totalWeight += getEstimatedVehicleWeightTons(carSpec)
+                    unitWeight += getEstimatedVehicleWeightTons(carSpec)
                 }
             }
+            val unitSeats = unit.getCompositionSeats(allTrains)
+            val trainGrossWeight = (unitWeight + (unitSeats * tariff.passengerWeightPerSeatTon)).coerceAtLeast(35.0)
+            totalTrackCost += calculateSingleRunCost(route, trainGrossWeight, tariff) * unitRuns
         }
-        val totalSeats = assignedUnits.sumOf { it.getCompositionSeats(allTrains) }
-        val trainGrossWeight = totalWeight + (totalSeats * 0.08)
-
-        return calculateRoundTrackCost(
-            route = route,
-            trainGrossWeightTons = trainGrossWeight.coerceAtLeast(35.0),
-            runsPerRound = runsPerRound,
-            tariff = tariff
-        )
+        return totalTrackCost.toLong()
     }
 
     /**

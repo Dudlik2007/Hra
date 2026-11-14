@@ -152,4 +152,34 @@ object CarrierCatalog {
             description = carrier.description
         )
     }
+
+    fun toLeaderboardEntry(
+        carrier: FictionalCarrier,
+        aiState: com.example.dopravce.model.route.AiCarrierState,
+        activeContractsCount: Int
+    ): LeaderboardEntry {
+        val currentWealth = aiState.totalWealth
+        val routesCount = carrier.baseRoutes + activeContractsCount
+        val score = (currentWealth / 10_000L).coerceAtLeast(0L) +
+            (aiState.fleetSize * 150L) +
+            (routesCount * 350L) +
+            (aiState.reputation * 45L) +
+            (aiState.totalPassengersCarried / 500L)
+
+        return LeaderboardEntry(
+            id = carrier.id,
+            rank = 0,
+            name = carrier.name,
+            shortCode = carrier.shortCode,
+            isPlayer = false,
+            totalScore = score,
+            wealth = currentWealth,
+            fleetSize = aiState.fleetSize,
+            routesCount = routesCount,
+            reputation = aiState.reputation,
+            passengersCarried = aiState.totalPassengersCarried,
+            brandColorHex = carrier.brandColorHex,
+            description = carrier.description
+        )
+    }
 }

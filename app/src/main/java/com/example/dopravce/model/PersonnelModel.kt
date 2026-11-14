@@ -203,9 +203,10 @@ object CrewRules {
         carCount: Int,
         driversCount: Int,
         vlakvedouciCount: Int,
-        pruvodciCount: Int
+        pruvodciCount: Int,
+        leadingUnitsCount: Int = carCount
     ): CrewRequirementStatus {
-        val driversNeeded = carCount.coerceAtLeast(1)
+        val driversNeeded = leadingUnitsCount.coerceAtLeast(1)
 
         val (vlakvedouciNeeded, pruvodciNeeded) = when {
             carCount <= 1 -> Pair(0, 0)

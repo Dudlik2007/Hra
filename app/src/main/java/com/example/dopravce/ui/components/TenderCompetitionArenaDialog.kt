@@ -54,7 +54,14 @@ fun TenderCompetitionArenaDialog(
     val allBids = remember(tender.id, state.submittedBids) {
         val playerBids = existingBids.filter { it.isPlayerBid }
         val aiBids = existingBids.filter { !it.isPlayerBid }.ifEmpty {
-            TenderEvaluationEngine.generateAiBids(tender, route, state.currentRound)
+            TenderEvaluationEngine.generateAiBids(
+                tender = tender,
+                route = route,
+                currentRound = tender.roundAnnounced,
+                aiStates = state.aiCarrierStates,
+                market = com.example.dopravce.model.route.AiMarketEnvironment(fuelPrices = state.fuelPrices),
+                activeCompetitorContracts = state.competitorContracts
+            )
         }
         playerBids + aiBids
     }
@@ -65,7 +72,8 @@ fun TenderCompetitionArenaDialog(
             tender = tender,
             route = route,
             allBids = allBids,
-            playerState = state
+            playerState = state,
+            aiStates = state.aiCarrierStates
         )
     }
     val scoredBids = evaluationResult.eligibleBids
