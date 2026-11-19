@@ -81,7 +81,7 @@ fun PrivacyPolicyDialog(
                                 )
                             )
                             Text(
-                                text = "Dopravce v osobní dopravě • Lokální offline hra",
+                                text = "Dopravce v osobní dopravě • Bez reklam a vlastních serverů",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -125,7 +125,7 @@ fun PrivacyPolicyDialog(
                             )
                             Spacer(modifier = Modifier.width(Spacing.sm))
                             Text(
-                                text = "Aplikace neshromažďuje ani neprodává žádné osobní údaje. Hra běží 100% offline, nemá žádný vlastní server a herní data sama nikam neodesílá.",
+                                text = "Vývojář neshromažďuje ani neprodává žádné osobní údaje a neprovozuje vlastní servery. Herní data jsou uložena lokálně v zařízení; komunikace se službami Google Play probíhá pouze pro volitelné Play Hry a kontrolu aktualizací.",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 12.sp,
@@ -138,8 +138,8 @@ fun PrivacyPolicyDialog(
 
                     PrivacySection(
                         icon = Icons.Default.PersonOff,
-                        title = "1. Žádná registrace ani osobní údaje",
-                        text = "Aplikace nevyžaduje žádnou registraci, uživatelský účet ani přihlašování. Vývojář neshromažďuje ani nezpracovává vaše jméno, příjmení, e-mailovou adresu, telefonní číslo, hesla ani žádné jiné osobní identifikační údaje."
+                        title = "1. Žádná vlastní registrace ani osobní údaje",
+                        text = "Aplikace nevyžaduje registraci u vývojáře ani zadávání jména, e-mailu, telefonu či hesla. Vývojář neshromažďuje ani neukládá žádné vaše osobní identifikační údaje na vlastní servery."
                     )
 
                     PrivacySection(
@@ -151,48 +151,54 @@ fun PrivacyPolicyDialog(
                     PrivacySection(
                         icon = Icons.Default.Storage,
                         title = "3. Lokální ukládání dat v zařízení (SharedPreferences)",
-                        text = "Veškerý herní postup (název dopravce, stav financí, pořízená vozidla, personál, aktivní smlouvy, historie kol, statistiky a odemčené úspěchy) se ukládá výhradně lokálně ve vašem zařízení prostřednictvím systémového úložiště SharedPreferences. Aplikace neprovozuje žádný server ani cloudovou databázi a herní data sama nikam neodesílá."
+                        text = "Veškerý herní postup (název dopravce, finance, vozidla, personál, smlouvy, historie kol, statistiky a odemčené úspěchy v dopravce_game_prefs) i lokální historie nainstalovaných verzí aplikace (dopravce_version_prefs) se ukládají výhradně lokálně v zařízení přes SharedPreferences."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.CloudQueue,
                         title = "4. Systémové zálohování operačním systémem Android",
-                        text = "V závislosti na nastavení vašeho zařízení a vašeho Google účtu v systému Android může operační systém zahrnout data aplikace (soubory SharedPreferences) do své automatické systémové zálohy zařízení (Auto Backup) či přenosu dat do nového telefonu. Toto zálohování zajišťuje a řídí přímo systém Android, nikoliv vlastní servery vývojáře."
+                        text = "V závislosti na nastavení vašeho zařízení a vašeho Google účtu v systému Android může operační systém zahrnout data aplikace (soubory SharedPreferences) do své automatické systémové zálohy zařízení (Auto Backup) či přenosu dat do nového telefonu. Toto zálohování zajišťuje a řídí přímo systém Android, nikoliv servery vývojáře."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.Block,
                         title = "5. Hra bez reklam, analytiky a sledování",
-                        text = "Hra je zcela bez reklam (Ad-Free). Neobsahuje žádná reklamní SDK, reklamní bannery, analytické nástroje ani měřicí kódy pro sledování chování uživatele napříč aplikacemi. Neshromažďujeme reklamní ID (GAID) ani identifikátory zařízení."
+                        text = "Hra je zcela bez reklam (Ad-Free). Neobsahuje žádná reklamní SDK, reklamní bannery, behaviorální analytiku ani měřicí kódy pro sledování chování napříč aplikacemi. Neshromažďujeme reklamní ID (GAID) ani hardwarové identifikátory zařízení."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.Security,
                         title = "6. Systémová oprávnění zařízení",
-                        text = "Aplikace nevyžaduje žádná běžná uživatelská oprávnění (tzv. Dangerous Runtime Permissions) – nepřistupuje k poloze (GPS), fotoaparátu, mikrofonu, kontaktům ani k médiím v úložišti. Případná technická podpisová oprávnění systému Android slouží pouze vnitřní bezpečnostní ochraně komponent a nevyžadují souhlas uživatele."
+                        text = "Aplikace nevyžaduje žádná nebezpečná uživatelská oprávnění (Dangerous Runtime Permissions) – nepřistupuje k poloze (GPS), fotoaparátu, mikrofonu, kontaktům ani médiím v úložišti. Interní podpisové oprávnění AndroidX a dotazy na balíčky Služeb Google Play a Obchodu Play slouží výhradně pro vnitřní zabezpečení a funkce Google Play."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.EmojiEvents,
-                        title = "7. Google Play Games (volitelné propojení)",
-                        text = "Hra podporuje volitelné propojení se službou Google Play Hry pro synchronizaci odemčených úspěchů a trofejí. Přihlášení je zcela dobrovolné – pokud se nepřihlásíte nebo není služba nakonfigurována, hra i všech ${com.example.dopravce.model.AchievementCatalog.allAchievements.size} úspěchů fungují 100% lokálně bez odesílání dat."
+                        title = "7. Google Play Hry (volitelné propojení)",
+                        text = "Hra podporuje volitelné propojení se službou Google Play Hry (v2) pro synchronizaci ${com.example.dopravce.model.AchievementCatalog.allAchievements.size} úspěchů a zobrazení vaší herní přezdívky v UI. Přihlášení je zcela dobrovolné – bez něj hra funguje lokálně offline. Při přihlášení se zpracování údajů řídí Zásadami ochrany soukromí společnosti Google."
+                    )
+
+                    PrivacySection(
+                        icon = Icons.Default.SystemUpdate,
+                        title = "8. Sledování verzí a Google Play In-App Updates",
+                        text = "Aplikace lokálně eviduje přehled nainstalovaných verzí a případné odložení upozornění na aktualizaci. Při spuštění či ruční kontrole se přes oficiální Google Play In-App Updates dotazuje místní služby Obchod Google Play na dostupnost novější verze, aniž by vývojáři předávala osobní údaje."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.FamilyRestroom,
-                        title = "8. Ochrana soukromí dětí",
-                        text = "Hra je bezpečná a vhodná pro všechny věkové kategorie včetně dětí. Vzhledem k plně offline fungování a absenci jakéhokoliv sběru dat vědomě neshromažďujeme žádné osobní údaje dětí mladších 13 (respektive 16) let."
+                        title = "9. Ochrana soukromí dětí",
+                        text = "Hra je bezpečná a vhodná pro všechny věkové kategorie. Vývojář vědomě neshromažďuje žádné osobní údaje dětí mladších 13 (respektive 16) let; případné přihlášení k účtu Google Play Her u dětí podléhá nastavení rodičovského dohledu Google (Family Link)."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.DeleteOutline,
-                        title = "9. Nová hra vs. úplné odstranění dat",
-                        text = "Založení „Nové hry“ v aplikaci resetuje aktivní herní kariéru a uloženou pozici (ponechává Síň slávy a nastavení zobrazení menu). Pokud chcete trvale a kompletně odstranit veškerá data aplikace včetně Síně slávy, můžete tak učinit v nastavení systému Android (Nastavení → Aplikace → Dopravce → Úložiště → Vymazat data) nebo odinstalováním aplikace ze zařízení."
+                        title = "10. Nová hra vs. úplné odstranění dat",
+                        text = "Založení „Nové hry“ resetuje aktivní kariéru (ponechává Síň slávy, historii verzí a nastavení menu). Trvalé smazání všech lokálních dat provedete v Nastavení Androidu → Aplikace → Dopravce → Úložiště → Vymazat data nebo odinstalací; data synchronizovaná v Play Hrách spravujete přímo v účtu Google."
                     )
 
                     PrivacySection(
                         icon = Icons.Default.MailOutline,
-                        title = "10. Kontakt pro dotazy k ochraně soukromí",
+                        title = "11. Kontakt pro dotazy k ochraně soukromí",
                         text = "V případě dotazů nebo podnětů k ochraně soukromí nás můžete kontaktovat na e-mailové adrese: minibrzda@googlegroups.com nebo prostřednictvím vývojářského profilu v obchodě Google Play."
                     )
                 }

@@ -998,7 +998,9 @@ class ExampleRobolectricTest {
     assertFalse("Must NOT contain outdated dopravce-app.cz", content.contains("dopravce-app.cz"))
     assertTrue("Must explain SharedPreferences", content.contains("SharedPreferences"))
     assertTrue("Must explain Android Auto Backup", content.contains("Auto Backup"))
-    assertTrue("Must clarify Google Play Games is not functionally integrated", content.contains("není služba Google Play Games funkčně integrována"))
+    assertTrue("Must disclose voluntary Google Play Games v2 integration", content.contains("Google Play Games Services v2"))
+    assertTrue("Must disclose Google Play In-App Updates", content.contains("Google Play In-App Updates"))
+    assertFalse("Must NOT claim Play Games is unintegrated", content.contains("není služba Google Play Games funkčně integrována"))
     assertTrue("Must recommend fictitious company name", content.contains("fiktivní"))
   }
 
@@ -1018,7 +1020,8 @@ class ExampleRobolectricTest {
     assertTrue("Must have privacy_policy_confirm_button testTag", code.contains("\"privacy_policy_confirm_button\""))
     assertTrue("Must have Rozumím confirmation button", code.contains("\"Rozumím\""))
     assertTrue("Must mention SharedPreferences", code.contains("SharedPreferences"))
-    assertTrue("Must mention 100% offline", code.contains("100% offline"))
+    assertTrue("Must disclose Google Play Hry", code.contains("Google Play Hry"))
+    assertTrue("Must disclose Google Play In-App Updates", code.contains("Google Play In-App Updates"))
   }
 
   @Test

@@ -16,7 +16,7 @@ Dokumentace je rozdělena do 9 kapitol:
    - Sezónní částicová atmosféra (`SeasonManager` & `SeasonalAtmosphereOverlay`)
    - Správa reaktivního stavu pomocí Kotlin Coroutines a `StateFlow` (`GameViewModel`)
    - Perzistence herních dat, záchranné zálohy a Síň slávy (`GameRepository` & JSON)
-   - Integrace Google Play Games v bezpečném lokálním režimu (`PlayGamesManager`)
+   - Integrace Google Play Games v2 s bezpečným lokálním fallbackem (`PlayGamesManager`)
 
 2. [**02. Herní mechaniky a ekonomika**](02_HERNI_MECHANIKY_A_EKONOMIKA.md)
    - Herní cyklus (1 kolo = 1 kalendářní měsíc = 30 provozních dní)
@@ -62,7 +62,7 @@ Dokumentace je rozdělena do 9 kapitol:
 8. [**08. Technický audit a stabilizace aplikace**](08_STABILIZACE_A_AUDIT.md)
    - Přehled perzistence, dvoustupňové zálohy (`saved_state_backup`, `saved_state_pre_restore`) a ochrany poškozených dat
    - Systémová pravidla zálohování Android (`backup_rules.xml`, `data_extraction_rules.xml`)
-   - Zásady ochrany soukromí (100% offline, bez reklam a sledování) a atomická ochrana herních akcí
+   - Zásady ochrany soukromí (lokální data, volitelné Play Hry a In-App Updates, bez reklam a sledování) a atomická ochrana herních akcí
 
 9. [**09. Audit a vyvážení herní ekonomiky**](09_EKONOMIKA_AUDIT.md)
    - Matematické vstupy ekonomiky v13.0 a 30denního provozního cyklu

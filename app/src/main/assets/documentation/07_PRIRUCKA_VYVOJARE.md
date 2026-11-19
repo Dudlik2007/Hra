@@ -40,7 +40,7 @@ com/example/
     ├── story/
     │   └── DrazniUradStory.kt                  # Dialogový strom Kola 0 na Drážním úřadě
     ├── games/
-    │   └── PlayGamesManager.kt                 # Abstrakce Google Play Games v bezpečném lokálním režimu
+    │   └── PlayGamesManager.kt                 # Integrace Google Play Games v2 s lokálním fallbackem
     └── ui/
         ├── components/                         # Znovupoužitelné Compose komponenty a dialogy
         │   ├── AnimatedTrainRunner.kt          # Animovaný vlak v UI
@@ -49,7 +49,7 @@ com/example/
         │   ├── EventDialog.kt                  # Dvoufázové okno události (skryté dopady + výsledek)
         │   ├── FinancialTopBar.kt              # Horní lišta s pokladnou, zásobami a rychlými akcemi
         │   ├── FuelShortageDialog.kt           # Dialog pro dokup chybějícího paliva před kolem
-        │   ├── PrivacyPolicyDialog.kt          # Zásady ochrany soukromí (100% offline)
+        │   ├── PrivacyPolicyDialog.kt          # Zásady ochrany soukromí (lokální data, Play Hry, In-App Updates)
         │   ├── SeasonalAtmosphereOverlay.kt    # Částicové sezónní efekty na Canvasu
         │   ├── TenderCompetitionArenaDialog.kt # Animovaná aréna vyhodnocení tendru proti AI
         │   ├── TutorialDialog.kt               # Úvodní průvodce hrou

@@ -119,8 +119,8 @@ Aplikace ukládá herní stav a Síň slávy lokálně do privátních `SharedPr
 
 ---
 
-## 5. Google Play Hry a offline režim (`PlayGamesManager`)
+## 5. Google Play Hry a lokální režim (`PlayGamesManager`)
 
-Integrace Google Play Games je zapouzdřena v objektu `PlayGamesManager`:
-- **Lokální offline režim**: V aktuální verzi běží aplikace záměrně v bezpečném lokálním režimu (`_isSdkAvailable = false`, `_isSignedIn = false`), aby nedocházelo ke zbytečné komunikaci s IPC Binderem ani ke sběru dat třetími stranami.
-- Veškeré herní úspěchy (`AchievementCatalog`) i žebříčky (`HallOfFameRecord` a `CarrierCatalog`) fungují plně lokálně bez nutnosti připojení k internetu.
+Integrace **Google Play Games Services v2** je zapouzdřena v objektu `PlayGamesManager` (projekt `893684509185`):
+- **Volitelná cloudová synchronizace a bezpečný fallback**: Pokud hráč není přihlášen ke Google Play Hrám nebo zařízení nemá Služby Google Play k dispozici, aplikace běží bez omezení v lokálním režimu bez pádů.
+- Po dobrovolném přihlášení se odemčené úspěchy synchronizují se službou Google Play Hry; lokální úspěchy (`AchievementCatalog`) i žebříčky (`HallOfFameRecord` a `CarrierCatalog`) fungují plně lokálně i offline.

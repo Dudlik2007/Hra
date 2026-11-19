@@ -10,8 +10,8 @@
 V rámci průběžného technického auditu a rozvoje hry **Dopravce** byly ověřeny a stabilizovány klíčové vrstvy aplikace:
 1. **Perzistence a serializace dat (`GameRepository.kt`)**: Bezpečné čtení přes `opt*()`, ochrana záchrannými zálohami (`saved_state_backup`, `saved_state_pre_restore`), forenzní archivace poškozeného JSONu (`saved_state_corrupted`) a bezpečné ukládání nových struktur (tendry, AI smlouvy, cooldowny událostí, historie výsledků linek).
 2. **Systémové zálohování Androidu (`backup_rules.xml`, `data_extraction_rules.xml`, `AndroidManifest.xml`)**: Správné zacílení pravidel zálohování na `dopravce_game_prefs.xml`.
-3. **Google Play Games & offline režim (`PlayGamesManager.kt`)**: Vypnutí neaktivního IPC Binderu (`_isSdkAvailable = false`) – aplikace funguje 100% stabilně a offline bez pádu na zařízeních bez GMS.
-4. **Zásady ochrany soukromí (`PrivacyPolicyDialog.kt`)**: Přesná deklarace lokálního ukládání v `SharedPreferences`, absence reklam, analytiky, sledování i runtime oprávnění.
+3. **Google Play Games v2 & offline fallback (`PlayGamesManager.kt`)**: Integrace Play Games v2 s bezpečným zachycením chyb a plnohodnotným lokálním fungováním bez přihlášení či bez GMS.
+4. **Zásady ochrany soukromí (`PrivacyPolicyDialog.kt` & `PRIVACY_POLICY.md`)**: Přesná deklarace lokálního ukládání v `SharedPreferences`, dobrovolné synchronizace Google Play Her, kontroly aktualizací přes Google Play In-App Updates, absence reklam, analytiky i nebezpečných runtime oprávnění.
 5. **Bezpečnost systému událostí (`GameViewModel.kt`, `GameEvent.kt`, `EventDialog.kt`)**: Atomický zámek `isResolvingEvent` proti dvojitému kliknutí, ochrana proti přepsání nevyřešené události, deterministická podpora `randomSource` a kontrola platební neschopnosti ihned po finančním dopadu události.
 6. **Automatizované testování**: Sada **109 testů** napříč `ExampleRobolectricTest` (40 testů), `EconomySimulationTest` (45 testů), `TenderEconomyTest` (12 testů), `SeasonManagerTest` (6 testů), `GameEventSystemTest` (5 testů) a `ExampleUnitTest` (1 test).
 
@@ -48,5 +48,5 @@ V rámci průběžného technického auditu a rozvoje hry **Dopravce** byly ově
 ## 4. Zbývající doporučení pro další verze
 
 1. **Omezení velikosti JSON historie**: `roundResultsHistory` se v paměti ořezává na 200 záznamů a při ukládání do `SharedPreferences` na posledních **50 záznamů**, čímž je velikost uloženého JSONu dlouhodobě stabilizovaná i v Nekonečném režimu.
-2. **Budoucí aktivace Google Play Games**: Pokud bude v budoucnu přidán online žebříček přes Google Play Console, bude potřeba nastavit reálná ID trofejí a upravit příslušnou sekci v `PrivacyPolicyDialog.kt`.
+2. **Google Play Console propojení trofejí**: Po importu 28 úspěchů z `assets/play_games_achievements_import/` do Google Play Console stačí doplnit ID trofejí (`CgkI...`) do `strings.xml`.
 3. **Offline sandbox testování**: Pro lokální spouštění čistých unit testů bez stahování Robolectric SDK v offline prostředí doporučujeme spouštět `EconomySimulationTest`, `TenderEconomyTest`, `GameEventSystemTest` a `SeasonManagerTest` cíleně.

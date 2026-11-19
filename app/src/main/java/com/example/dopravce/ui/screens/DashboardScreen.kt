@@ -1388,7 +1388,7 @@ private fun PrivacyPolicyFooterBanner(onOpenPrivacyPolicy: () -> Unit) {
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Zásady ochrany soukromí (100% offline hra)",
+                    text = "Zásady ochrany soukromí (bez reklam, lokální data)",
                     style = MaterialTheme.typography.bodySmall,
                     fontSize = 11.sp,
                     color = DispatchTextSecondary
