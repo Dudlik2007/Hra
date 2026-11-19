@@ -838,14 +838,22 @@ class ExampleRobolectricTest {
     // Save remains completely preserved while player is viewing the menu
     assertEquals("Původní společnost a.s.", vm.getPrimarySaveSummary()?.companyName)
 
-    // Starting new game explicitly wipes old save and sets up new state
-    vm.startNewGame("Expres Bohemia s.r.o.", 15, false)
+    // Starting new game explicitly wipes old save and sets up quick 12-round (~1 year) campaign
+    vm.startNewGame("Expres Bohemia s.r.o.", 12, false)
     assertEquals(AppScreen.STORY_OFFICE, vm.currentScreen.value)
     assertEquals("Expres Bohemia s.r.o.", vm.gameState.value.companyName)
     assertEquals(0, vm.gameState.value.currentRound)
-    assertEquals(15, vm.gameState.value.maxRounds)
+    assertEquals(12, vm.gameState.value.maxRounds)
+    assertEquals(12, vm.gameState.value.gameModeRounds)
     assertFalse(vm.gameState.value.isEndlessMode)
     assertEquals("entry", vm.gameState.value.currentDialogNodeId)
+
+    // Standard campaign defaults to 36 rounds (~3 years)
+    assertEquals(36, GameState().maxRounds)
+    assertEquals(36, GameState().gameModeRounds)
+    vm.startNewGame("Standard Dráha a.s.", 36, false)
+    assertEquals(36, vm.gameState.value.maxRounds)
+    assertEquals(36, vm.gameState.value.gameModeRounds)
   }
 
   @Test

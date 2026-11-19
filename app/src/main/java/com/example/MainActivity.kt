@@ -6,6 +6,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -29,8 +30,12 @@ import com.example.dopravce.ui.components.FinancialTopBar
 import com.example.dopravce.ui.components.FuelShortageDialog
 import com.example.dopravce.ui.components.PrivacyPolicyDialog
 import com.example.dopravce.ui.components.TutorialDialog
+import com.example.dopravce.ui.components.UpdateAvailableDialog
+import com.example.dopravce.ui.components.UpdateProgressAndRestartBanner
 import com.example.dopravce.ui.screens.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.dopravce.updates.AppUpdateManagerHelper
+import com.example.dopravce.updates.AppUpdateUiState
 import com.example.dopravce.viewmodel.AppScreen
 import com.example.dopravce.viewmodel.GameViewModel
 import com.example.ui.theme.*
@@ -45,9 +50,21 @@ private data class AppNavItem(
 
 class MainActivity : ComponentActivity() {
     private val viewModel: GameViewModel by viewModels()
+    private lateinit var appUpdateHelper: AppUpdateManagerHelper
+
+    private val updateFlowLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode != RESULT_OK) {
+            // Hráč aktualizaci zrušil nebo odložil – nevynucujeme pád, může pokračovat ve hře
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appUpdateHelper = AppUpdateManagerHelper(applicationContext)
+        appUpdateHelper.checkForUpdates(forcePrompt = false)
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
@@ -59,17 +76,51 @@ class MainActivity : ComponentActivity() {
             )
         )
         com.example.dopravce.games.PlayGamesManager.initialize(applicationContext)
-        com.example.dopravce.games.PlayGamesManager.checkAuthentication(this)
+        com.example.dopravce.games.PlayGamesManager.checkAuthentication(
+            this,
+            viewModel.gameState.value.unlockedAchievementIds
+        )
         setContent {
+            val updateState by appUpdateHelper.uiState.collectAsStateWithLifecycle()
             DopravceTheme {
-                MainAppContent(viewModel = viewModel)
+                MainAppContent(
+                    viewModel = viewModel,
+                    updateState = updateState,
+                    onCheckForUpdates = { appUpdateHelper.checkForUpdates(forcePrompt = true) },
+                    onStartUpdate = { appUpdateHelper.startUpdate(this, updateFlowLauncher) },
+                    onCompleteDownloadedUpdate = { appUpdateHelper.completeDownloadedUpdate() },
+                    onDismissUpdatePrompt = { appUpdateHelper.dismissPrompt() },
+                    onDismissUpgradeBanner = { appUpdateHelper.acknowledgeUpgradeBanner() }
+                )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::appUpdateHelper.isInitialized) {
+            appUpdateHelper.onResume(this, updateFlowLauncher)
+        }
+    }
+
+    override fun onDestroy() {
+        if (::appUpdateHelper.isInitialized) {
+            appUpdateHelper.dispose()
+        }
+        super.onDestroy()
     }
 }
 
 @Composable
-fun MainAppContent(viewModel: GameViewModel) {
+fun MainAppContent(
+    viewModel: GameViewModel,
+    updateState: AppUpdateUiState = AppUpdateUiState(),
+    onCheckForUpdates: () -> Unit = {},
+    onStartUpdate: () -> Unit = {},
+    onCompleteDownloadedUpdate: () -> Unit = {},
+    onDismissUpdatePrompt: () -> Unit = {},
+    onDismissUpgradeBanner: () -> Unit = {}
+) {
     val state by viewModel.gameState.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
@@ -81,7 +132,7 @@ fun MainAppContent(viewModel: GameViewModel) {
 
     var navigatedFromMainMenu by remember { mutableStateOf(false) }
     var initialNameInput by remember { mutableStateOf(state.companyName) }
-    var selectedRounds by remember { mutableStateOf(25) }
+    var selectedRounds by remember { mutableStateOf(36) }
     var isEndlessChosen by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showTutorialDialog by remember { mutableStateOf(false) }
@@ -93,6 +144,18 @@ fun MainAppContent(viewModel: GameViewModel) {
         if (state.hasChosenInitialName && !state.hasSeenTutorial) {
             showTutorialDialog = true
         }
+    }
+
+    // Automatická synchronizace nově odemčených trofejí do Google Play Her
+    val localContext = androidx.compose.ui.platform.LocalContext.current
+    var syncedAchievementSnapshot by remember { mutableStateOf(state.unlockedAchievementIds) }
+    LaunchedEffect(state.unlockedAchievementIds) {
+        val newlyUnlockedIds = state.unlockedAchievementIds - syncedAchievementSnapshot
+        if (newlyUnlockedIds.isNotEmpty()) {
+            val activity = localContext as? android.app.Activity
+            com.example.dopravce.games.PlayGamesManager.syncUnlockedAchievements(activity, newlyUnlockedIds)
+        }
+        syncedAchievementSnapshot = state.unlockedAchievementIds
     }
 
     // Initial company name selection dialog (only shown inside the game, not on Main Menu)
@@ -151,7 +214,7 @@ fun MainAppContent(viewModel: GameViewModel) {
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Délka herní kampaně:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Délka herní kampaně (1 kolo ≈ 1 měsíc):", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Row(
@@ -159,15 +222,25 @@ fun MainAppContent(viewModel: GameViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilterChip(
-                            selected = !isEndlessChosen && selectedRounds == 25,
-                            onClick = { isEndlessChosen = false; selectedRounds = 25 },
-                            label = { Text("Standard (25 kol)", fontSize = 10.5.sp) },
+                            selected = !isEndlessChosen && selectedRounds == 36,
+                            onClick = { isEndlessChosen = false; selectedRounds = 36 },
+                            label = {
+                                Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                                    Text("Standard (36 kol)", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("cca 3 roky", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
-                            selected = !isEndlessChosen && selectedRounds == 15,
-                            onClick = { isEndlessChosen = false; selectedRounds = 15 },
-                            label = { Text("Rychlá (15 kol)", fontSize = 10.5.sp) },
+                            selected = !isEndlessChosen && selectedRounds == 12,
+                            onClick = { isEndlessChosen = false; selectedRounds = 12 },
+                            label = {
+                                Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                                    Text("Rychlá (12 kol)", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("cca 1 rok", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -397,7 +470,12 @@ fun MainAppContent(viewModel: GameViewModel) {
                                     navigatedFromMainMenu = true
                                     viewModel.navigateTo(AppScreen.LEADERBOARD)
                                 },
-                                onOpenPrivacyPolicy = { showPrivacyDialog = true }
+                                onOpenPrivacyPolicy = { showPrivacyDialog = true },
+                                updateState = updateState,
+                                onCheckForUpdates = onCheckForUpdates,
+                                onTriggerUpdate = onStartUpdate,
+                                onCompleteDownloadedUpdate = onCompleteDownloadedUpdate,
+                                onDismissUpgradeBanner = onDismissUpgradeBanner
                             )
                         }
 
@@ -623,6 +701,23 @@ fun MainAppContent(viewModel: GameViewModel) {
                                 showFuelShortageDialog = false
                                 pendingFuelRequirement = null
                             }
+                        )
+                    }
+                    // Download / Ready-to-restart update banner
+                    UpdateProgressAndRestartBanner(
+                        updateState = updateState,
+                        onCompleteUpdate = onCompleteDownloadedUpdate,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
+
+                    // Prompt dialog when a newer app version is available on Google Play
+                    if (updateState.shouldShowPromptDialog && updateState.isUpdateAvailable) {
+                        UpdateAvailableDialog(
+                            updateState = updateState,
+                            onUpdateNow = onStartUpdate,
+                            onDismiss = onDismissUpdatePrompt
                         )
                     }
                 }

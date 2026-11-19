@@ -387,54 +387,102 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 1. ACH_BUY_810: Odemkne se po nákupu řady 810 v depu
-        if (updatedState.hasBought810) {
+        // 1. Vozový park (Fleet)
+        if (updatedState.hasBought810 || updatedState.ownedTrains.any { it.specId == TrainCatalog.SPEC_810.id }) {
             unlock(AchievementCatalog.ACH_BUY_810)
         }
+        if (updatedState.ownedTrains.size >= 5) {
+            unlock(AchievementCatalog.ACH_FLEET_5)
+        }
+        if (updatedState.ownedTrains.any { it.attachedCarIds.size >= 2 }) {
+            unlock(AchievementCatalog.ACH_COMPOSED_TRAIN)
+        }
+        if (updatedState.hasBoughtElectricTrain || updatedState.ownedTrains.any { TrainCatalog.getById(it.specId).traction == TractionType.ELECTRIC }) {
+            unlock(AchievementCatalog.ACH_ELECTRIC)
+        }
+        if (updatedState.ownedTrains.count { TrainCatalog.getById(it.specId).isLowFloor } >= 3) {
+            unlock(AchievementCatalog.ACH_LOW_FLOOR_FLEET)
+        }
+        if (updatedState.ownedTrains.any { it.specId in AchievementCatalog.flagshipSpecIds }) {
+            unlock(AchievementCatalog.ACH_VECTRON_FLAGSHIP)
+        }
+        if (updatedState.ownedTrains.size >= 12) {
+            unlock(AchievementCatalog.ACH_FLEET_12)
+        }
 
-        // 2. Cestující
+        // 2. Cestující (Passengers & Satisfaction)
         if (updatedState.totalPassengersAllTime >= 1000L) {
             unlock(AchievementCatalog.ACH_PASS_1K)
         }
         if (updatedState.totalPassengersAllTime >= 10000L) {
             unlock(AchievementCatalog.ACH_PASS_10K)
         }
+        if (updatedState.passengerSatisfaction >= 90) {
+            unlock(AchievementCatalog.ACH_SATISFACTION_90)
+        }
+        if (updatedState.totalPassengersAllTime >= 50000L) {
+            unlock(AchievementCatalog.ACH_PASS_50K)
+        }
         if (updatedState.totalPassengersAllTime >= 100000L) {
             unlock(AchievementCatalog.ACH_PASS_100K)
         }
 
-        // 3. Finance & Zisk
-        if ((updatedState.lastRoundSummary?.netProfit ?: 0L) >= 100000L) {
+        // 3. Ekonomika (Finance & Profit)
+        val lastProfit = updatedState.lastRoundSummary?.netProfit ?: 0L
+        if (lastProfit >= 100000L) {
             unlock(AchievementCatalog.ACH_UNREACHABLE_PROFIT)
         }
         if (updatedState.totalCompanyWealth >= 2000000L) {
             unlock(AchievementCatalog.ACH_MILLIONAIRES_CLUB)
         }
-
-        // 4. Vozový park
-        if (updatedState.hasBoughtElectricTrain || updatedState.ownedTrains.any { TrainCatalog.getById(it.specId).traction == TractionType.ELECTRIC }) {
-            unlock(AchievementCatalog.ACH_ELECTRIC)
+        if (lastProfit >= 300000L) {
+            unlock(AchievementCatalog.ACH_PROFIT_300K)
+        }
+        if (updatedState.activeLoans.isEmpty() && updatedState.money >= 3000000L) {
+            unlock(AchievementCatalog.ACH_DEBT_FREE_BARON)
+        }
+        if (updatedState.totalCompanyWealth >= 10000000L) {
+            unlock(AchievementCatalog.ACH_WEALTH_10M)
         }
 
-        // 5. ETCS & Wi-Fi
-        if (updatedState.etcsUnitsCount > 0) {
-            unlock(AchievementCatalog.ACH_ETCS)
-        }
+        // 4. Provoz a tratě (Operation, Tech & Routes)
         if (updatedState.wifiUnitsCount > 0) {
             unlock(AchievementCatalog.ACH_WIFI)
         }
-
-        // 6. Tendr & Posádka & Veterán
         if (updatedState.activeContracts.isNotEmpty()) {
             unlock(AchievementCatalog.ACH_ROUTE_TENDER)
         }
+        if (updatedState.etcsUnitsCount > 0) {
+            unlock(AchievementCatalog.ACH_ETCS)
+        }
+        if (updatedState.wifiUnitsCount >= 5) {
+            unlock(AchievementCatalog.ACH_WIFI_FLEET_5)
+        }
+        if (updatedState.activeContracts.size >= 3) {
+            unlock(AchievementCatalog.ACH_ROUTES_3)
+        }
+        if (updatedState.etcsUnitsCount >= 5) {
+            unlock(AchievementCatalog.ACH_ETCS_FLEET_5)
+        }
+        if (updatedState.activeContracts.size >= 6) {
+            unlock(AchievementCatalog.ACH_ROUTES_6)
+        }
+
+        // 5. Kariéra a řízení (Crew & Career)
         val hasDriver = updatedState.drivers.isNotEmpty()
         val hasConductor = updatedState.conductors.isNotEmpty()
         if (hasDriver && hasConductor) {
             unlock(AchievementCatalog.ACH_TRAIN_CREW)
         }
-        if (updatedState.currentRound > 25 && !updatedState.isGameOver && updatedState.money >= 0) {
+        if (updatedState.drivers.size + updatedState.conductors.size >= 10) {
+            unlock(AchievementCatalog.ACH_CREW_10)
+        }
+        val isBankrupt = updatedState.isGameOver && updatedState.money < -250_000L
+        if (updatedState.currentRound > 36 && !isBankrupt && updatedState.money >= 0) {
             unlock(AchievementCatalog.ACH_VETERAN)
+        }
+        if (updatedState.isEndlessMode && updatedState.currentRound >= 50 && !updatedState.isGameOver && updatedState.money >= 0) {
+            unlock(AchievementCatalog.ACH_ENDLESS_50)
         }
 
         if (newlyUnlocked.isNotEmpty()) {
@@ -1018,13 +1066,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        _gameState.value = syncAutoCrews(
+        val syncedState = syncAutoCrews(
             state.copy(
                 ownedTrains = updatedTrains,
                 lastSavedTimestamp = System.currentTimeMillis()
             )
         )
-        _userMessage.value = "Vůz ${car.customName} připojen k soupravě ${lead.customName}."
+        val checkedState = checkAchievements(syncedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Vůz ${car.customName} připojen k soupravě ${lead.customName}."
+        }
         persist()
     }
 
@@ -1279,14 +1331,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             updatedTenders
         }
 
-        _gameState.value = syncAutoCrews(
+        val syncedState = syncAutoCrews(
             state.copy(
                 activeContracts = state.activeContracts + contract,
                 availableTenders = finalTenders,
                 lastSavedTimestamp = System.currentTimeMillis()
             )
         )
-        _userMessage.value = "🎉 Smlouva na linku ${route.code} (${route.name}) byla úspěšně podepsána na ${tender.requirements.contractRounds} kol!"
+        val checkedState = checkAchievements(syncedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "🎉 Smlouva na linku ${route.code} (${route.name}) byla úspěšně podepsána na ${tender.requirements.contractRounds} kol!"
+        }
         persist()
     }
 
@@ -1399,14 +1455,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (it.id == tender.id) it.copy(status = TenderStatus.AWARDED) else it
         }
 
-        _gameState.value = syncAutoCrews(
+        val syncedState = syncAutoCrews(
             state.copy(
                 activeContracts = state.activeContracts + contract,
                 availableTenders = updatedTenders,
                 lastSavedTimestamp = System.currentTimeMillis()
             )
         )
-        _userMessage.value = "Získali jste provozní smlouvu na linku ${route.code} (${route.name})!"
+        val checkedState = checkAchievements(syncedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Získali jste provozní smlouvu na linku ${route.code} (${route.name})!"
+        }
         persist()
     }
 
@@ -1662,12 +1722,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        _gameState.value = state.copy(
+        val updatedState = state.copy(
             money = state.money - payoffAmount,
             activeLoans = state.activeLoans.filter { it.id != currentLoan.id },
             lastSavedTimestamp = System.currentTimeMillis()
         )
-        _userMessage.value = "Úvěr ${currentLoan.name} byl předčasně splacen v plné výši jistiny (${payoffAmount} Kč). Budoucí úroky byly odpuštěny!"
+        val checkedState = checkAchievements(updatedState)
+        _gameState.value = checkedState
+        if (_userMessage.value == null || !_userMessage.value!!.startsWith("🏆")) {
+            _userMessage.value = "Úvěr ${currentLoan.name} byl předčasně splacen v plné výši jistiny (${payoffAmount} Kč). Budoucí úroky byly odpuštěny!"
+        }
         persist()
     }
 

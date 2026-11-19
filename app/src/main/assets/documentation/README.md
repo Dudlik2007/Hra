@@ -80,4 +80,4 @@ Dokumentace je rozdělena do 9 kapitol:
 - **Jazyk**: Kotlin (Java 11 bytecode target)
 - **UI Framework**: Jetpack Compose + Material Design 3 + Dispatch Design System
 - **Architektura**: Single-Activity, MVVM, Unidirectional Data Flow (UDF)
-- **Stav**: Plně funkční offline železniční simulátor s volitelnou délkou kampaně (15 / 25 kol nebo Nekonečný režim)
+- **Stav**: Plně funkční offline železniční simulátor s volitelnou délkou kampaně (12 / 36 kol nebo Nekonečný režim)

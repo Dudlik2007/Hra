@@ -1126,14 +1126,35 @@ class EconomySimulationTest {
         vm.setRandomSource(Random(seed))
 
         val affordableLead = vm.gameState.value.usedMarketListings
-            .filter { it.purchasePrice <= vm.gameState.value.money && TrainCatalog.getById(it.specId).canLeadTrain }
+            .filter {
+                val spec = TrainCatalog.getById(it.specId)
+                it.purchasePrice <= vm.gameState.value.money &&
+                    spec.canLeadTrain &&
+                    spec.traction != TractionType.ELECTRIC &&
+                    spec.seats > 0
+            }
             .minByOrNull { it.purchasePrice }
         if (affordableLead != null) {
             vm.buyUsedTrain(affordableLead)
         } else {
-            val cheapestUsed = vm.gameState.value.usedMarketListings.minByOrNull { it.purchasePrice }
-            if (cheapestUsed != null && cheapestUsed.purchasePrice <= vm.gameState.value.money && TrainCatalog.getById(cheapestUsed.specId).traction != TractionType.ELECTRIC) {
-                vm.buyUsedTrain(cheapestUsed)
+            val cheapestDieselLead = vm.gameState.value.usedMarketListings
+                .filter {
+                    val spec = TrainCatalog.getById(it.specId)
+                    it.purchasePrice <= vm.gameState.value.money &&
+                        spec.canLeadTrain &&
+                        spec.traction != TractionType.ELECTRIC
+                }
+                .minByOrNull { it.purchasePrice }
+            if (cheapestDieselLead != null) {
+                vm.buyUsedTrain(cheapestDieselLead)
+                if (TrainCatalog.getById(cheapestDieselLead.specId).seats == 0 &&
+                    vm.gameState.value.money >= TrainCatalog.SPEC_BTAX.purchaseCost
+                ) {
+                    vm.buyTrain(TrainCatalog.SPEC_BTAX)
+                    val loco = vm.gameState.value.ownedTrains.first()
+                    val car = vm.gameState.value.ownedTrains.last()
+                    vm.attachCarToTrain(loco.id, car.id)
+                }
             } else {
                 vm.buyTrain(TrainCatalog.SPEC_810)
             }
@@ -1918,5 +1939,47 @@ class EconomySimulationTest {
 
         vm.navigateTo(AppScreen.DASHBOARD)
         assertEquals("Navigation must still be blocked after reload", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+    }
+
+    @Test
+    fun verifyRoundOccupancyFluctuatesAboveAndBelowExpected() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = GameViewModel(context as android.app.Application)
+        setupKolo0(vm)
+        vm.setRandomSource(Random(2026))
+
+        vm.buyTrain(TrainCatalog.SPEC_810)
+        vm.hireDriver(newDriverApp("Karel"))
+        val route = RouteCatalog.ROUTE_S11
+        vm.tenderForRoute(route)
+        val train = vm.gameState.value.ownedTrains.first()
+        vm.toggleTrainAssignment(route.id, train.id)
+
+        val expectedCond = vm.gameState.value.activeContracts.first().marketConditions!!
+        val expectedAvg = (expectedCond.minOccupancyPercent + expectedCond.maxOccupancyPercent) / 2.0
+        assertTrue("Expected occupancy average must stay below 50 % ($expectedAvg)", expectedAvg in 30.0..49.9)
+
+        val observedOccupancies = mutableListOf<Int>()
+        for (r in 1..20) {
+            if (vm.gameState.value.activeContracts.none { it.routeId == route.id }) {
+                vm.tenderForRoute(route)
+                vm.toggleTrainAssignment(route.id, train.id)
+            }
+            val req = vm.calculateFuelRequirement()
+            if (!req.isSufficient) vm.quickRefuelMissingFuel(req)
+            vm.executeRound()
+            val roundRes = vm.gameState.value.roundResultsHistory.lastOrNull { it.routeId == route.id }
+            if (roundRes != null && roundRes.actualRuns > 0) {
+                observedOccupancies.add(roundRes.actualOccupancyPercent)
+            }
+        }
+
+        assertTrue("Expected at least 15 recorded round occupancies", observedOccupancies.size >= 15)
+        assertTrue("Actual occupancy should occasionally exceed expected ($expectedAvg): $observedOccupancies",
+            observedOccupancies.any { it > expectedAvg })
+        assertTrue("Actual occupancy should occasionally dip slightly below expected ($expectedAvg): $observedOccupancies",
+            observedOccupancies.any { it < expectedAvg })
+        assertTrue("All observed occupancies should remain realistic (22..65 %): $observedOccupancies",
+            observedOccupancies.all { it in 22..65 })
     }
 }

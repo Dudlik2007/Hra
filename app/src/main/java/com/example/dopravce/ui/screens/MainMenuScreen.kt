@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.*
 import com.example.dopravce.ui.components.*
+import com.example.dopravce.updates.AppUpdateUiState
+import com.example.dopravce.updates.UpdateCheckStatus
 import com.example.ui.theme.*
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -45,7 +47,12 @@ fun MainMenuScreen(
     onToggleShowMenuOnStart: (Boolean) -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenLeaderboard: () -> Unit,
-    onOpenPrivacyPolicy: () -> Unit
+    onOpenPrivacyPolicy: () -> Unit,
+    updateState: AppUpdateUiState = AppUpdateUiState(),
+    onCheckForUpdates: () -> Unit = {},
+    onTriggerUpdate: () -> Unit = {},
+    onCompleteDownloadedUpdate: () -> Unit = {},
+    onDismissUpgradeBanner: () -> Unit = {}
 ) {
     // BackHandler on main menu: no-op / allow system to finish or minimize
     BackHandler {
@@ -70,7 +77,7 @@ fun MainMenuScreen(
 
     // Dialog state for new game
     var initialNameInput by remember { mutableStateOf("RegioBohemia s.r.o.") }
-    var selectedRounds by remember { mutableStateOf(25) }
+    var selectedRounds by remember { mutableStateOf(36) }
     var isEndlessChosen by remember { mutableStateOf(false) }
 
     Box(
@@ -251,6 +258,19 @@ fun MainMenuScreen(
                     }
                 }
 
+                // Update availability / post-upgrade notification banner
+                UpdateAvailableMainMenuBanner(
+                    updateState = updateState,
+                    onActionClick = {
+                        if (updateState.isUpdateDownloaded) {
+                            onCompleteDownloadedUpdate()
+                        } else {
+                            onTriggerUpdate()
+                        }
+                    },
+                    onDismissUpgradeNote = onDismissUpgradeBanner
+                )
+
                 // Main navigation actions
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -337,10 +357,11 @@ fun MainMenuScreen(
 
                 // Footer version & status
                 Text(
-                    text = "Dopravce v osobní dopravě · Verze 9.0 · Offline dispečink",
+                    text = "Dopravce v osobní dopravě · Verze ${updateState.currentVersionName} (kód ${updateState.currentVersionCode}) · Offline dispečink",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("main_menu_version_footer")
                 )
             }
         }
@@ -380,7 +401,7 @@ fun MainMenuScreen(
                             text = when {
                                 primarySaveSummary?.currentRound == 0 -> "Kolo 0 · Příprava na Drážním úřadě"
                                 primarySaveSummary?.isEndlessMode == true -> "Nekonečný režim · Kolo ${primarySaveSummary.currentRound}"
-                                else -> "Kolo ${primarySaveSummary?.currentRound ?: 0} z ${primarySaveSummary?.maxRounds ?: 25}"
+                                else -> "Kolo ${primarySaveSummary?.currentRound ?: 0} z ${primarySaveSummary?.maxRounds ?: 36}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -476,7 +497,7 @@ fun MainMenuScreen(
 
                     Spacer(modifier = Modifier.height(Spacing.xs))
                     Text(
-                        text = "Délka herní kampaně:",
+                        text = "Délka herní kampaně (1 kolo ≈ 1 měsíc):",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -487,15 +508,25 @@ fun MainMenuScreen(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
                     ) {
                         FilterChip(
-                            selected = !isEndlessChosen && selectedRounds == 25,
-                            onClick = { isEndlessChosen = false; selectedRounds = 25 },
-                            label = { Text("Standard (25 kol)", fontSize = 10.5.sp) },
+                            selected = !isEndlessChosen && selectedRounds == 36,
+                            onClick = { isEndlessChosen = false; selectedRounds = 36 },
+                            label = {
+                                Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                                    Text("Standard (36 kol)", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("cca 3 roky", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
-                            selected = !isEndlessChosen && selectedRounds == 15,
-                            onClick = { isEndlessChosen = false; selectedRounds = 15 },
-                            label = { Text("Rychlá (15 kol)", fontSize = 10.5.sp) },
+                            selected = !isEndlessChosen && selectedRounds == 12,
+                            onClick = { isEndlessChosen = false; selectedRounds = 12 },
+                            label = {
+                                Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                                    Text("Rychlá (12 kol)", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("cca 1 rok", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -740,7 +771,9 @@ fun MainMenuScreen(
             },
             text = {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     // Setting: Show Main Menu on start
@@ -882,19 +915,167 @@ fun MainMenuScreen(
 
                     HorizontalDivider()
 
-                    // Google Play Games info placeholder
-                    Column {
+                    // Sledování verzí a dostupnost aktualizace
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Sledování verzí a aktualizace",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Surface(
+                                color = when {
+                                    updateState.isUpdateDownloaded -> SignalGreen.copy(alpha = 0.16f)
+                                    updateState.isUpdateAvailable -> SignalAmber.copy(alpha = 0.18f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "v${updateState.currentVersionName} (${updateState.currentVersionCode})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = when {
+                                        updateState.isUpdateDownloaded -> SignalGreen
+                                        updateState.isUpdateAvailable -> SignalAmber
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        val checkLabel = when (updateState.checkStatus) {
+                            UpdateCheckStatus.IDLE -> "Stav: připraveno ke kontrole"
+                            UpdateCheckStatus.CHECKING -> "Ověřuji dostupnost nové verze…"
+                            UpdateCheckStatus.UP_TO_DATE -> "Používáte nejnovější dostupnou verzi."
+                            UpdateCheckStatus.UPDATE_AVAILABLE -> "Dostupná nová verze (kód ${updateState.availableVersionCode})!"
+                            UpdateCheckStatus.PLAY_UNAVAILABLE -> "Obchod Play není na tomto zařízení dostupný."
+                            UpdateCheckStatus.ERROR -> "Nepodařilo se spojit se službou aktualizací."
+                        }
                         Text(
-                            text = "Google Play Hry",
+                            text = updateState.statusMessage ?: checkLabel,
                             style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (updateState.isUpdateAvailable) SignalAmber else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = "Příprava pro budoucí integraci. Současná verze hry funguje 100% offline a žádná data neodesílá.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        )
+
+                        if (updateState.isUpdateDownloaded) {
+                            Button(
+                                onClick = {
+                                    showSettingsDialog = false
+                                    onCompleteDownloadedUpdate()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = SignalGreen),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("Restartovat a dokončit aktualizaci", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
+                        } else if (updateState.isUpdateAvailable) {
+                            Button(
+                                onClick = {
+                                    showSettingsDialog = false
+                                    onTriggerUpdate()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = SignalAmber),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("Aktualizovat na novou verzi", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onCheckForUpdates,
+                                enabled = updateState.checkStatus != UpdateCheckStatus.CHECKING,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("settings_check_updates_button")
+                            ) {
+                                Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Zkontrolovat aktualizace")
+                            }
+                        }
+
+                        if (updateState.versionHistory.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Historie nainstalovaných verzí:",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            updateState.versionHistory.take(4).forEach { entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "• Verze ${entry.versionName} (kód ${entry.versionCode})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (entry.firstInstalledAt > 0L) {
+                                        Text(
+                                            text = dateFormat.format(Date(entry.firstInstalledAt)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Google Play Games status & shortcut
+                    val pgConfigured by com.example.dopravce.games.PlayGamesManager.isConfigured.collectAsState()
+                    val pgSignedIn by com.example.dopravce.games.PlayGamesManager.isSignedIn.collectAsState()
+                    val pgPlayerName by com.example.dopravce.games.PlayGamesManager.playerName.collectAsState()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Google Play Hry a trofeje",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when {
+                                    pgSignedIn && !pgPlayerName.isNullOrBlank() -> "Připojeno jako $pgPlayerName (${state.unlockedAchievementIds.size}/${AchievementCatalog.allAchievements.size} trofejí)"
+                                    pgSignedIn -> "Účet Google Play Her připojen (${state.unlockedAchievementIds.size}/${AchievementCatalog.allAchievements.size} trofejí)"
+                                    pgConfigured -> "Přihlášení volitelné – trofeje lze synchronizovat na obrazovce Úspěchy."
+                                    else -> "Lokální režim (${state.unlockedAchievementIds.size}/${AchievementCatalog.allAchievements.size} trofejí). Čeká na konfiguraci Play Console."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                showSettingsDialog = false
+                                onOpenAchievements()
+                            },
+                            modifier = Modifier.testTag("settings_open_achievements_button")
+                        ) {
+                            Text("Trofeje")
+                        }
                     }
                 }
             },

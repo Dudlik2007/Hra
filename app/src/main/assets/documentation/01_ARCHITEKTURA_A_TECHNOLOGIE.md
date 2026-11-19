@@ -69,7 +69,7 @@ Navigace je řízena stavem `StateFlow<AppScreen>` v `GameViewModel` s ošetřen
 
 | Obrazovka (`AppScreen`) | Účel a funkce |
 |---|---|
-| `MAIN_MENU` | Úvodní obrazovka (`MainMenuScreen`), pokračování v uložené kariéře, založení nové hry (15 / 25 kol / Nekonečný režim), správa záloh, nastavení a sezónní atmosféra |
+| `MAIN_MENU` | Úvodní obrazovka (`MainMenuScreen`), pokračování v uložené kariéře, založení nové hry (12 / 36 kol / Nekonečný režim), správa záloh, nastavení a sezónní atmosféra |
 | `DASHBOARD` | Hlavní dispečink (`DashboardScreen`), rychlý přehled paliva, vozového parku, aktivních linek, spuštění vyhodnocení kola a návod |
 | `STORY_OFFICE` | Drážní úřad (`DrazniUradScreen`) – Kolo 0 s radou Ing. Votrubou, žádost o JOB, vyřízení licence dopravce |
 | `DEPOT` | Modulárně rozdělené Vozové depo (`DepotScreen` + `ui/screens/depot/`): `MyVehiclesView`, `NewVehiclesView`, `UsedMarketView`, `TrainFormationView`, `DepotDialogs` |

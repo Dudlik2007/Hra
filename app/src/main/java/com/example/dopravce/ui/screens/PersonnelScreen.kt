@@ -59,107 +59,108 @@ fun PersonnelScreen(
             .testTag("personnel_screen"),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
-                .padding(16.dp)
+                .widthIn(max = 680.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "PERSONÁL & POSÁDKY",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = ModulePersonnelColor,
-                            letterSpacing = 1.1.sp
-                        )
-                    )
-                    Text(
-                        text = "Lokomotivní a vlakové čety",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-
-                Surface(
-                    color = ModulePersonnelColor,
-                    shape = RoundedCornerShape(10.dp)
+            item(key = "personnel_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "PERSONÁL & POSÁDKY",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = ModulePersonnelColor,
+                                letterSpacing = 1.1.sp
+                            )
+                        )
+                        Text(
+                            text = "Lokomotivní a vlakové čety",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+
+                    Surface(
+                        color = ModulePersonnelColor,
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text(
-                            text = "${state.drivers.size} strojv. • ${state.conductors.size} četa",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        )
-                        Text(
-                            text = "${numberFormat.format(totalSalaryPerRound)} Kč/kolo",
-                            color = Color.White.copy(alpha = 0.9f),
-                            fontSize = 10.sp
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "${state.drivers.size} strojv. • ${state.conductors.size} četa",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = "${numberFormat.format(totalSalaryPerRound)} Kč/kolo",
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 10.sp
+                            )
+                        }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
 
             // Přehled obsazenosti linek & varování nedostatku čety
-            FleetCrewCoverageCard(
-                coverage = coverage,
-                hasActiveContracts = state.activeContracts.isNotEmpty(),
-                onQuickHireDrivers = { count, needsElectric, needsEtcs ->
-                    driverDialogInitialCount = count
-                    driverDialogInitialTractions = if (needsElectric) {
-                        setOf(TractionType.DIESEL, TractionType.ELECTRIC)
-                    } else {
-                        setOf(TractionType.DIESEL)
+            item(key = "fleet_crew_coverage") {
+                FleetCrewCoverageCard(
+                    coverage = coverage,
+                    hasActiveContracts = state.activeContracts.isNotEmpty(),
+                    onQuickHireDrivers = { count, needsElectric, needsEtcs ->
+                        driverDialogInitialCount = count
+                        driverDialogInitialTractions = if (needsElectric) {
+                            setOf(TractionType.DIESEL, TractionType.ELECTRIC)
+                        } else {
+                            setOf(TractionType.DIESEL)
+                        }
+                        driverDialogInitialEtcs = needsEtcs
+                        selectedTab = 0
+                        showDriverLicenseForm = true
+                    },
+                    onQuickHireConductors = { role, count ->
+                        conductorDialogInitialCount = count
+                        selectedTab = 1
+                        showHireConductorDialog = role
                     }
-                    driverDialogInitialEtcs = needsEtcs
-                    selectedTab = 0
-                    showDriverLicenseForm = true
-                },
-                onQuickHireConductors = { role, count ->
-                    conductorDialogInitialCount = count
-                    selectedTab = 1
-                    showHireConductorDialog = role
-                }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Tabs
-            PrimaryTabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = ModulePersonnelColor
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Strojvedoucí (${state.drivers.size})") },
-                    modifier = Modifier.testTag("tab_drivers")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Vlakové čety (${state.conductors.size})") },
-                    modifier = Modifier.testTag("tab_conductors")
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            // Tabs
+            item(key = "personnel_tabs") {
+                PrimaryTabRow(
+                    selectedTabIndex = selectedTab,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = ModulePersonnelColor
+                ) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text("Strojvedoucí (${state.drivers.size})") },
+                        modifier = Modifier.testTag("tab_drivers")
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text("Vlakové čety (${state.conductors.size})") },
+                        modifier = Modifier.testTag("tab_conductors")
+                    )
+                }
+            }
 
             if (selectedTab == 0) {
                 // DRIVERS (Lokomotivní čety)
-                Column(modifier = Modifier.fillMaxSize()) {
+                item(key = "driver_hire_button") {
                     Button(
                         onClick = {
                             driverDialogInitialCount = 1
@@ -188,10 +189,10 @@ fun PersonnelScreen(
                             color = Color.White
                         )
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (state.drivers.isEmpty()) {
+                if (state.drivers.isEmpty()) {
+                    item(key = "empty_drivers") {
                         Card(
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
@@ -212,34 +213,29 @@ fun PersonnelScreen(
                                 )
                             }
                         }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(state.drivers, key = { it.id }) { driver ->
-                                val assignedTrain = state.ownedTrains.find { it.id == driver.assignedTrainUnitId }
-                                val assignedRoute = assignedTrain?.let { unit ->
-                                    state.activeContracts
-                                        .find { it.assignedTrainUnitIds.contains(unit.id) }
-                                        ?.let { RouteCatalog.getById(it.routeId) }
-                                }
-                                DriverCard(
-                                    driver = driver,
-                                    assignedTrain = assignedTrain,
-                                    assignedRoute = assignedRoute,
-                                    numberFormat = numberFormat,
-                                    onUpskillTraction = { traction -> onUpskillDriverTraction(driver.id, traction) },
-                                    onUpskillEtcs = { onUpskillDriverEtcs(driver.id) },
-                                    onFire = { onFireDriver(driver) }
-                                )
-                            }
+                    }
+                } else {
+                    items(state.drivers, key = { it.id }) { driver ->
+                        val assignedTrain = state.ownedTrains.find { it.id == driver.assignedTrainUnitId }
+                        val assignedRoute = assignedTrain?.let { unit ->
+                            state.activeContracts
+                                .find { it.assignedTrainUnitIds.contains(unit.id) }
+                                ?.let { RouteCatalog.getById(it.routeId) }
                         }
+                        DriverCard(
+                            driver = driver,
+                            assignedTrain = assignedTrain,
+                            assignedRoute = assignedRoute,
+                            numberFormat = numberFormat,
+                            onUpskillTraction = { traction -> onUpskillDriverTraction(driver.id, traction) },
+                            onUpskillEtcs = { onUpskillDriverEtcs(driver.id) },
+                            onFire = { onFireDriver(driver) }
+                        )
                     }
                 }
             } else {
                 // CONDUCTORS (Vlakové čety)
-                Column(modifier = Modifier.fillMaxSize()) {
+                item(key = "conductor_rules_card") {
                     Card(
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = RailwayBlue40.copy(alpha = 0.18f)),
@@ -258,9 +254,9 @@ fun PersonnelScreen(
                             Text("• 6 a více vozů: Povinný vlakvedoucí i průvodčí.", fontSize = 11.sp)
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
+                item(key = "conductor_hire_buttons") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -295,10 +291,10 @@ fun PersonnelScreen(
                             Text("Nábor průvodčího", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (state.conductors.isEmpty()) {
+                if (state.conductors.isEmpty()) {
+                    item(key = "empty_conductors") {
                         Card(
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
@@ -318,23 +314,22 @@ fun PersonnelScreen(
                                 )
                             }
                         }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(state.conductors, key = { it.id }) { conductor ->
-                                val assignedRoute = conductor.assignedRouteId?.let { RouteCatalog.getById(it) }
-                                ConductorCard(
-                                    conductor = conductor,
-                                    assignedRoute = assignedRoute,
-                                    numberFormat = numberFormat,
-                                    onFire = { onFireConductor(conductor) }
-                                )
-                            }
-                        }
+                    }
+                } else {
+                    items(state.conductors, key = { it.id }) { conductor ->
+                        val assignedRoute = conductor.assignedRouteId?.let { RouteCatalog.getById(it) }
+                        ConductorCard(
+                            conductor = conductor,
+                            assignedRoute = assignedRoute,
+                            numberFormat = numberFormat,
+                            onFire = { onFireConductor(conductor) }
+                        )
                     }
                 }
+            }
+
+            item(key = "personnel_bottom_spacer") {
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }

@@ -1,3 +1,36 @@
 <resources>
     <string name="app_name">Dopravce</string>
+
+    <!-- Google Play Games Services: Project ID z Google Play Console -->
+    <string name="game_services_project_id" translatable="false">893684509185</string>
+
+    <!-- Google Play Games Achievement IDs (vložte kódy CgkI... z Google Play Console -> Služby Her Google Play -> Úspěchy) -->
+    <string name="achievement_ach_buy_810" translatable="false"></string>
+    <string name="achievement_ach_fleet_5" translatable="false"></string>
+    <string name="achievement_ach_composed_train" translatable="false"></string>
+    <string name="achievement_ach_electric" translatable="false"></string>
+    <string name="achievement_ach_low_floor_fleet" translatable="false"></string>
+    <string name="achievement_ach_vectron_flagship" translatable="false"></string>
+    <string name="achievement_ach_fleet_12" translatable="false"></string>
+    <string name="achievement_ach_pass_1k" translatable="false"></string>
+    <string name="achievement_ach_pass_10k" translatable="false"></string>
+    <string name="achievement_ach_satisfaction_90" translatable="false"></string>
+    <string name="achievement_ach_pass_50k" translatable="false"></string>
+    <string name="achievement_ach_pass_100k" translatable="false"></string>
+    <string name="achievement_ach_unreachable_profit" translatable="false"></string>
+    <string name="achievement_ach_millionaires_club" translatable="false"></string>
+    <string name="achievement_ach_profit_300k" translatable="false"></string>
+    <string name="achievement_ach_debt_free_baron" translatable="false"></string>
+    <string name="achievement_ach_wealth_10m" translatable="false"></string>
+    <string name="achievement_ach_wifi" translatable="false"></string>
+    <string name="achievement_ach_route_tender" translatable="false"></string>
+    <string name="achievement_ach_etcs" translatable="false"></string>
+    <string name="achievement_ach_wifi_fleet_5" translatable="false"></string>
+    <string name="achievement_ach_routes_3" translatable="false"></string>
+    <string name="achievement_ach_etcs_fleet_5" translatable="false"></string>
+    <string name="achievement_ach_routes_6" translatable="false"></string>
+    <string name="achievement_ach_train_crew" translatable="false"></string>
+    <string name="achievement_ach_crew_10" translatable="false"></string>
+    <string name="achievement_ach_veteran" translatable="false"></string>
+    <string name="achievement_ach_endless_50" translatable="false"></string>
 </resources>

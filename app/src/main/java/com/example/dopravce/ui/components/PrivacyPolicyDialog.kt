@@ -174,8 +174,8 @@ fun PrivacyPolicyDialog(
 
                     PrivacySection(
                         icon = Icons.Default.EmojiEvents,
-                        title = "7. Google Play Games (příprava do budoucna)",
-                        text = "V současné verzi hry není služba Google Play Games funkčně integrována (ve zdrojovém kódu se nachází pouze neaktivní příprava). Hra i systém úspěchů fungují 100% offline a žádná data se do služeb Google Play Games neodesílají ani nesynchronizují."
+                        title = "7. Google Play Games (volitelné propojení)",
+                        text = "Hra podporuje volitelné propojení se službou Google Play Hry pro synchronizaci odemčených úspěchů a trofejí. Přihlášení je zcela dobrovolné – pokud se nepřihlásíte nebo není služba nakonfigurována, hra i všech ${com.example.dopravce.model.AchievementCatalog.allAchievements.size} úspěchů fungují 100% lokálně bez odesílání dat."
                     )
 
                     PrivacySection(

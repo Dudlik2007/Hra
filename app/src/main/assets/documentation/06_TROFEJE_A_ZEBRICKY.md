@@ -4,32 +4,49 @@ Dopravce nabízí systém herních úspěchů s přímým dopadem na spokojenost
 
 ---
 
-## 1. Systém herních úspěchů (`AchievementCatalog` – 12 trofejí)
+## 1. Systém herních úspěchů (`AchievementCatalog` – 28 trofejí + Google Play Games v2)
 
-Úspěchy jsou rozděleny do čtyř kategorií (`AchievementCategory`):
+Úspěchy jsou rozděleny do pěti kategorií (`AchievementCategory`) a čtyř úrovní trofejí (`AchievementTier`: Bronzová = 10 b., Stříbrná = 25 b., Zlatá = 50 b., Platinová = 100 b.):
 - **Vozový park (`FLEET`)**
 - **Cestující (`PASSENGERS`)**
 - **Ekonomika (`FINANCE`)**
 - **Provoz a tratě (`OPERATION`)**
+- **Kariéra a řízení (`CAREER`)**
 
-Odemčení trofeje okamžitě přidá trvalý bonus ke spokojenosti cestujících (`rewardSatisfactionBonus`, omezeno stropem 100 %).
+Odemčení většiny trofejí okamžitě přidá trvalý bonus ke spokojenosti cestujících (`rewardSatisfactionBonus`, omezeno stropem 100 %); prestižní trofeje udělují bodové hodnocení bez bonusu. Všechny úspěchy jsou připraveny ke cloudové synchronizaci přes `PlayGamesManager` (`play-services-games-v2`) po doplnění `game_services_project_id` a ID jednotlivých úspěchů (`achievement_*`) v `strings.xml`.
 
-### Kompletní katalog trofejí:
+### Kompletní katalog trofejí (28):
 
-| ID | Název trofeje | Podmínka získání | Kategorie | Bonus ke spokojenosti |
-|---|---|---|---|---|
-| `ach_buy_810` | **Legenda lokálek** | Nákup motorového vozu řady 810 v Depu (nebo v bazaru) | Vozový park | +3 % |
-| `ach_electric` | **Zelená modernizace** | Nákup první elektrické soupravy v Depu či vlastnictví el. vlaku | Vozový park | +4 % |
-| `ach_pass_1k` | **Prvních 1 000 cestujících** | Přepravení celkem 1 000 cestujících na linkách | Cestující | +3 % |
-| `ach_pass_10k` | **Regionální páteř** | Přepravení celkem 10 000 cestujících na linkách | Cestující | +4 % |
-| `ach_pass_100k` | **Národní gigant** | Přepravení celkem 100 000 cestujících | Cestující | Prestižní odznak (0 %) |
-| `ach_unreachable_profit` | **Nedosažitelný zisk** | Čistý zisk alespoň 100 000 Kč za jedno jediné kolo | Ekonomika | +4 % |
-| `ach_millionaires_club` | **Klub milionářů** | Celkové jmění firmy (`totalCompanyWealth`) alespoň 2 000 000 Kč | Ekonomika | +3 % |
-| `ach_veteran` | **Železniční veterán** | Dokončení 25 kol kampaně (`currentRound > 25`) bez bankrotu | Ekonomika | Zlatá trofej (0 %) |
-| `ach_etcs` | **Bezpečnost na 1. místě** | Vybavení alespoň jednoho vlaku palubním zabezpečovačem ETCS | Provoz a tratě | +3 % |
-| `ach_wifi` | **Digitální komfort** | Instalace palubní Wi-Fi sítě do alespoň jednoho vlaku | Provoz a tratě | +2 % |
-| `ach_route_tender` | **Vítěz tendru** | Zisk alespoň jedné aktivní smlouvy na linku | Provoz a tratě | +3 % |
-| `ach_train_crew` | **Kompletní posádka** | Zaměstnání alespoň jednoho strojvedoucího a vlakního doprovodu současně | Provoz a tratě | +2 % |
+| ID | Název trofeje | Úroveň | Podmínka získání | Kategorie | Bonus |
+|---|---|---|---|---|---|
+| `ach_buy_810` | **Legenda lokálek** | Bronzová | Aktivní nákup motorového vozu řady 810 | Vozový park | +3 % |
+| `ach_fleet_5` | **Rozjíždíme provoz** | Bronzová | Vlastnit alespoň 5 drážních vozidel současně | Vozový park | +2 % |
+| `ach_composed_train` | **Skládačka na kolejích** | Bronzová | Připojit alespoň 2 vozy/jednotky k vedoucímu stroji | Vozový park | +2 % |
+| `ach_electric` | **Zelená modernizace** | Stříbrná | Nákup nebo vlastnictví elektrického vlaku | Vozový park | +4 % |
+| `ach_low_floor_fleet` | **Bezbariérová železnice** | Stříbrná | Vlastnit alespoň 3 nízkopodlažní vozidla | Vozový park | +3 % |
+| `ach_vectron_flagship` | **Evropský expres** | Zlatá | Vlastnit Vectron (383/193) nebo Pendolino (680) | Vozový park | +3 % |
+| `ach_fleet_12` | **Železniční flotila** | Zlatá | Vlastnit alespoň 12 drážních vozidel | Vozový park | +4 % |
+| `ach_pass_1k` | **Prvních 1 000 cestujících** | Bronzová | Přepravit celkem 1 000 cestujících | Cestující | +3 % |
+| `ach_pass_10k` | **Regionální páteř** | Stříbrná | Přepravit celkem 10 000 cestujících | Cestující | +4 % |
+| `ach_satisfaction_90` | **Miláček cestujících** | Stříbrná | Dosáhnout spokojenosti alespoň 90 % | Cestující | +2 % |
+| `ach_pass_50k` | **Krajský expres** | Zlatá | Přepravit celkem 50 000 cestujících | Cestující | +3 % |
+| `ach_pass_100k` | **Národní gigant** | Platinová | Přepravit celkem 100 000 cestujících | Cestující | Prestižní (0 %) |
+| `ach_unreachable_profit` | **Nedosažitelný zisk** | Stříbrná | Čistý zisk alespoň 100 000 Kč za kolo | Ekonomika | +4 % |
+| `ach_millionaires_club` | **Klub milionářů** | Stříbrná | Celkové jmění firmy alespoň 2 000 000 Kč | Ekonomika | +3 % |
+| `ach_profit_300k` | **Zlatý jízdní řád** | Zlatá | Čistý zisk alespoň 300 000 Kč za kolo | Ekonomika | +3 % |
+| `ach_debt_free_baron` | **Bez jediného dluhu** | Zlatá | Hotovost alespoň 3 000 000 Kč bez úvěrů | Ekonomika | +2 % |
+| `ach_wealth_10m` | **Železniční magnát** | Platinová | Celkové jmění alespoň 10 000 000 Kč | Ekonomika | Prestižní (0 %) |
+| `ach_wifi` | **Digitální komfort** | Bronzová | Palubní Wi-Fi v alespoň 1 vlaku | Provoz a tratě | +2 % |
+| `ach_route_tender` | **Vítěz tendru** | Bronzová | Zisk alespoň 1 aktivní smlouvy na linku | Provoz a tratě | +3 % |
+| `ach_etcs` | **Bezpečnost na 1. místě** | Stříbrná | Palubní ETCS v alespoň 1 vlaku | Provoz a tratě | +3 % |
+| `ach_wifi_fleet_5` | **Připojená flotila** | Stříbrná | Palubní Wi-Fi v alespoň 5 vozidlech | Provoz a tratě | +3 % |
+| `ach_routes_3` | **Síťový dopravce** | Stříbrná | Provozovat alespoň 3 smluvní linky současně | Provoz a tratě | +3 % |
+| `ach_etcs_fleet_5` | **Koridorový standard** | Zlatá | Palubní ETCS v alespoň 5 vozidlech | Provoz a tratě | +3 % |
+| `ach_routes_6` | **Páteřní síť republiky** | Platinová | Provozovat alespoň 6 smluvních linek současně | Provoz a tratě | Prestižní (0 %) |
+| `ach_train_crew` | **Kompletní posádka** | Bronzová | Zaměstnat strojvedoucího i vlakvedoucího | Kariéra a řízení | +2 % |
+| `ach_crew_10` | **Velký zaměstnavatel** | Stříbrná | Zaměstnat alespoň 10 členů personálu | Kariéra a řízení | +2 % |
+| `ach_veteran` | **Železniční veterán** | Zlatá | Dokončit 36 kol (cca 3 roky) kampaně bez bankrotu | Kariéra a řízení | Prestižní (0 %) |
+| `ach_endless_50` | **Nepřemožitelný ředitel** | Platinová | Dosáhnout 50. kola v nekonečném režimu | Kariéra a řízení | Prestižní (0 %) |
 
 ---
 
@@ -68,7 +85,7 @@ Kde:
 ## 4. Režimy kampaně a Síň slávy (`HallOfFameRecord`)
 
 - Při zakládání nové kariéry (v `MainMenuScreen` nebo v úvodním dialogu v `MainActivity`) volí hráč mezi:
-  - **Rychlá kampaň (15 kol)**
-  - **Standardní kampaň (25 kol)**
+  - **Rychlá kampaň (12 kol · cca 1 rok)**
+  - **Standardní kampaň (36 kol · cca 3 roky)**
   - **Nekonečný režim (Endless Mode)** – bez limitu kol (`maxRounds = 9999`), kdy může kdykoliv kampaň čestně ukončit tlačítkem (`finishEndlessModeManually()`).
 - Po úspěšném dokončení kampaně (pokud je hotovost nezáporná) nebo po čestném ukončení nekonečného režimu se výsledek uloží do lokální **Síně slávy** (`hall_of_fame` v `GameRepository`). Po skončení standardní či rychlé kampaně může hráč plynule přejít do Nekonečného režimu (`continueInEndlessMode()`).
