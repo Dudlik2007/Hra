@@ -281,7 +281,7 @@ object CrewDispatchEngine {
 
     fun autoAssignCrews(state: GameState): AutoDispatchResult {
         val activeContractsWithUnits = state.activeContracts.mapNotNull { contract ->
-            val route = RouteCatalog.getById(contract.routeId)
+            val route = state.resolveRoute(contract.routeId)
             val units = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
             Triple(contract, route, units)
         }

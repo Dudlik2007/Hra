@@ -61,7 +61,8 @@ data class TenderCostEstimate(
     val yieldPerOskm: Double = 0.80,
     val annualFareRevenue: Long = ticketRevenue * 12L,
     val recommendedCompensationPerRound: Long = requestedCompensation,
-    val recommendedCompensationPerVlKm: Double = 0.0
+    val recommendedCompensationPerVlKm: Double = 0.0,
+    val totalFleetSeats: Int = plannedTrainSeats
 ) {
     val trainRunsPerRound: Int get() = runsPerRound
     val trainKilometersPerRound: Int get() = vlKmPerRound

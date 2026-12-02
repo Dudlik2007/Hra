@@ -52,7 +52,8 @@ fun TenderBidScreen(
         ticketPrice: Double,
         proposedSpecIds: List<String>,
         proposedNames: List<String>,
-        compensationPerVlKm: Double
+        compensationPerVlKm: Double,
+        proposedConsists: List<List<String>>
     ) -> Unit
 ) {
     BackHandler { onBack() }
@@ -61,25 +62,41 @@ fun TenderBidScreen(
     val trainPlan = remember(tender, route) {
         TenderCostEstimateCalculator.calculateTrainPlan(route, tender.requirements)
     }
+    val neededSets = trainPlan.neededSetsCount.coerceAtLeast(1)
     val vlkmPerRound = remember(tender, route) {
         (tender.requirements.runsPerRound * route.distanceKm).coerceAtLeast(1)
     }
 
-    // Sestavení výchozí vzorové soupravy z katalogu dle parametrů linky (bez vlastnictví předem)
-    var consistSpecIds by remember(tender.id) {
+    // Režim sestavování souprav: buď replikace jedné vzorové soupravy, nebo specifikace každé soupravy zvlášť
+    var copySameConsist by remember(tender.id) { mutableStateOf(true) }
+    var templateConsistSpecIds by remember(tender.id) {
         mutableStateOf(buildDefaultCatalogConsist(route, tender.requirements))
     }
+    var individualConsistsSpecIds by remember(tender.id, neededSets) {
+        mutableStateOf(List(neededSets) { templateConsistSpecIds })
+    }
+    var editingSlotIndex by remember { mutableIntStateOf(0) }
     var pickerMode by remember { mutableStateOf(CatalogPickerMode.NONE) }
 
+    val effectiveConsistsSpecIds = remember(copySameConsist, templateConsistSpecIds, individualConsistsSpecIds, neededSets) {
+        if (copySameConsist || neededSets <= 1) {
+            List(neededSets) { templateConsistSpecIds }
+        } else {
+            individualConsistsSpecIds
+        }
+    }
+    val representativeSpecIds = effectiveConsistsSpecIds.firstOrNull() ?: templateConsistSpecIds
+
     // Výpočet ekonomického odhadu před volbou ruční kompenzace pro doporučenou výchozí hodnotu
-    val baselineEstimate = remember(tender, route, consistSpecIds, state.fuelPrices) {
+    val baselineEstimate = remember(tender, route, effectiveConsistsSpecIds, state.fuelPrices) {
         TenderCostEstimateCalculator.calculateEstimate(
             route = route,
             requirements = tender.requirements,
             marketConditions = tender.marketConditions,
             bidCompensationPerRound = 0L,
             fuelPrices = state.fuelPrices,
-            proposedVehicleSpecIds = consistSpecIds
+            proposedVehicleSpecIds = representativeSpecIds,
+            proposedConsists = effectiveConsistsSpecIds
         )
     }
 
@@ -101,38 +118,39 @@ fun TenderBidScreen(
         (requestedCompensationPerVlKm * vlkmPerRound).toLong().coerceAtLeast(1_000L)
     }
 
-    val estimate = remember(tender, route, consistSpecIds, requestedCompensation, state.fuelPrices) {
+    val estimate = remember(tender, route, effectiveConsistsSpecIds, requestedCompensation, state.fuelPrices) {
         TenderCostEstimateCalculator.calculateEstimate(
             route = route,
             requirements = tender.requirements,
             marketConditions = tender.marketConditions,
             bidCompensationPerRound = requestedCompensation,
             fuelPrices = state.fuelPrices,
-            proposedVehicleSpecIds = consistSpecIds
+            proposedVehicleSpecIds = representativeSpecIds,
+            proposedConsists = effectiveConsistsSpecIds
         )
     }
 
-    val consistSpecs = remember(consistSpecIds) {
-        consistSpecIds.map { TrainCatalog.getById(it) }
+    val consistSpecsPerSet = remember(effectiveConsistsSpecIds) {
+        effectiveConsistsSpecIds.map { setIds -> setIds.map { TrainCatalog.getById(it) } }
     }
-    val leadSpec = consistSpecs.firstOrNull() ?: TrainCatalog.SPEC_810
-    val attachedSpecs = if (consistSpecs.size > 1) consistSpecs.drop(1) else emptyList()
-
-    val totalSeatsPerTrain = consistSpecs.sumOf { it.seats }
-    val totalWeightTons = consistSpecs.sumOf { it.weightTons }
-    val carsPerSet = consistSpecs.size.coerceAtLeast(1)
-    val driversNeeded = trainPlan.neededSetsCount
-    val vlakvedouciNeeded = if (carsPerSet > 1) trainPlan.neededSetsCount else 0
-    val pruvodciNeeded = if (carsPerSet >= 6) trainPlan.neededSetsCount else 0
+    val totalSeatsAllSets = consistSpecsPerSet.sumOf { set -> set.sumOf { it.seats } }
+    val requiredTotalSeats = tender.requirements.requiredCapacityPerTrain * neededSets
+    val totalWeightAllSetsTons = consistSpecsPerSet.sumOf { set -> set.sumOf { it.weightTons } }
+    val avgWeightPerSetTons = if (neededSets > 0) totalWeightAllSetsTons / neededSets else totalWeightAllSetsTons
+    val totalVehiclesAllSets = consistSpecsPerSet.sumOf { it.size }
+    val driversNeeded = consistSpecsPerSet.size
+    val vlakvedouciNeeded = consistSpecsPerSet.count { it.size > 1 }
+    val pruvodciNeeded = consistSpecsPerSet.count { it.size >= 6 }
 
     val hasElectricLeadOnDieselRoute =
         tender.requirements.requiredTraction == TractionType.DIESEL &&
-            consistSpecs.any { it.canLeadTrain && it.traction == TractionType.ELECTRIC }
-    val isUnderCapacity = totalSeatsPerTrain < tender.requirements.requiredCapacityPerTrain
+            consistSpecsPerSet.any { set -> set.any { it.canLeadTrain && it.traction == TractionType.ELECTRIC } }
+    val isUnderCapacity = totalSeatsAllSets < requiredTotalSeats
     val needsEtcsMissing =
-        tender.requirements.requiresEtcs && consistSpecs.none { it.hasEtcsDefault || it.canRetrofitEtcs }
+        tender.requirements.requiresEtcs &&
+            consistSpecsPerSet.any { set -> set.none { it.hasEtcsDefault || it.canRetrofitEtcs } }
     val canAffordCaution = state.money >= 50_000L
-    val canSubmit = canAffordCaution && !hasElectricLeadOnDieselRoute && totalSeatsPerTrain > 0
+    val canSubmit = canAffordCaution && !hasElectricLeadOnDieselRoute && totalSeatsAllSets > 0
 
     Scaffold(
         modifier = Modifier
@@ -216,14 +234,15 @@ fun TenderBidScreen(
 
                         Button(
                             onClick = {
-                                val groupedNames = formatGroupedVehicleNames(consistSpecs)
+                                val groupedNames = formatMultiConsistVehicleNames(consistSpecsPerSet, copySameConsist)
                                 onSubmit(
                                     tender.id,
                                     requestedCompensation,
                                     route.ticketPrice,
-                                    consistSpecIds,
+                                    representativeSpecIds,
                                     groupedNames,
-                                    requestedCompensationPerVlKm
+                                    requestedCompensationPerVlKm,
+                                    effectiveConsistsSpecIds
                                 )
                             },
                             enabled = canSubmit,
@@ -325,9 +344,13 @@ fun TenderBidScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 OverviewMetricTile(
-                                    label = "Min. kapacita",
-                                    value = "${tender.requirements.requiredCapacityPerTrain} míst",
-                                    sub = "${tender.marketConditions.minOccupancyPercent}–${tender.marketConditions.maxOccupancyPercent} % obsaz.",
+                                    label = if (neededSets > 1) "Min. kapacita (celkem)" else "Min. kapacita",
+                                    value = if (neededSets > 1) "$requiredTotalSeats míst" else "${tender.requirements.requiredCapacityPerTrain} míst",
+                                    sub = if (neededSets > 1) {
+                                        "${tender.requirements.requiredCapacityPerTrain}/vlak • ${tender.marketConditions.minOccupancyPercent}–${tender.marketConditions.maxOccupancyPercent} %"
+                                    } else {
+                                        "${tender.marketConditions.minOccupancyPercent}–${tender.marketConditions.maxOccupancyPercent} % obsaz."
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -351,117 +374,130 @@ fun TenderBidScreen(
                     }
                 }
 
-                // 2. KONFIGURÁTOR VZOROVÉ SOUPRAVY Z KATALOGU (OBDOBA DEPA)
+                // 2. KONFIGURÁTOR SOUPRAV Z KATALOGU (KOPIE NEBO KAŽDÁ ZVLÁŠŤ)
                 item(key = "catalog_consist_builder") {
                     DispatchConsoleCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("tender_consist_builder_card")
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "NÁVRH VZOROVÉ SOUPRAVY Z KATALOGU",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        color = DispatchTeal,
-                                        letterSpacing = 0.8.sp
-                                    )
-                                )
-                                Text(
-                                    text = "Naklikejte 1 vzorovou soupravu (kalkulace počítá s ${trainPlan.neededSetsCount}× nasazením)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = DispatchSubtext
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = { pickerMode = CatalogPickerMode.SELECT_LEAD },
-                                border = BorderStroke(1.dp, DispatchTeal),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = DispatchTeal),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("change_lead_vehicle_btn")
-                            ) {
-                                Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Hnací vozidlo", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Diagram řazení soupravy (stejný vizuální princip jako v Depu)
                         Text(
-                            text = "SCHÉMA ŘAZENÍ 1 SOUPRAVY ($carsPerSet VOZIDEL • POTŘEBA ${trainPlan.neededSetsCount} SOUPRAV):",
+                            text = if (neededSets > 1) {
+                                "NÁVRH SOUPRAV Z KATALOGU ($neededSets SOUPRAV)"
+                            } else {
+                                "NÁVRH SOUPRAVY Z KATALOGU"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 color = DispatchTeal,
-                                letterSpacing = 0.9.sp
+                                letterSpacing = 0.8.sp
                             )
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                neededSets <= 1 -> "Naklikejte soupravu pro obsluhu linky:"
+                                copySameConsist -> "Jedna vzorová souprava bude nasazena na všech $neededSets oběhů:"
+                                else -> "Naklikejte složení pro každou ze $neededSets požadovaných souprav zvlášť:"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DispatchSubtext
+                        )
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(DispatchConsoleSurface)
-                                .horizontalScroll(rememberScrollState())
-                                .padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            CatalogConsistBlock(
-                                title = leadSpec.modelName,
-                                subtitle = "${leadSpec.seats} míst • ${leadSpec.traction.name.take(4)}",
-                                isLead = true,
-                                onClick = { pickerMode = CatalogPickerMode.SELECT_LEAD },
-                                onRemove = null
-                            )
-
-                            attachedSpecs.forEachIndexed { index, carSpec ->
-                                CatalogCoupler()
-                                CatalogConsistBlock(
-                                    title = carSpec.modelName,
-                                    subtitle = "${carSpec.seats} míst • ${carSpec.weightTons.toInt()} t",
-                                    isLead = false,
-                                    onClick = null,
-                                    onRemove = {
-                                        val removeAt = index + 1
-                                        consistSpecIds = consistSpecIds.filterIndexed { i, _ -> i != removeAt }
-                                    }
-                                )
-                            }
-
-                            if (consistSpecIds.size < 8) {
-                                CatalogCoupler()
-                                Surface(
-                                    onClick = { pickerMode = CatalogPickerMode.ATTACH_VEHICLE },
-                                    color = DispatchDarkNavy,
-                                    border = BorderStroke(1.dp, DispatchTeal.copy(alpha = 0.6f)),
-                                    shape = RoundedCornerShape(6.dp),
+                        if (neededSets > 1) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                color = DispatchConsoleSurface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, DispatchBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("tender_attach_car_btn")
+                                        .fillMaxWidth()
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    Surface(
+                                        onClick = {
+                                            if (!copySameConsist) {
+                                                templateConsistSpecIds = individualConsistsSpecIds.firstOrNull() ?: templateConsistSpecIds
+                                                copySameConsist = true
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (copySameConsist) DispatchTeal.copy(alpha = 0.22f) else Color.Transparent,
+                                        border = if (copySameConsist) BorderStroke(1.dp, DispatchTeal) else null,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("mode_copy_same_btn")
                                     ) {
-                                        Icon(Icons.Default.AddLink, contentDescription = "Připojit vůz", tint = DispatchTeal, modifier = Modifier.size(18.dp))
-                                        Text("+ Připojit vůz", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = DispatchTeal)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ContentCopy,
+                                                contentDescription = null,
+                                                tint = if (copySameConsist) DispatchTeal else DispatchSubtext,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Kopírovat stejnou",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (copySameConsist) DispatchTextLight else DispatchSubtext,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = {
+                                            if (copySameConsist) {
+                                                individualConsistsSpecIds = List(neededSets) { templateConsistSpecIds }
+                                                copySameConsist = false
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (!copySameConsist) DispatchTeal.copy(alpha = 0.22f) else Color.Transparent,
+                                        border = if (!copySameConsist) BorderStroke(1.dp, DispatchTeal) else null,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("mode_individual_sets_btn")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Tune,
+                                                contentDescription = null,
+                                                tint = if (!copySameConsist) DispatchTeal else DispatchSubtext,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Každá zvlášť ($neededSets)",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (!copySameConsist) DispatchTextLight else DispatchSubtext,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -469,29 +505,196 @@ fun TenderBidScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Telemetrie sestavené soupravy
+                        if (copySameConsist || neededSets <= 1) {
+                            val setSpecs = consistSpecsPerSet.first()
+                            val setSeats = setSpecs.sumOf { it.seats }
+                            val setCars = setSpecs.size
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (neededSets > 1) {
+                                        "SCHÉMA VZOROVÉ SOUPRAVY ($setCars v. • $setSeats m. × $neededSets = $totalSeatsAllSets míst):"
+                                    } else {
+                                        "SCHÉMA ŘAZENÍ SOUPRAVY ($setCars VOZIDEL • $setSeats MÍST):"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = DispatchTeal,
+                                        letterSpacing = 0.7.sp
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        editingSlotIndex = 0
+                                        pickerMode = CatalogPickerMode.SELECT_LEAD
+                                    },
+                                    border = BorderStroke(1.dp, DispatchTeal),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DispatchTeal),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("change_lead_vehicle_btn")
+                                ) {
+                                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Hnací vozidlo", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            ConsistTrackStrip(
+                                setSpecs = setSpecs,
+                                attachButtonTag = "tender_attach_car_btn",
+                                onSelectLead = {
+                                    editingSlotIndex = 0
+                                    pickerMode = CatalogPickerMode.SELECT_LEAD
+                                },
+                                onRemoveAttachedAt = { removeIdx ->
+                                    templateConsistSpecIds = templateConsistSpecIds.filterIndexed { i, _ -> i != removeIdx }
+                                },
+                                onAttachCar = {
+                                    editingSlotIndex = 0
+                                    pickerMode = CatalogPickerMode.ATTACH_VEHICLE
+                                }
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                consistSpecsPerSet.forEachIndexed { slotIdx, setSpecs ->
+                                    val setSeats = setSpecs.sumOf { it.seats }
+                                    val setWeight = setSpecs.sumOf { it.weightTons }.toInt()
+                                    Surface(
+                                        color = DispatchConsoleSurface.copy(alpha = 0.75f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, DispatchBorder),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("tender_consist_slot_$slotIdx")
+                                    ) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "SOUPRAVA ${slotIdx + 1} z $neededSets",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 9.5.sp,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = DispatchTeal
+                                                        )
+                                                    )
+                                                    Text(
+                                                        text = "${setSpecs.size} voz. • $setSeats míst • $setWeight t",
+                                                        fontSize = 10.5.sp,
+                                                        color = DispatchSubtext
+                                                    )
+                                                }
+
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    if (slotIdx > 0) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                val firstSlot = individualConsistsSpecIds.firstOrNull() ?: return@IconButton
+                                                                individualConsistsSpecIds = individualConsistsSpecIds.mapIndexed { i, curr ->
+                                                                    if (i == slotIdx) firstSlot else curr
+                                                                }
+                                                            },
+                                                            modifier = Modifier
+                                                                .minimumInteractiveComponentSize()
+                                                                .testTag("copy_slot_0_to_$slotIdx")
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.ContentCopy,
+                                                                contentDescription = "Zkopírovat složení ze soupravy 1",
+                                                                tint = DispatchSubtext,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            editingSlotIndex = slotIdx
+                                                            pickerMode = CatalogPickerMode.SELECT_LEAD
+                                                        },
+                                                        border = BorderStroke(1.dp, DispatchTeal),
+                                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DispatchTeal),
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("change_lead_vehicle_btn_$slotIdx")
+                                                    ) {
+                                                        Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text("Hnací", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(6.dp))
+
+                                            ConsistTrackStrip(
+                                                setSpecs = setSpecs,
+                                                attachButtonTag = "tender_attach_car_btn_$slotIdx",
+                                                onSelectLead = {
+                                                    editingSlotIndex = slotIdx
+                                                    pickerMode = CatalogPickerMode.SELECT_LEAD
+                                                },
+                                                onRemoveAttachedAt = { removeIdx ->
+                                                    individualConsistsSpecIds = individualConsistsSpecIds.mapIndexed { idx, curr ->
+                                                        if (idx == slotIdx) curr.filterIndexed { i, _ -> i != removeIdx } else curr
+                                                    }
+                                                },
+                                                onAttachCar = {
+                                                    editingSlotIndex = slotIdx
+                                                    pickerMode = CatalogPickerMode.ATTACH_VEHICLE
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Souhrnná telemetrie všech sestavených souprav
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             ConsistMetricPill(
-                                label = "MÍSTA / VLAK",
-                                value = "$totalSeatsPerTrain míst",
+                                label = if (neededSets > 1) "KAPACITA CELKEM" else "MÍSTA / VLAK",
+                                value = if (neededSets > 1) "$totalSeatsAllSets / $requiredTotalSeats" else "$totalSeatsAllSets míst",
                                 valueColor = if (isUnderCapacity) DispatchAmber else DispatchGreen,
                                 modifier = Modifier.weight(1f)
                             )
                             ConsistMetricPill(
-                                label = "HMOTNOST",
-                                value = "${totalWeightTons.toInt()} t",
+                                label = if (neededSets > 1) "PRŮM. HMOT." else "HMOTNOST",
+                                value = "${avgWeightPerSetTons.toInt()} t",
                                 modifier = Modifier.weight(1f)
                             )
                             ConsistMetricPill(
                                 label = "SOUPRAVY",
-                                value = "${trainPlan.neededSetsCount}× ($carsPerSet v.)",
+                                value = "${neededSets}× ($totalVehiclesAllSets v.)",
                                 modifier = Modifier.weight(1f)
                             )
                             ConsistMetricPill(
-                                label = "ČETA / CELKEM",
+                                label = "ČETA CELKEM",
                                 value = "${driversNeeded}str/${vlakvedouciNeeded}vv/${pruvodciNeeded}pr",
                                 modifier = Modifier.weight(1f)
                             )
@@ -506,14 +709,18 @@ fun TenderBidScreen(
                         } else if (isUnderCapacity) {
                             Spacer(modifier = Modifier.height(8.dp))
                             ConsistWarningBanner(
-                                text = "Kapacita soupravy ($totalSeatsPerTrain míst) je pod požadavkem (${tender.requirements.requiredCapacityPerTrain} míst) – nižší technické skóre v tendru.",
+                                text = if (neededSets > 1) {
+                                    "Součet kapacity všech $neededSets souprav ($totalSeatsAllSets míst) je pod požadavkem (${requiredTotalSeats} míst = ${tender.requirements.requiredCapacityPerTrain} × $neededSets) – nižší technické skóre v tendru."
+                                } else {
+                                    "Kapacita soupravy ($totalSeatsAllSets míst) je pod požadavkem (${tender.requirements.requiredCapacityPerTrain} míst) – nižší technické skóre v tendru."
+                                },
                                 color = DispatchAmber
                             )
                         }
                         if (needsEtcsMissing) {
                             Spacer(modifier = Modifier.height(6.dp))
                             ConsistWarningBanner(
-                                text = "Objednatel požaduje ETCS L2, vybrané hnací vozidlo ho nelze dovybavit.",
+                                text = "Objednatel požaduje ETCS L2, některé z vybraných hnacích vozidel ho nelze dovybavit.",
                                 color = DispatchAmber
                             )
                         }
@@ -563,8 +770,12 @@ fun TenderBidScreen(
                             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
                             EconomicRow(
-                                label = "Maximální kapacita soupravy:",
-                                value = "${estimate.plannedTrainSeats} míst"
+                                label = if (neededSets > 1) "Součet kapacity ($neededSets souprav):" else "Maximální kapacita soupravy:",
+                                value = if (neededSets > 1) {
+                                    "${estimate.totalFleetSeats} míst (prům. ${estimate.plannedTrainSeats} m./spoj)"
+                                } else {
+                                    "${estimate.plannedTrainSeats} míst"
+                                }
                             )
                             EconomicRow(
                                 label = "Předpokládaná obsazenost tratě:",
@@ -766,15 +977,25 @@ fun TenderBidScreen(
         }
     }
 
-    // Výběr hnacího vozidla nebo připojení vozu z katalogu (bez nutnosti vlastnit předem)
+    // Výběr hnacího vozidla nebo připojení vozu z katalogu pro aktivní slot soupravy
     if (pickerMode != CatalogPickerMode.NONE) {
         val isSelectingLead = pickerMode == CatalogPickerMode.SELECT_LEAD
-        val options = remember(pickerMode, consistSpecs, route) {
+        val safeSlotIndex = if (copySameConsist || neededSets <= 1) 0 else editingSlotIndex.coerceIn(0, neededSets - 1)
+        val activeSlotSpecIds = if (copySameConsist || neededSets <= 1) {
+            templateConsistSpecIds
+        } else {
+            individualConsistsSpecIds.getOrElse(safeSlotIndex) { templateConsistSpecIds }
+        }
+        val activeSlotSpecs = activeSlotSpecIds.map { TrainCatalog.getById(it) }
+        val activeLeadSpec = activeSlotSpecs.firstOrNull() ?: TrainCatalog.SPEC_810
+        val activeAttachedSpecs = if (activeSlotSpecs.size > 1) activeSlotSpecs.drop(1) else emptyList()
+
+        val options = remember(pickerMode, activeLeadSpec, route) {
             if (isSelectingLead) {
                 TrainCatalog.allSpecs.filter { it.canLeadTrain }
             } else {
                 TrainCatalog.allSpecs.filter { spec ->
-                    spec.isPassengerCar || (spec.kind == VehicleKind.UNIT && spec.traction == leadSpec.traction)
+                    spec.isPassengerCar || (spec.kind == VehicleKind.UNIT && spec.traction == activeLeadSpec.traction)
                 }
             }
         }
@@ -782,8 +1003,9 @@ fun TenderBidScreen(
         AlertDialog(
             onDismissRequest = { pickerMode = CatalogPickerMode.NONE },
             title = {
+                val slotSuffix = if (!copySameConsist && neededSets > 1) " (Souprava ${safeSlotIndex + 1})" else ""
                 Text(
-                    text = if (isSelectingLead) "Vybrat hnací vozidlo z katalogu" else "Připojit vůz / jednotku k soupravě",
+                    text = (if (isSelectingLead) "Vybrat hnací vozidlo z katalogu" else "Připojit vůz / jednotku k soupravě") + slotSuffix,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
                 )
@@ -803,14 +1025,23 @@ fun TenderBidScreen(
 
                         Surface(
                             onClick = {
-                                if (isSelectingLead) {
-                                    // Při změně hnacího vozidla ponecháme kompatibilní přípojné vozy, případně upravíme nekompatibilní jednotky
-                                    val keptAttached = attachedSpecs.filter {
+                                val updatedSlotIds = if (isSelectingLead) {
+                                    val keptAttached = activeAttachedSpecs.filter {
                                         it.isPassengerCar || (spec.kind == VehicleKind.UNIT && it.traction == spec.traction)
                                     }.map { it.id }
-                                    consistSpecIds = listOf(spec.id) + keptAttached
-                                } else if (consistSpecIds.size < 8) {
-                                    consistSpecIds = consistSpecIds + spec.id
+                                    listOf(spec.id) + keptAttached
+                                } else if (activeSlotSpecIds.size < 8) {
+                                    activeSlotSpecIds + spec.id
+                                } else {
+                                    activeSlotSpecIds
+                                }
+
+                                if (copySameConsist || neededSets <= 1) {
+                                    templateConsistSpecIds = updatedSlotIds
+                                } else {
+                                    individualConsistsSpecIds = individualConsistsSpecIds.mapIndexed { i, curr ->
+                                        if (i == safeSlotIndex) updatedSlotIds else curr
+                                    }
                                 }
                                 pickerMode = CatalogPickerMode.NONE
                             },
@@ -1148,4 +1379,83 @@ private fun formatGroupedVehicleNames(specs: List<TrainSpecification>): List<Str
         counts[spec.modelName] = (counts[spec.modelName] ?: 0) + 1
     }
     return counts.map { (model, count) -> "${count}× $model" }
+}
+
+private fun formatMultiConsistVehicleNames(
+    consists: List<List<TrainSpecification>>,
+    isCopiedSame: Boolean
+): List<String> {
+    if (consists.isEmpty()) return emptyList()
+    if (consists.size == 1) return formatGroupedVehicleNames(consists.first())
+    val allIdentical = isCopiedSame || consists.all { set -> set.map { it.id } == consists.first().map { it.id } }
+    if (allIdentical) {
+        return listOf("${consists.size}× (${formatGroupedVehicleNames(consists.first()).joinToString(" + ")})")
+    }
+    return consists.mapIndexed { idx, set ->
+        "S${idx + 1}: ${formatGroupedVehicleNames(set).joinToString(" + ")}"
+    }
+}
+
+@Composable
+private fun ConsistTrackStrip(
+    setSpecs: List<TrainSpecification>,
+    attachButtonTag: String,
+    onSelectLead: () -> Unit,
+    onRemoveAttachedAt: (Int) -> Unit,
+    onAttachCar: () -> Unit
+) {
+    val leadSpec = setSpecs.firstOrNull() ?: TrainCatalog.SPEC_810
+    val attachedSpecs = if (setSpecs.size > 1) setSpecs.drop(1) else emptyList()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(DispatchConsoleSurface)
+            .horizontalScroll(rememberScrollState())
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        CatalogConsistBlock(
+            title = leadSpec.modelName,
+            subtitle = "${leadSpec.seats} míst • ${leadSpec.traction.name.take(4)}",
+            isLead = true,
+            onClick = onSelectLead,
+            onRemove = null
+        )
+
+        attachedSpecs.forEachIndexed { index, carSpec ->
+            CatalogCoupler()
+            CatalogConsistBlock(
+                title = carSpec.modelName,
+                subtitle = "${carSpec.seats} míst • ${carSpec.weightTons.toInt()} t",
+                isLead = false,
+                onClick = null,
+                onRemove = { onRemoveAttachedAt(index + 1) }
+            )
+        }
+
+        if (setSpecs.size < 8) {
+            CatalogCoupler()
+            Surface(
+                onClick = onAttachCar,
+                color = DispatchDarkNavy,
+                border = BorderStroke(1.dp, DispatchTeal.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag(attachButtonTag)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Default.AddLink, contentDescription = "Připojit vůz", tint = DispatchTeal, modifier = Modifier.size(18.dp))
+                    Text("+ Připojit vůz", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = DispatchTeal)
+                }
+            }
+        }
+    }
 }

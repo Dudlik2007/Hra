@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.*
@@ -167,7 +168,7 @@ private fun CompositionCard(
     onRepairTrain: (unit: OwnedTrainUnit) -> Unit
 ) {
     val leadSpec = TrainCatalog.getById(composition.leadUnit.specId)
-    val assignedRoute = composition.assignedRouteId?.let { RouteCatalog.getById(it) }
+    val assignedRoute = composition.assignedRouteId?.let { state.resolveRoute(it) }
 
     DispatchConsoleCard(
         modifier = Modifier
@@ -180,27 +181,36 @@ private fun CompositionCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = composition.customName,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = DispatchTextLight
                         ),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     IconButton(
                         onClick = { onRenameClick(composition.leadUnit) },
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(28.dp)
                             .testTag("rename_composition_${composition.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Přejmenovat soupravu",
                             tint = DispatchSubtext,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -208,11 +218,13 @@ private fun CompositionCard(
                 Text(
                     text = "${leadSpec.modelName} • ${leadSpec.nickname}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = DispatchSubtext
+                    color = DispatchSubtext,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            // Route Assignment Badge with Line Code (e.g. [S2], [EX1], [R16])
+            // Kompaktní stavový štítek (krátký, nikdy nedeformuje levý sloupec)
             if (assignedRoute != null) {
                 Surface(
                     color = DispatchGreen.copy(alpha = 0.15f),
@@ -221,16 +233,18 @@ private fun CompositionCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         DispatchConsoleLed(isActive = true, color = DispatchGreen, size = 6.dp)
                         Text(
-                            text = "Linka ${assignedRoute.lineDesignation}: ${assignedRoute.name}",
+                            text = "Linka ${assignedRoute.lineDesignation}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = DispatchGreen
-                            )
+                            ),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -242,7 +256,7 @@ private fun CompositionCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         DispatchConsoleLed(isActive = true, color = DispatchAmber, size = 6.dp)
@@ -251,10 +265,34 @@ private fun CompositionCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = DispatchAmber
-                            )
+                            ),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
+            }
+        }
+
+        // Celý název přiřazené linky na samostatném řádku pod hlavičkou
+        if (assignedRoute != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                color = DispatchGreen.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, DispatchGreen.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "${assignedRoute.lineDesignation}: ${assignedRoute.name}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = DispatchGreen
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
             }
         }
 
@@ -401,12 +439,11 @@ private fun CompositionCard(
             v.calculateRepairCost(TrainCatalog.getById(v.specId))
         }
 
-        // Terminal Actions Row
-        Row(
+        // Terminal Actions
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Repair all vehicles in consist (if any need repair)
             if (vehiclesNeedingRepair.isNotEmpty()) {
                 val canAffordConsistRepair = state.money >= totalConsistRepairCost
                 Button(
@@ -422,59 +459,79 @@ private fun CompositionCard(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .testTag("repair_composition_${composition.id}")
                 ) {
-                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Opravit (${numberFormat.format(totalConsistRepairCost)} Kč)",
+                        text = "Opravit soupravu (${numberFormat.format(totalConsistRepairCost)} Kč)",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Assign / Unassign route
-            OutlinedButton(
-                onClick = onAssignRouteClick,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = if (assignedRoute != null) DispatchAmber else DispatchTeal
-                ),
-                border = BorderStroke(1.dp, if (assignedRoute != null) DispatchAmber else DispatchTeal),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("assign_route_composition_${composition.id}")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = if (assignedRoute != null) Icons.Default.SwapHoriz else Icons.Default.AltRoute,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (assignedRoute != null) "Změnit linku" else "Přiřadit linku",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp
-                )
-            }
+                // Assign / Unassign route
+                OutlinedButton(
+                    onClick = onAssignRouteClick,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (assignedRoute != null) DispatchAmber else DispatchTeal
+                    ),
+                    border = BorderStroke(1.dp, if (assignedRoute != null) DispatchAmber else DispatchTeal),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("assign_route_composition_${composition.id}")
+                ) {
+                    Icon(
+                        imageVector = if (assignedRoute != null) Icons.Default.SwapHoriz else Icons.Default.AltRoute,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (assignedRoute != null) "Změnit linku" else "Přiřadit linku",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
 
-            // Disassemble composition (only enabled if composition has attached cars/units)
-            val hasAttached = composition.attachedCars.isNotEmpty() || composition.attachedUnits.isNotEmpty()
-            Button(
-                onClick = onDisassembleClick,
-                enabled = hasAttached,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = DispatchRed.copy(alpha = 0.85f),
-                    disabledContainerColor = DispatchBorder.copy(alpha = 0.4f)
-                ),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.testTag("disassemble_composition_${composition.id}")
-            ) {
-                Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Rozpustit", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                // Disassemble composition (only enabled if composition has attached cars/units)
+                val hasAttached = composition.attachedCars.isNotEmpty() || composition.attachedUnits.isNotEmpty()
+                Button(
+                    onClick = onDisassembleClick,
+                    enabled = hasAttached,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DispatchRed.copy(alpha = 0.85f),
+                        disabledContainerColor = DispatchBorder.copy(alpha = 0.4f)
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("disassemble_composition_${composition.id}")
+                ) {
+                    Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Rozpustit",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }

@@ -165,7 +165,7 @@ fun PersonnelScreen(
                         onClick = {
                             driverDialogInitialCount = 1
                             val fleetNeedsElec = state.ownedTrains.any { TrainCatalog.getById(it.specId).traction == TractionType.ELECTRIC }
-                            val fleetNeedsEtcs = state.activeContracts.any { RouteCatalog.getById(it.routeId).requiresEtcs }
+                            val fleetNeedsEtcs = state.activeContracts.any { state.resolveRoute(it.routeId).requiresEtcs }
                             driverDialogInitialTractions = if (fleetNeedsElec) {
                                 setOf(TractionType.DIESEL, TractionType.ELECTRIC)
                             } else {
@@ -220,7 +220,7 @@ fun PersonnelScreen(
                         val assignedRoute = assignedTrain?.let { unit ->
                             state.activeContracts
                                 .find { it.assignedTrainUnitIds.contains(unit.id) }
-                                ?.let { RouteCatalog.getById(it.routeId) }
+                                ?.let { state.resolveRoute(it.routeId) }
                         }
                         DriverCard(
                             driver = driver,
@@ -317,7 +317,7 @@ fun PersonnelScreen(
                     }
                 } else {
                     items(state.conductors, key = { it.id }) { conductor ->
-                        val assignedRoute = conductor.assignedRouteId?.let { RouteCatalog.getById(it) }
+                        val assignedRoute = conductor.assignedRouteId?.let { state.resolveRoute(it) }
                         ConductorCard(
                             conductor = conductor,
                             assignedRoute = assignedRoute,

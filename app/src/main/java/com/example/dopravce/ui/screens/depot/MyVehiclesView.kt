@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.*
@@ -250,26 +251,35 @@ private fun PhysicalVehicleCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = unit.customName,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = DispatchTextLight
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             IconButton(
                                 onClick = { onRenameClick(unit) },
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(24.dp)
                             ) {
-                                Icon(Icons.Default.Edit, contentDescription = "Přejmenovat", tint = DispatchSubtext, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Default.Edit, contentDescription = "Přejmenovat", tint = DispatchSubtext, modifier = Modifier.size(13.dp))
                             }
                         }
                         Text(
                             text = "${spec.modelName} • ${spec.nickname} (${spec.powerSystemDisplay})",
                             style = MaterialTheme.typography.bodySmall,
-                            color = DispatchSubtext
+                            color = DispatchSubtext,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -278,11 +288,14 @@ private fun PhysicalVehicleCard(
                         Surface(
                             color = DispatchTeal.copy(alpha = 0.15f),
                             shape = RoundedCornerShape(4.dp),
-                            border = BorderStroke(1.dp, DispatchTeal.copy(alpha = 0.5f))
+                            border = BorderStroke(1.dp, DispatchTeal.copy(alpha = 0.5f)),
+                            modifier = Modifier.widthIn(max = 150.dp)
                         ) {
                             Text(
                                 text = "V sestavě: $attachedInLead",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, color = DispatchTeal, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, color = DispatchTeal, fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                             )
                         }
@@ -294,7 +307,9 @@ private fun PhysicalVehicleCard(
                         ) {
                             Text(
                                 text = "Na lince (Aktivní)",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, color = DispatchGreen, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, color = DispatchGreen, fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                             )
                         }
@@ -306,7 +321,9 @@ private fun PhysicalVehicleCard(
                         ) {
                             Text(
                                 text = "Volné v depu",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, color = DispatchAmber, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, color = DispatchAmber, fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                             )
                         }
@@ -447,13 +464,14 @@ private fun PhysicalVehicleCard(
                     Button(
                         onClick = { onRepairTrain(unit) },
                         enabled = needsRepair && state.money >= repairCost,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = DispatchTeal,
                             disabledContainerColor = DispatchBorder.copy(alpha = 0.3f)
                         ),
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("repair_train_${unit.id}")
                     ) {
                         Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -461,7 +479,9 @@ private fun PhysicalVehicleCard(
                         Text(
                             text = if (needsRepair) "Opravit (${numberFormat.format(repairCost)} Kč)" else "100 % stav",
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -470,20 +490,25 @@ private fun PhysicalVehicleCard(
                     OutlinedButton(
                         onClick = { onSellClick(unit) },
                         enabled = canSell,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = DispatchRed,
                             disabledContentColor = DispatchSubtext.copy(alpha = 0.5f)
                         ),
                         border = BorderStroke(1.dp, if (canSell) DispatchRed else DispatchBorder),
-                        modifier = Modifier.testTag("sell_train_${unit.id}")
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("sell_train_${unit.id}")
                     ) {
                         Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
                             text = "Prodat (${numberFormat.format(resalePrice)} Kč)",
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

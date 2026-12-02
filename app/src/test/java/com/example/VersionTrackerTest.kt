@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.dopravce.updates.AppUpdateManagerHelper
+import com.example.dopravce.updates.UpdateCheckStatus
 import com.example.dopravce.updates.VersionTracker
 import org.junit.Assert.*
 import org.junit.Before
@@ -94,8 +95,10 @@ class VersionTrackerTest {
         assertTrue("Current version must be tracked in local history", initial.versionHistory.isNotEmpty())
         assertEquals(BuildConfig.VERSION_CODE, initial.versionHistory.first().versionCode)
 
-        // Must not throw in test/non-Play environment
+        // Must not throw in test/non-Play environment and should immediately mark PLAY_UNAVAILABLE
         helper.checkForUpdates(forcePrompt = true)
+        assertEquals(UpdateCheckStatus.PLAY_UNAVAILABLE, helper.uiState.value.checkStatus)
+        assertNotNull(helper.uiState.value.statusMessage)
         helper.dispose()
     }
 }

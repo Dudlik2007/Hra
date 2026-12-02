@@ -416,4 +416,112 @@ class TenderEconomyTest {
         assertEquals("SPEC_362 minResaleValue musí být 1 250 000 Kč", 1_250_000L, spec362.minResaleValue)
         assertEquals("SPEC_ABMZ346 minResaleValue musí být 200 000 Kč", 200_000L, specAbmz.minResaleValue)
     }
+
+    @Test
+    fun testMultiTrainsetIndividualConsistsSumCapacityAndCosts() {
+        // Linka Ex3: 255 km, 6 párů/den -> calculateTrainPlan vyžaduje více souprav
+        val route = RouteCatalog.ROUTE_EX3
+        val req = TenderRequirements(
+            dailyTrainPairs = 6,
+            requiredCapacityPerTrain = 260,
+            requiredTraction = TractionType.ELECTRIC,
+            requiresEtcs = true
+        )
+        val plan = TenderCostEstimateCalculator.calculateTrainPlan(route, req)
+        assertTrue("Linka Ex3 musí vyžadovat více než 1 soupravu", plan.neededSetsCount > 1)
+
+        val smallSet = listOf(TrainCatalog.SPEC_640P.id) // 225 míst (pod 260/vlak)
+        val largeSet = listOf(
+            TrainCatalog.SPEC_383.id,
+            TrainCatalog.SPEC_BMZ.id,
+            TrainCatalog.SPEC_BMZ.id,
+            TrainCatalog.SPEC_BMZ.id,
+            TrainCatalog.SPEC_BDMTEEO294.id
+        ) // 3*66 + 126 = 324 míst (spolu s 225 = 549 >= 520)
+
+        val mixedConsists = List(plan.neededSetsCount) { idx ->
+            if (idx == 0) smallSet else largeSet
+        }
+        val expectedSumSeats = mixedConsists.sumOf { set -> set.sumOf { TrainCatalog.getById(it).seats } }
+
+        val cond = TenderMarketConditions(minOccupancyPercent = 40, maxOccupancyPercent = 48, basePunctualityPercent = 93, randomSeed = 1)
+        val estimate = TenderCostEstimateCalculator.calculateEstimate(
+            route = route,
+            requirements = req,
+            marketConditions = cond,
+            bidCompensationPerRound = 4_000_000L,
+            proposedVehicleSpecIds = smallSet,
+            proposedConsists = mixedConsists
+        )
+
+        assertEquals("totalFleetSeats musí přesně odpovídat součtu míst všech souprav", expectedSumSeats, estimate.totalFleetSeats)
+        assertTrue("Průměrná kapacita na spoj u smíšených souprav musí být vyšší než kapacita menší soupravy", estimate.plannedTrainSeats > TrainCatalog.SPEC_640P.seats)
+
+        // Vyhodnocení v TenderEvaluationEngine musí porovnat součet míst všech souprav oproti požadovaná kapacita * počet souprav
+        val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1).copy(requirements = req)
+        val playerBidMixed = TenderBid(
+            id = "bid_mixed",
+            tenderId = tender.id,
+            carrierId = "player",
+            carrierName = "Mixed Rail",
+            requestedCompensationPerRound = 4_000_000L,
+            ticketPrice = 270.0,
+            plannedTrainSetsCount = plan.neededSetsCount,
+            carsPerSet = 5,
+            roundSubmitted = 1,
+            isPlayerBid = true,
+            proposedVehicleSpecIds = smallSet,
+            proposedConsists = mixedConsists
+        )
+        val playerBidSmallOnly = playerBidMixed.copy(
+            id = "bid_small",
+            proposedConsists = List(plan.neededSetsCount) { smallSet }
+        )
+        val state = GameState(hasTransportLicense = true, money = 5_000_000L, reputation = 80)
+        val eval = TenderEvaluationEngine.evaluateTenderComprehensively(
+            tender = tender,
+            route = route,
+            allBids = listOf(playerBidMixed, playerBidSmallOnly),
+            playerState = state
+        )
+
+        val mixedScore = eval.eligibleBids.first { it.bid.id == "bid_mixed" }
+        val smallScore = eval.eligibleBids.first { it.bid.id == "bid_small" }
+        assertTrue(
+            "Smíšená flotila splňující součtem (kapacita × počet souprav) musí získat vyšší skóre kvality než podkapacitní flotila",
+            mixedScore.qualityScore > smallScore.qualityScore
+        )
+    }
+
+    @Test
+    fun testDieselTenderRejectsMixedConsistContainingElectricSet() {
+        val route = RouteCatalog.ROUTE_R11 // Diesel, 310 km -> 2 soupravy
+        val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
+        val plan = TenderCostEstimateCalculator.calculateTrainPlan(route, tender.requirements)
+        assertTrue(plan.neededSetsCount >= 2)
+
+        val invalidMixed = List(plan.neededSetsCount) { idx ->
+            if (idx == 0) listOf(TrainCatalog.SPEC_754.id, TrainCatalog.SPEC_BDMTEE.id)
+            else listOf(TrainCatalog.SPEC_640P.id) // Elektrická na neelektrifikované trati!
+        }
+
+        val badBid = TenderBid(
+            id = "bid_bad_mixed",
+            tenderId = tender.id,
+            carrierId = "player",
+            carrierName = "Bad Mixed Rail",
+            requestedCompensationPerRound = 1_000_000L,
+            ticketPrice = 200.0,
+            plannedTrainSetsCount = plan.neededSetsCount,
+            carsPerSet = 2,
+            roundSubmitted = 1,
+            isPlayerBid = true,
+            proposedVehicleSpecIds = invalidMixed.first(),
+            proposedConsists = invalidMixed
+        )
+
+        val state = GameState(hasTransportLicense = true, money = 2_000_000L, reputation = 80)
+        val eval = TenderEvaluationEngine.evaluateTenderComprehensively(tender, route, listOf(badBid), state)
+        assertTrue("Nabídka s elektrickou soupravou na dieselové trati musí být vyřazena", eval.ineligibleBids.any { it.bid.id == badBid.id })
+    }
 }

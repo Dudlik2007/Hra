@@ -8,8 +8,23 @@ data class EventOption(
     val moneyChange: Long,
     val reputationChange: Int,
     val satisfactionChange: Int,
-    val resultStoryText: String
-)
+    val resultStoryText: String,
+    val minigameType: MinigameType? = null,
+    val failureOutcome: EventOutcome? = null
+) {
+    fun resolveOutcome(minigameSucceeded: Boolean): EventOutcome {
+        return if (minigameType != null && !minigameSucceeded && failureOutcome != null) {
+            failureOutcome
+        } else {
+            EventOutcome(
+                moneyChange = moneyChange,
+                reputationChange = reputationChange,
+                satisfactionChange = satisfactionChange,
+                resultStoryText = resultStoryText
+            )
+        }
+    }
+}
 
 enum class EventCategory(val displayName: String) {
     TECHNICAL("Technická závada"),
@@ -65,12 +80,19 @@ object EventCatalog {
                 resultStoryText = "Cestující ocenili pohotové zajištění moderního autobusu. Drážní inspekce udělila pochvalu za zvládnutí krizového plánu."
             ),
             EventOption(
-                optionTitle = "Vyslat záložní motorák z depa k odtažení",
-                description = "Levnější varianta než pronájem autobusu, ale souprava nabere zpoždění cca 45 minut.",
-                moneyChange = -12_000L,
-                reputationChange = -2,
-                satisfactionChange = -6,
-                resultStoryText = "Druhý motorák soupravu bezpečně dotáhl do stanice. Cestující si stěžovali na zpoždění, ale Správa železnic neuložila pokutu za zablokování koleje."
+                optionTitle = "Vyslat záložní motorák a provést odtah posunem",
+                description = "Levná varianta bez objednání autobusů – vyžaduje zvládnutí posunové minihry v depu.",
+                moneyChange = -6_000L,
+                reputationChange = +4,
+                satisfactionChange = +1,
+                resultStoryText = "Posunová četa soupravu bleskově uvolnila a odtáhla bez blokace trati. Správa železnic pochválila koordinaci.",
+                minigameType = MinigameType.SHUNTING_PUZZLE,
+                failureOutcome = EventOutcome(
+                    moneyChange = -34_000L,
+                    reputationChange = -8,
+                    satisfactionChange = -12,
+                    resultStoryText = "Posun na obsazené koleji se zadrhl a trať zůstala zablokovaná. Správa železnic udělila sankci za mimořádné zpoždění."
+                )
             ),
             EventOption(
                 optionTitle = "Pokusit se o provizorní opravu na místě bez techniky z depa",
@@ -104,12 +126,19 @@ object EventCatalog {
                 resultStoryText = "Koordinace s dispečinkem SŽ a autobusovými dopravci fungovala skvěle. Cestující chválili vaši operativnost."
             ),
             EventOption(
-                optionTitle = "Vyslat vlastní technickou četu s motorovými pilami na pomoc SŽ",
-                description = "Aktivní asistence traťovému mistrovi urychlí zprůjezdnění tratě na polovinu času.",
-                moneyChange = -15_000L,
-                reputationChange = +4,
-                satisfactionChange = +1,
-                resultStoryText = "Vaši technici pomohli rozřezat kmen a trať byla volná za 80 minut. Správa železnic poděkovala za součinnost."
+                optionTitle = "Odklonit vlaky přes sousední výhybkovou kolej",
+                description = "Okamžité převedení dopravy přes uvolněné zhlaví pomocí stavění vlakové cesty (minihra).",
+                moneyChange = -6_000L,
+                reputationChange = +7,
+                satisfactionChange = +3,
+                resultStoryText = "Cesta přes výhybky byla postavena bez chyby a vlaky projely okolo místa nehody s minimálním zpožděním.",
+                minigameType = MinigameType.SWITCH_ROUTING,
+                failureOutcome = EventOutcome(
+                    moneyChange = -36_000L,
+                    reputationChange = -8,
+                    satisfactionChange = -11,
+                    resultStoryText = "Nepodařilo se včas uvolnit výhybky do bezpečné větve. Vlaky uvízly před vjezdem a kraj vyměřil sankci."
+                )
             ),
             EventOption(
                 optionTitle = "Odřeknout dotčené vlaky v neprůjezdném úseku",
@@ -135,12 +164,19 @@ object EventCatalog {
         probabilityWeight = 10,
         options = listOf(
             EventOption(
-                optionTitle = "Zapojit posilovou soupravu a posílit stevardy",
-                description = "Navýší přepravní kapacitu na dvojnásobek a zajistí vysoké tržby z jízdného i doplňkového prodeje.",
-                moneyChange = +75_000L,
-                reputationChange = +10,
-                satisfactionChange = +8,
-                resultStoryText = "Dvojitá souprava pojala všechny festivalové návštěvníky. Minibar s chlazenými nápoji vynesl rekordní tržby!"
+                optionTitle = "Sestavit a zapojit posilovou soupravu z dostupných vozů",
+                description = "Sestavte v minihře kapacitní vlak přesně podle trakce – maximální tržby z festivalu.",
+                moneyChange = +85_000L,
+                reputationChange = +11,
+                satisfactionChange = +9,
+                resultStoryText = "Správně sestavená posilová souprava pojala všechny festivalové návštěvníky. Minibar a jízdenky vynesly rekordní zisk!",
+                minigameType = MinigameType.TRAIN_COMPOSITION,
+                failureOutcome = EventOutcome(
+                    moneyChange = -14_000L,
+                    reputationChange = -7,
+                    satisfactionChange = -12,
+                    resultStoryText = "Špatně sestavenou soupravu se nepodařilo včas vypravit. Davy na nástupišti uvízly a kraj uložil pokutu za selhání posily."
+                )
             ),
             EventOption(
                 optionTitle = "Vypravit mimořádný vložený spoj nad rámec grafikonu",
@@ -213,20 +249,27 @@ object EventCatalog {
         probabilityWeight = 8,
         options = listOf(
             EventOption(
+                optionTitle = "Zavést nouzové brzdění a krizovou jízdu kolem nehody",
+                description = "Převezměte řízení brzdového kontroléru před přejezdem a bezpečně zastavte navazující vlak (minihra).",
+                moneyChange = -12_000L,
+                reputationChange = +8,
+                satisfactionChange = +4,
+                resultStoryText = "Včasné a přesné brzdění zabránilo následným škodám i dalším srážkám. Policie a Drážní inspekce ocenily pohotovou reakci.",
+                minigameType = MinigameType.SIGNAL_BRAKING,
+                failureOutcome = EventOutcome(
+                    moneyChange = -58_000L,
+                    reputationChange = -14,
+                    satisfactionChange = -16,
+                    resultStoryText = "Pozdní reakce na výstrahu způsobila projetí návěstidla Stůj a mimořádné zastavení provozu s vysokou pokutou Drážního úřadu!"
+                )
+            ),
+            EventOption(
                 optionTitle = "Okamžitě aktivovat krizový plán a zajistit náhradní autobusy (NAD)",
                 description = "Rychlé zajištění autobusů podél celé linky a krizová komunikace s cestujícími a krajem.",
-                moneyChange = -38_000L,
+                moneyChange = -36_000L,
                 reputationChange = +6,
                 satisfactionChange = +3,
                 resultStoryText = "Krizové řízení zafungovalo vzorně. Cestující byli bezpečně odvezeni a Drážní inspekce potvrdila nulové zavinění na straně dopravce."
-            ),
-            EventOption(
-                optionTitle = "Zajistit odtah vlaku do depa a vyčkat na závěry vyšetřování PČR",
-                description = "Vyčkat na zadokumentování nehody na místě a zajistit technickou prohlídku poškozeného čela soupravy.",
-                moneyChange = -20_000L,
-                reputationChange = -2,
-                satisfactionChange = -5,
-                resultStoryText = "Policie uvolnila trať po 3 hodinách. Poškozený pluh vozu byl v depu provizorně opraven, cestující však museli čekat."
             ),
             EventOption(
                 optionTitle = "Odřeknout veškeré navazující spoje bez zajištění náhradní dopravy",
@@ -252,20 +295,27 @@ object EventCatalog {
         probabilityWeight = 10,
         options = listOf(
             EventOption(
-                optionTitle = "Nasadit nepřetržitou zimní pohotovost depa a ohřev souprav",
-                description = "Povolat záložní personál, předehřívat soupravy a koordinovat jízdy se sněhovými pluhy SŽ.",
-                moneyChange = -26_000L,
-                reputationChange = +8,
-                satisfactionChange = +5,
-                resultStoryText = "Vaše vlaky jezdily jako jedny z mála v celém kraji bez výpadků. Cestující na sociálních sítích vyjadřovali vděk."
+                optionTitle = "Udržet provoz řízeným brzděním na namrzlých kolejích",
+                description = "Zvládněte jízdu při snížené adhezi a bezpečně dobrzděte před návěstidlem bez mimořádných výdajů (minihra).",
+                moneyChange = -4_000L,
+                reputationChange = +9,
+                satisfactionChange = +6,
+                resultStoryText = "Navzdory sněhovým jazykům a kluzkým kolejnicím jste soupravu ubrzdili s přesností na metr. Cestující chválili spolehlivost!",
+                minigameType = MinigameType.SIGNAL_BRAKING,
+                failureOutcome = EventOutcome(
+                    moneyChange = -42_000L,
+                    reputationChange = -12,
+                    satisfactionChange = -15,
+                    resultStoryText = "Vlak na náledí projel zastavovací zónu a vyjel do závěje. Vyproštění a smluvní penále citelně zasáhly rozpočet."
+                )
             ),
             EventOption(
-                optionTitle = "Dočasně omezit počet spojů a sloučit soupravy do delších vlaků",
-                description = "Snížíte nároky na obraty a předejdete zablokování stanic zamrzlými výhybkami.",
-                moneyChange = -10_000L,
-                reputationChange = +1,
-                satisfactionChange = -3,
-                resultStoryText = "Redukovaný grafikon se podařilo udržet v chodu. Vlaky byly plnější, ale nikdo nezůstal v mrazu na nástupišti."
+                optionTitle = "Nasadit nepřetržitou zimní pohotovost depa a ohřev souprav",
+                description = "Povolat záložní personál, předehřívat soupravy a koordinovat jízdy se sněhovými pluhy SŽ.",
+                moneyChange = -24_000L,
+                reputationChange = +7,
+                satisfactionChange = +4,
+                resultStoryText = "Vaše vlaky jezdily jako jedny z mála v celém kraji bez výpadků. Cestující na sociálních sítích vyjadřovali vděk."
             ),
             EventOption(
                 optionTitle = "Pokračovat ve standardním provozu bez mimořádných opatření",
@@ -291,12 +341,19 @@ object EventCatalog {
         probabilityWeight = 11,
         options = listOf(
             EventOption(
-                optionTitle = "Připojit záložní vozy a posílit stevardy v soupravách",
-                description = "Umožní pohodlně přepravit všechny nové cestující a vytěžit maximum z tržeb jízdného.",
-                moneyChange = +60_000L,
-                reputationChange = +9,
-                satisfactionChange = +7,
-                resultStoryText = "Kapacitní soupravy odvezly všechny cestující. Řada motoristů ocenila komfort a slíbila využívat vlak i v budoucnu."
+                optionTitle = "Připojit záložní vozy a sestavit velkokapacitní soupravu",
+                description = "Poskládejte v depu soupravu s dostatečnou kapacitou (minihra) a získejte maximální tržby.",
+                moneyChange = +72_000L,
+                reputationChange = +10,
+                satisfactionChange = +8,
+                resultStoryText = "Kapacitní souprava s přesně zvoleným řazením odvezla všechny cestující. Řada motoristů ocenila komfort.",
+                minigameType = MinigameType.TRAIN_COMPOSITION,
+                failureOutcome = EventOutcome(
+                    moneyChange = -10_000L,
+                    reputationChange = -7,
+                    satisfactionChange = -11,
+                    resultStoryText = "Špatně sestavená souprava neodjela včas ze stanice. Motoristé se rozhořčeně vrátili zpět na objížďky."
+                )
             ),
             EventOption(
                 optionTitle = "Zavést mimořádné expresní zrychlené spoje",
@@ -330,20 +387,27 @@ object EventCatalog {
         probabilityWeight = 10,
         options = listOf(
             EventOption(
+                optionTitle = "Provést diagnostiku opotřebení a přemístit ověřené díly",
+                description = "Odhalte kritický uzel a proveďte předepsanou výměnu podle norem SMS (minihra).",
+                moneyChange = -8_000L,
+                reputationChange = +6,
+                satisfactionChange = +3,
+                resultStoryText = "Diagnostika přesně odhalila kriticky sjeté brzdové špalky a mechanici je včas vyměnili ze zálohy. Vozový park zůstal 100% bezpečný.",
+                minigameType = MinigameType.FAULT_DIAGNOSIS,
+                failureOutcome = EventOutcome(
+                    moneyChange = -42_000L,
+                    reputationChange = -9,
+                    satisfactionChange = -10,
+                    resultStoryText = "Chybný diagnostický postup poškodil brzdový okruh. Vozidlo muselo být okamžitě odstaveno a objednatel udělil pokutu."
+                )
+            ),
+            EventOption(
                 optionTitle = "Expresně nakoupit certifikované díly od zahraničního prémiového dodavatele",
-                description = "Zajistí stoprocentní provozuschopnost vozového parku bez bezpečnostních kompromisů.",
-                moneyChange = -36_000L,
+                description = "Zajistí stoprocentní provozuschopnost vozového parku bez vlastního servisního rizika.",
+                moneyChange = -34_000L,
                 reputationChange = +6,
                 satisfactionChange = +2,
                 resultStoryText = "Díly dorazily letecky za 48 hodin. Všechna vozidla prošla plánovanou údržbou a vyhnuli jste se výpadkům spojů."
-            ),
-            EventOption(
-                optionTitle = "Využít autorizovaný externí servis s vlastními zásobami dílů",
-                description = "Zadání údržby partnerské železniční opravně za standardní ceníkovou sazbu.",
-                moneyChange = -22_000L,
-                reputationChange = +2,
-                satisfactionChange = 0,
-                resultStoryText = "Externí dílna opravy zvládla s drobným zpožděním. Flotila zůstala provozuschopná bez ohrožení bezpečnosti."
             ),
             EventOption(
                 optionTitle = "Dočasně odstavit jedno vozidlo a využít kanibalizaci dílů",
@@ -408,20 +472,27 @@ object EventCatalog {
         probabilityWeight = 8,
         options = listOf(
             EventOption(
+                optionTitle = "Vyřadit poškozený vůz posunem na opravnou kolej v depu",
+                description = "Okamžitě vyposunujte vůz s vadným dvojkolím bez blokování soupravy (minihra).",
+                moneyChange = -14_000L,
+                reputationChange = +8,
+                satisfactionChange = +3,
+                resultStoryText = "Posunová četa vyřadila vadný vůz na izolovanou kolej a zbytek soupravy odjel na trať včas!",
+                minigameType = MinigameType.SHUNTING_PUZZLE,
+                failureOutcome = EventOutcome(
+                    moneyChange = -54_000L,
+                    reputationChange = -13,
+                    satisfactionChange = -14,
+                    resultStoryText = "Při nešikovném posunu došlo k zablokování zhlaví depa. Zpozdilo se vypravení ranních spojů."
+                )
+            ),
+            EventOption(
                 optionTitle = "Jednotku ihned odstavit a objednat expresní výměnu celého dvojkolí",
                 description = "Absolutní priorita bezpečnosti provozu i za cenu vysokých nákladů na novou nápravu.",
-                moneyChange = -45_000L,
+                moneyChange = -42_000L,
                 reputationChange = +7,
                 satisfactionChange = +2,
                 resultStoryText = "Dvojkolí bylo vyměněno v certifikované opravně. Drážní úřad ocenil striktní uplatnění systému bezpečnosti SMS."
-            ),
-            EventOption(
-                optionTitle = "Provést specializované laserové přebroušení v partnerském depu",
-                description = "Cenově dostupnější metoda, která vyhovuje normám pro dočasný provoz do generální opravy.",
-                moneyChange = -24_000L,
-                reputationChange = +3,
-                satisfactionChange = 0,
-                resultStoryText = "Dvojkolí bylo úspěšně přesoustruženo a jednotka se vrátila do provozu bez nutnosti rušit spoje."
             ),
             EventOption(
                 optionTitle = "Ignorovat varování technika a ponechat vůz v provozu do konce měsíce",
@@ -447,20 +518,27 @@ object EventCatalog {
         probabilityWeight = 11,
         options = listOf(
             EventOption(
+                optionTitle = "Zrychlit průjezd výlukou na přivolávací návěst bez ztráty přípojů",
+                description = "Převezměte řízení brzdění na výlukové návěsti a ušetřete cenné minuty (minihra).",
+                moneyChange = +6_000L,
+                reputationChange = +7,
+                satisfactionChange = +8,
+                resultStoryText = "Přesná jízda přes výlukové pásmo udržela přípoje. Cestující si pochvalovali, že jste dohnali zpoždění!",
+                minigameType = MinigameType.SIGNAL_BRAKING,
+                failureOutcome = EventOutcome(
+                    moneyChange = -32_000L,
+                    reputationChange = -10,
+                    satisfactionChange = -14,
+                    resultStoryText = "Překročení povolené rychlosti v místě výluky vedlo k nucenému zásahu rychlobrzdy a dalšímu 40minutovému zdržení."
+                )
+            ),
+            EventOption(
                 optionTitle = "Vyplatit cestujícím kompenzace a nabídnout občerstvení v minibaru zdarma",
                 description = "Klientský přístup, který obrátí hněv cestujících v loajalitu vůči dopravci.",
                 moneyChange = -25_000L,
                 reputationChange = +8,
                 satisfactionChange = +10,
                 resultStoryText = "Cestující ocenili kávu a minerálku zdarma i rychlé vrácení části jízdného. Vaše zákaznická podpora získala skvělé hodnocení."
-            ),
-            EventOption(
-                optionTitle = "Zlepšit hlášení ve vlacích a nasadit mobilní informátory na stanicích",
-                description = "Investice do transparentních informací bez plošného vyplácení finančních náhrad.",
-                moneyChange = -10_000L,
-                reputationChange = +3,
-                satisfactionChange = +2,
-                resultStoryText = "Včasné informace o zpoždění a přípojích uklidnily atmosféru. Lidé pochopili, že zpoždění nezpůsobil dopravce, ale stav trati."
             ),
             EventOption(
                 optionTitle = "Stížnosti odmítnout s odkazem na vinu Správy železnic",
@@ -486,20 +564,27 @@ object EventCatalog {
         probabilityWeight = 10,
         options = listOf(
             EventOption(
-                optionTitle = "Zakázku v plném rozsahu přijmout a povolat přesčasový personál",
-                description = "Zajištění provozu s garantovanou mimořádnou dotací od kraje a významným posílením renomé.",
-                moneyChange = +65_000L,
+                optionTitle = "Sestavit a vypravit mimořádnou soupravu v depu",
+                description = "Poskládejte soupravu splňující kapacitu a trakci pro víkendovou zakázku (minihra).",
+                moneyChange = +90_000L,
                 reputationChange = +12,
-                satisfactionChange = +6,
-                resultStoryText = "Všechny mimořádné vlaky odjely včas. Krajský radní pro dopravu vám osobně poděkoval za záchranu dopravní obslužnosti."
+                satisfactionChange = +7,
+                resultStoryText = "Všechny mimořádné vlaky odjely včas s perfektní obsaditelností. Krajský radní vám udělil nejvyšší doporučení.",
+                minigameType = MinigameType.TRAIN_COMPOSITION,
+                failureOutcome = EventOutcome(
+                    moneyChange = -18_000L,
+                    reputationChange = -8,
+                    satisfactionChange = -6,
+                    resultStoryText = "Nesprávně sestavenou soupravu nebylo možné vypravit na trať. Kraj musel narychlo sehnat autobusy a udělil vám penále."
+                )
             ),
             EventOption(
-                optionTitle = "Vyjednat výhodnější kompenzaci za ztížené podmínky nasazení",
-                description = "Požadovat 20% příplatek za nasazení soupravy v šibeničním termínu.",
-                moneyChange = +82_000L,
+                optionTitle = "Vyjednat standardní smluvní příplatek přes zálohového partnera",
+                description = "Subdodávka bez nutnosti přímého řazení vlastních vozů za menší čistý zisk.",
+                moneyChange = +48_000L,
                 reputationChange = +5,
                 satisfactionChange = +3,
-                resultStoryText = "Kraj příplatek schválil, protože neměl jinou alternativu. Získali jste vysoký zisk, ale vztahy s krajským úředníkem jsou napjatější."
+                resultStoryText = "Kraj subdodávku schválil a provoz byl zachován bez rizika výpadku."
             ),
             EventOption(
                 optionTitle = "Zakázku s omluvou odmítnout kvůli plnému vytížení vozového parku",
@@ -565,12 +650,19 @@ object EventCatalog {
         probabilityWeight = 8,
         options = listOf(
             EventOption(
-                optionTitle = "Zavést telefonické dorozumívání a ruční přestavování výhybek s vlastním dispečerem",
-                description = "Aktivní součinnost se Správou železnic pro udržení omezeného provozu bezpečně a bez přerušení.",
-                moneyChange = -22_000L,
-                reputationChange = +7,
-                satisfactionChange = +3,
-                resultStoryText = "Vlaky projížděly uzlem sníženou rychlostí na přivolávací návěsti. Provoz sice nabral mírná zpoždění, ale nedošlo k žádné nehodě."
+                optionTitle = "Zavést telefonické dorozumívání a ručně postavit vlakovou cestu",
+                description = "Přestavte výhybky v uzlu na volnou kolej mimo poruchu (minihra).",
+                moneyChange = -8_000L,
+                reputationChange = +9,
+                satisfactionChange = +4,
+                resultStoryText = "Vlaková cesta byla postavena bezpečně a bezchybně. Vlaky projížděly uzlem plynule a nedošlo k žádné nehodě.",
+                minigameType = MinigameType.SWITCH_ROUTING,
+                failureOutcome = EventOutcome(
+                    moneyChange = -46_000L,
+                    reputationChange = -14,
+                    satisfactionChange = -16,
+                    resultStoryText = "Chybně postavená výhybka zablokovala zhlaví uzlu. Doprava stála dvě hodiny a SŽ udělila pokutu."
+                )
             ),
             EventOption(
                 optionTitle = "Operativně ukončit vlaky v přednádraží a přepravit cestující do centra autobusy",
@@ -591,8 +683,196 @@ object EventCatalog {
         )
     )
 
+    // 15. Stržení sběrače a poškození troleje (TECHNICAL, CRITICAL, ELECTRIC)
+    val EVENT_PANTOGRAPH_TEAR = GameEvent(
+        id = "ev_pantograph_tear",
+        title = "Stržení sběrače a poškození trolejového vedení",
+        situation = "Elektrické jednotce se při průjezdu napínacím polem zachytila lišta sběrače o převěs troleje. Souprava uvízla pod úsekem bez napětí.",
+        location = "Elektrifikovaný koridor",
+        severity = EventSeverity.CRITICAL,
+        category = EventCategory.TECHNICAL,
+        minRound = 2,
+        cooldownRounds = 6,
+        probabilityWeight = 9,
+        requiredTraction = TractionType.ELECTRIC,
+        options = listOf(
+            EventOption(
+                optionTitle = "Vyprostit jednotku posunem pomocí záložního vozidla",
+                description = "Připojte záložní stroj a vytáhněte poškozený vůz na izolovanou kolej v depu (minihra).",
+                moneyChange = -12_000L,
+                reputationChange = +7,
+                satisfactionChange = +3,
+                resultStoryText = "Posunová četa dostala poškozenou jednotku pod napětí do opravny za rekordních 35 minut. Koridor je opět průjezdný.",
+                minigameType = MinigameType.SHUNTING_PUZZLE,
+                failureOutcome = EventOutcome(
+                    moneyChange = -52_000L,
+                    reputationChange = -12,
+                    satisfactionChange = -14,
+                    resultStoryText = "Posun pod poškozenou trolejí vázl a došlo k dalšímu zdržení vlaků na hlavní trati."
+                )
+            ),
+            EventOption(
+                optionTitle = "Objednat montážní vůz trolejového vedení SŽ a náhradní autobusy",
+                description = "Standardní zabezpečení místa události s přestupem cestujících na autobusy.",
+                moneyChange = -36_000L,
+                reputationChange = +4,
+                satisfactionChange = +2,
+                resultStoryText = "Elektroúsek SŽ trolej zajistil a cestující odvezla náhradní doprava bez větších stížností."
+            ),
+            EventOption(
+                optionTitle = "Ponechat soupravu na místě do ranní výluky",
+                description = "Nezasahovat a čekat na běžný technický zásah správce infrastruktury.",
+                moneyChange = -48_000L,
+                reputationChange = -12,
+                satisfactionChange = -16,
+                resultStoryText = "Zablokovaná kolej způsobila řetězová zpoždění ostatních dopravců a SŽ vám vyúčtovala náhradu škody."
+            )
+        )
+    )
+
+    // 16. Výpadek trakční měnírny a pokles napětí (INFRASTRUCTURE, WARNING, ELECTRIC)
+    val EVENT_SUBSTATION_OUTAGE = GameEvent(
+        id = "ev_substation_outage",
+        title = "Výpadek trakční měnírny a pokles napětí v troleji",
+        situation = "V trakční měnírně napájející vaši elektrickou trať vypadl usměrňovač. Napětí kleslo hluboko pod provozní mez.",
+        location = "Trakční napájecí stanice",
+        severity = EventSeverity.WARNING,
+        category = EventCategory.INFRASTRUCTURE,
+        minRound = 1,
+        cooldownRounds = 5,
+        probabilityWeight = 10,
+        requiredTraction = TractionType.ELECTRIC,
+        options = listOf(
+            EventOption(
+                optionTitle = "Diagnostikovat měnírnu a přepnout napájecí větev",
+                description = "Vyslat elektrodispečera, najít vadný uzel a bezpečně přepojit napájení (minihra).",
+                moneyChange = -6_000L,
+                reputationChange = +8,
+                satisfactionChange = +4,
+                resultStoryText = "Přesná diagnostika našla přetížený usměrňovač a záložní větev okamžitě obnovila plných 3 kV v troleji!",
+                minigameType = MinigameType.FAULT_DIAGNOSIS,
+                failureOutcome = EventOutcome(
+                    moneyChange = -38_000L,
+                    reputationChange = -8,
+                    satisfactionChange = -11,
+                    resultStoryText = "Chybné přepnutí shodilo záložní transformátor a celá trať zůstala hodinu bez proudu."
+                )
+            ),
+            EventOption(
+                optionTitle = "Stáhnout výkon vlaků a nasadit dočasnou dieselovou přípřež",
+                description = "Pronájem záložní motorové lokomotivy pro přetažení rychlíků přes úsek bez proudu.",
+                moneyChange = -26_000L,
+                reputationChange = +4,
+                satisfactionChange = +1,
+                resultStoryText = "Brejlovec spolehlivě přetáhl elektrické soupravy přes mrtvý úsek a provoz zůstal v chodu."
+            ),
+            EventOption(
+                optionTitle = "Zastavit veškeré elektrické vlaky ve stanicích bez náhrady",
+                description = "Vyčkat na obnovení dodávek distributorem energie.",
+                moneyChange = -24_000L,
+                reputationChange = -8,
+                satisfactionChange = -13,
+                resultStoryText = "Cestující strávili dvě hodiny v nevytápěných vozech bez osvětlení."
+            )
+        )
+    )
+
+    // 17. Porucha hlavního jističe a trakčního měniče (TECHNICAL, WARNING, ELECTRIC)
+    val EVENT_CONVERTER_FAULT = GameEvent(
+        id = "ev_converter_fault",
+        title = "Porucha hlavního jističe a trakčního měniče",
+        situation = "Palubní počítač moderní elektrické soupravy hlásí přehřátí měniče a vybavil hlavní vypínač přímo za jízdy.",
+        location = "Elektrická jednotka na trati",
+        severity = EventSeverity.WARNING,
+        category = EventCategory.TECHNICAL,
+        minRound = 1,
+        cooldownRounds = 5,
+        probabilityWeight = 10,
+        requiredTraction = TractionType.ELECTRIC,
+        options = listOf(
+            EventOption(
+                optionTitle = "Provést diagnostiku pohonu a izolovat vadnou větev",
+                description = "Otestujte subsystémy a proveďte předepsaný restart měniče na půl výkonu (minihra).",
+                moneyChange = -4_000L,
+                reputationChange = +7,
+                satisfactionChange = +5,
+                resultStoryText = "Vadný IGBT modul byl bezpečně izolován a souprava dojela na zbývající trakční skupinu přesně podle jízdního řádu!",
+                minigameType = MinigameType.FAULT_DIAGNOSIS,
+                failureOutcome = EventOutcome(
+                    moneyChange = -35_000L,
+                    reputationChange = -7,
+                    satisfactionChange = -10,
+                    resultStoryText = "Nesprávná sekvence nahození jističe způsobila blokaci počítače vozidla a vlak musel být odtažen."
+                )
+            ),
+            EventOption(
+                optionTitle = "Vyslat výjezdovou servisní dodávku na nejbližší stanici",
+                description = "Technici z depa provedou reset elektroniky při zastavení v uzlové stanici.",
+                moneyChange = -18_000L,
+                reputationChange = +3,
+                satisfactionChange = 0,
+                resultStoryText = "Servisní četa závadu odstranila během 20 minut pobytu ve stanici."
+            ),
+            EventOption(
+                optionTitle = "Nechat vlak dojet výběhem a ukončit spoj předčasně",
+                description = "Bez pokusu o oživení pohonu odstavit soupravu na první kusou kolej.",
+                moneyChange = -22_000L,
+                reputationChange = -6,
+                satisfactionChange = -9,
+                resultStoryText = "Cestující museli přestoupit do přeplněného osobního vlaku dalšího dopravce."
+            )
+        )
+    )
+
+    // 18. Mimořádný odklon přes styk napájecích soustav (INFRASTRUCTURE, INFO, ELECTRIC)
+    val EVENT_VOLTAGE_DIVERSION = GameEvent(
+        id = "ev_voltage_diversion",
+        title = "Mimořádný odklon přes styk napájecích soustav",
+        situation = "Kvůli pracím na koridoru je nutný okamžitý odklon vlaku přes spojku se stykem napájecích soustav 25 kV AC / 3 kV DC.",
+        location = "Styková železniční stanice",
+        severity = EventSeverity.INFO,
+        category = EventCategory.INFRASTRUCTURE,
+        minRound = 2,
+        cooldownRounds = 5,
+        probabilityWeight = 9,
+        requiredTraction = TractionType.ELECTRIC,
+        options = listOf(
+            EventOption(
+                optionTitle = "Postavit odklonovou vlakovou cestu přes výhybky stykové stanice",
+                description = "Nastavte výhybky mimo beznapěťové koleje a získejte výkonnostní prémii od SŽ (minihra).",
+                moneyChange = +32_000L,
+                reputationChange = +8,
+                satisfactionChange = +5,
+                resultStoryText = "Vlak projel stykem soustav naprosto hladce a Správa železnic vyplatila prémii za plynulé zvládnutí odklonu!",
+                minigameType = MinigameType.SWITCH_ROUTING,
+                failureOutcome = EventOutcome(
+                    moneyChange = -30_000L,
+                    reputationChange = -8,
+                    satisfactionChange = -10,
+                    resultStoryText = "Souprava vjela na beznapěťovou kolej a uvázla na styku soustav. Odklon nabral velké zpoždění."
+                )
+            ),
+            EventOption(
+                optionTitle = "Přepřáhnout v předchozí stanici na náhradní lokomotivu",
+                description = "Jistá, ale zdlouhavá operace s mírným zpožděním rychlíku.",
+                moneyChange = -12_000L,
+                reputationChange = +2,
+                satisfactionChange = -1,
+                resultStoryText = "Přepřah proběhl bezpečně, vlak dorazil do cíle s 15minutovým zpožděním."
+            ),
+            EventOption(
+                optionTitle = "Odmítnout odklon a vyčkat na obnovení původní trasy",
+                description = "Nenasazovat spoje na odklonovou kolej a přijmout smluvní srážku za prodlení.",
+                moneyChange = -18_000L,
+                reputationChange = -5,
+                satisfactionChange = -8,
+                resultStoryText = "Čekání způsobilo rozpad přípojů v cílovém uzlu."
+            )
+        )
+    )
+
     /**
-     * Kompletní katalog všech 14 základních šablon herních událostí.
+     * Kompletní katalog všech 18 herních událostí (včetně 4 událostí pro elektrickou trakci).
      */
     val allEvents: List<GameEvent> = listOf(
         EVENT_810_BREAKDOWN,
@@ -608,8 +888,31 @@ object EventCatalog {
         EVENT_DELAY_COMPLAINTS,
         EVENT_EXTRA_ORDER_OFFER,
         EVENT_FUEL_PRICE_HIKE,
-        EVENT_SIGNALING_FAILURE
+        EVENT_SIGNALING_FAILURE,
+        EVENT_PANTOGRAPH_TEAR,
+        EVENT_SUBSTATION_OUTAGE,
+        EVENT_CONVERTER_FAULT,
+        EVENT_VOLTAGE_DIVERSION
     )
+
+    /**
+     * Adaptivní výpočet pravděpodobnosti spuštění náhodné události (v %) podle počtu kol od poslední události
+     * a velikosti aktivní sítě dopravce.
+     */
+    fun calculateAdaptiveTriggerProbability(
+        roundsSinceLastEvent: Int,
+        activeContractsCount: Int
+    ): Int {
+        val baseChance = when {
+            roundsSinceLastEvent <= 0 -> 15
+            roundsSinceLastEvent == 1 -> 30
+            roundsSinceLastEvent == 2 -> 50
+            roundsSinceLastEvent == 3 -> 70
+            else -> 90
+        }
+        val networkBonus = ((activeContractsCount - 1).coerceAtLeast(0) * 5).coerceAtMost(15)
+        return (baseChance + networkBonus).coerceIn(10, 95)
+    }
 
     /**
      * Vygeneruje událost přizpůsobenou konkrétní lince a soupravě dopravce.
@@ -652,6 +955,14 @@ object EventCatalog {
                 "Prudké zdražení motorové nafty o 6 Kč/l skokově zvyšuje provozní výdaje u motorových vlaků linky ${route.lineDesignation} (${route.name})."
             "ev_signaling_failure" ->
                 "Ve stanici ${route.fromStation} na lince ${route.lineDesignation} vyhořela kabeláž zabezpečovacího zařízení. Všechna návěstidla zhasla a provoz stojí."
+            "ev_pantograph_tear" ->
+                "Na lince ${route.lineDesignation} (${route.name}) došlo u $vehicleDesc ke stržení sběrače a poškození troleje mezi stanicemi ${route.fromStation} a ${route.toStation}."
+            "ev_substation_outage" ->
+                "Trakční měnírna napájející linku ${route.lineDesignation} (${route.name}) hlásí výpadek usměrňovače. Elektrické soupravy v úseku ztrácejí výkon."
+            "ev_converter_fault" ->
+                "U elektrické soupravy $vehicleDesc nasazené na lince ${route.lineDesignation} vybavil hlavní jistič v důsledku poruchy trakčního měniče."
+            "ev_voltage_diversion" ->
+                "Kvůli výluce je nutné spoj linky ${route.lineDesignation} (${route.name}) okamžitě odklonit přes styk napájecích soustav ve stanici ${route.toStation}."
             else -> template.situation
         }
 
@@ -664,10 +975,12 @@ object EventCatalog {
             location = routeLoc,
             affectedRouteId = route.id,
             options = template.options.map { opt ->
-                // Lehké přizpůsobení textů
                 opt.copy(
                     description = opt.description.replace("lince", "lince ${route.lineDesignation}"),
-                    resultStoryText = opt.resultStoryText.replace("lince", "lince ${route.lineDesignation}")
+                    resultStoryText = opt.resultStoryText.replace("lince", "lince ${route.lineDesignation}"),
+                    failureOutcome = opt.failureOutcome?.let { fail ->
+                        fail.copy(resultStoryText = fail.resultStoryText.replace("lince", "lince ${route.lineDesignation}"))
+                    }
                 )
             }.shuffled(random)
         )
@@ -704,8 +1017,11 @@ object EventCatalog {
         }
 
         if (eligibleTemplates.isEmpty()) {
-            // Pokud jsou všechny v cooldownu, vezmeme náhodnou z celého katalogu s ignorováním cooldownu
-            val fallback = allEvents.filter { currentRound >= it.minRound }.ifEmpty { allEvents }
+            // Pokud jsou všechny v cooldownu, vezmeme náhodnou z celého katalogu s ohledem na trakci
+            val fallback = allEvents.filter { template ->
+                currentRound >= template.minRound &&
+                    (template.requiredTraction == null || activeRoutes.any { it.traction == template.requiredTraction })
+            }.ifEmpty { allEvents }
             val chosen = fallback.random(random)
             val matchedRoute = activeRoutes.find { chosen.requiredTraction == null || it.traction == chosen.requiredTraction }
                 ?: activeRoutes.random(random)

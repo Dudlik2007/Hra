@@ -58,8 +58,22 @@ data class TenderBid(
     val isPlayerBid: Boolean = false,
     val proposedVehicleSpecIds: List<String> = emptyList(),
     val proposedVehicleNames: List<String> = emptyList(),
-    val requestedCompensationPerVlKm: Double = 0.0
-)
+    val requestedCompensationPerVlKm: Double = 0.0,
+    val proposedConsists: List<List<String>> = emptyList()
+) {
+    /**
+     * Vrátí konkrétní složení všech nasazených souprav nabídky.
+     * Zachovává zpětnou kompatibilitu se staršími nabídkami a AI nabídkami, které vyplňují jen proposedVehicleSpecIds.
+     */
+    fun resolveConsists(): List<List<String>> {
+        val explicit = proposedConsists.filter { it.isNotEmpty() }
+        if (explicit.isNotEmpty()) return explicit
+        if (proposedVehicleSpecIds.isNotEmpty()) {
+            return List(plannedTrainSetsCount.coerceAtLeast(1)) { proposedVehicleSpecIds }
+        }
+        return emptyList()
+    }
+}
 
 /**
  * Stav výběrového řízení na železniční linku.

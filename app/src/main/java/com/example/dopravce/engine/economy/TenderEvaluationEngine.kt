@@ -158,15 +158,17 @@ object TenderEvaluationEngine {
                     continue
                 }
 
-                // 3. Kontrola technické způsobilosti a trakce
-                if (bid.proposedVehicleSpecIds.isNotEmpty()) {
-                    val proposedSpecs = bid.proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
-                    val leadSpecs = proposedSpecs.filter { it.canLeadTrain }
-
+                // 3. Kontrola technické způsobilosti a trakce napříč všemi navrženými soupravami
+                val playerConsists = bid.resolveConsists()
+                if (playerConsists.isNotEmpty()) {
                     val isNonElectrifiedRoute = route.traction == TractionType.DIESEL
-                    val hasOnlyElectricLead = leadSpecs.isNotEmpty() && leadSpecs.all { it.traction == TractionType.ELECTRIC }
+                    val hasIncompatibleSet = playerConsists.any { setSpecIds ->
+                        val setSpecs = setSpecIds.map { TrainCatalog.getById(it) }
+                        val leadSpecs = setSpecs.filter { it.canLeadTrain }
+                        leadSpecs.isNotEmpty() && leadSpecs.all { it.traction == TractionType.ELECTRIC }
+                    }
 
-                    if (isNonElectrifiedRoute && hasOnlyElectricLead) {
+                    if (isNonElectrifiedRoute && hasIncompatibleSet) {
                         ineligibleBids.add(
                             IneligibleBid(
                                 bid = bid,
@@ -212,12 +214,15 @@ object TenderEvaluationEngine {
                     continue
                 }
 
-                if (bid.proposedVehicleSpecIds.isNotEmpty()) {
-                    val proposedSpecs = bid.proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
-                    val leadSpecs = proposedSpecs.filter { it.canLeadTrain }
+                val aiConsists = bid.resolveConsists()
+                if (aiConsists.isNotEmpty()) {
                     val isNonElectrifiedRoute = route.traction == TractionType.DIESEL
-                    val hasOnlyElectricLead = leadSpecs.isNotEmpty() && leadSpecs.all { it.traction == TractionType.ELECTRIC }
-                    if (isNonElectrifiedRoute && hasOnlyElectricLead) {
+                    val hasIncompatibleSet = aiConsists.any { setSpecIds ->
+                        val setSpecs = setSpecIds.map { TrainCatalog.getById(it) }
+                        val leadSpecs = setSpecs.filter { it.canLeadTrain }
+                        leadSpecs.isNotEmpty() && leadSpecs.all { it.traction == TractionType.ELECTRIC }
+                    }
+                    if (isNonElectrifiedRoute && hasIncompatibleSet) {
                         ineligibleBids.add(
                             IneligibleBid(
                                 bid = bid,
@@ -265,12 +270,17 @@ object TenderEvaluationEngine {
             }
 
             var qualityScore = if (bid.plannedTrainSetsCount >= 2) 85.0 else 75.0
-            if (bid.proposedVehicleSpecIds.isNotEmpty()) {
-                val proposedSpecs = bid.proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
-                val seats = proposedSpecs.sumOf { it.seats }
-                if (seats >= tender.requirements.requiredCapacityPerTrain) qualityScore += 10.0
-                if (proposedSpecs.any { it.isLowFloor }) qualityScore += 5.0
-                if (proposedSpecs.any { it.hasEtcsDefault }) qualityScore += 5.0
+            val bidConsists = bid.resolveConsists()
+            if (bidConsists.isNotEmpty()) {
+                val consistSpecs = bidConsists.map { setIds -> setIds.map { TrainCatalog.getById(it) } }
+                val totalBidSeats = consistSpecs.sumOf { set -> set.sumOf { it.seats } }
+                val setCount = consistSpecs.size.coerceAtLeast(1)
+                val totalRequiredSeats = tender.requirements.requiredCapacityPerTrain * setCount
+                if (totalBidSeats >= totalRequiredSeats) qualityScore += 10.0
+                val lowFloorRatio = consistSpecs.count { set -> set.any { it.isLowFloor } }.toDouble() / setCount
+                val etcsRatio = consistSpecs.count { set -> set.any { it.hasEtcsDefault } }.toDouble() / setCount
+                qualityScore += 5.0 * lowFloorRatio
+                qualityScore += 5.0 * etcsRatio
             }
             qualityScore = qualityScore.coerceIn(50.0, 100.0)
 

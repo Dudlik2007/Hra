@@ -13,9 +13,6 @@ class GameRepository(context: Context) {
     fun saveGameState(state: GameState) {
         try {
             val existing = prefs.getString("saved_state", null)
-            if (!existing.isNullOrBlank()) {
-                prefs.edit().putString("saved_state_backup", existing).apply()
-            }
 
             val json = JSONObject()
             json.put("currentRound", state.currentRound)
@@ -69,18 +66,28 @@ class GameRepository(context: Context) {
                                 put("reputationChange", option.reputationChange)
                                 put("satisfactionChange", option.satisfactionChange)
                                 put("resultStoryText", option.resultStoryText)
+                                put("minigameType", option.minigameType?.name ?: JSONObject.NULL)
+                                option.failureOutcome?.let { fail ->
+                                    put("failureOutcome", JSONObject().apply {
+                                        put("moneyChange", fail.moneyChange)
+                                        put("reputationChange", fail.reputationChange)
+                                        put("satisfactionChange", fail.satisfactionChange)
+                                        put("resultStoryText", fail.resultStoryText)
+                                    })
+                                } ?: put("failureOutcome", JSONObject.NULL)
                             })
                         }
                     })
                 })
             } ?: json.put("currentActiveEvent", JSONObject.NULL)
 
-            // Event cooldowns
+            // Event cooldowns & adaptive cadence counter
             val cooldownsJson = JSONObject()
             state.eventCooldowns.forEach { (k, v) ->
                 cooldownsJson.put(k, v)
             }
             json.put("eventCooldowns", cooldownsJson)
+            json.put("roundsSinceLastEvent", state.roundsSinceLastEvent.coerceAtLeast(0))
 
             json.put("lastSavedTimestamp", System.currentTimeMillis())
 
@@ -124,6 +131,8 @@ class GameRepository(context: Context) {
                 o.put("contractRoundsTotal", c.contractRoundsTotal)
                 o.put("agreedCompensationPerRound", c.agreedCompensationPerRound)
                 o.put("agreedTicketPrice", c.agreedTicketPrice)
+                o.put("isCommercial", c.isCommercial)
+                o.put("commercialNodeIds", JSONArray(c.commercialNodeIds))
                 o.put("proposedVehicleNames", JSONArray(c.proposedVehicleNames))
                 c.requirements?.let { r ->
                     o.put("requirements", JSONObject().apply {
@@ -148,6 +157,33 @@ class GameRepository(context: Context) {
                 contractsArray.put(o)
             }
             json.put("activeContracts", contractsArray)
+
+            // Custom commercial routes
+            val commercialRoutesArray = JSONArray()
+            state.customCommercialRoutes.forEach { r ->
+                val o = JSONObject()
+                o.put("id", r.id)
+                o.put("code", r.code)
+                o.put("category", r.category.name)
+                o.put("name", r.name)
+                o.put("fromStation", r.fromStation)
+                o.put("toStation", r.toStation)
+                o.put("distanceKm", r.distanceKm)
+                o.put("dailyTrips", r.dailyTrips)
+                o.put("traction", r.traction.name)
+                o.put("avgPassengerDemand", r.avgPassengerDemand)
+                o.put("requiredCapacity", r.requiredCapacity)
+                o.put("requiresLowFloor", r.requiresLowFloor)
+                o.put("requiresEtcs", r.requiresEtcs)
+                o.put("trackRentalCost", r.trackRentalCost)
+                o.put("subsidyPerVlKm", r.subsidyPerVlKm)
+                o.put("ticketPrice", r.ticketPrice)
+                o.put("description", r.description)
+                o.put("difficulty", r.difficulty)
+                o.put("availableFromRound", r.availableFromRound)
+                commercialRoutesArray.put(o)
+            }
+            json.put("customCommercialRoutes", commercialRoutesArray)
 
             // Available tenders
             val tendersArray = JSONArray()
@@ -200,6 +236,11 @@ class GameRepository(context: Context) {
                 o.put("isPlayerBid", b.isPlayerBid)
                 o.put("proposedVehicleSpecIds", JSONArray(b.proposedVehicleSpecIds))
                 o.put("proposedVehicleNames", JSONArray(b.proposedVehicleNames))
+                val consistsArr = JSONArray()
+                b.proposedConsists.forEach { setIds ->
+                    consistsArr.put(JSONArray(setIds))
+                }
+                o.put("proposedConsists", consistsArr)
                 bidsArray.put(o)
             }
             json.put("submittedBids", bidsArray)
@@ -381,7 +422,12 @@ class GameRepository(context: Context) {
                 json.put("lastRoundSummary", sum)
             }
 
-            prefs.edit().putString("saved_state", json.toString()).apply()
+            prefs.edit().apply {
+                if (!existing.isNullOrBlank()) {
+                    putString("saved_state_backup", existing)
+                }
+                putString("saved_state", json.toString())
+            }.apply()
         } catch (_: Exception) {
             // Safe fallback to prevent crash on serialization
         }
@@ -509,6 +555,47 @@ class GameRepository(context: Context) {
                 }
             }
 
+            val customCommercialRoutes = mutableListOf<RailwayRoute>()
+            val commArr = json.optJSONArray("customCommercialRoutes")
+            if (commArr != null) {
+                for (i in 0 until commArr.length()) {
+                    val o = commArr.optJSONObject(i) ?: continue
+                    val cat = try {
+                        RouteCategory.valueOf(o.optString("category", RouteCategory.FAST.name))
+                    } catch (_: Exception) {
+                        RouteCategory.FAST
+                    }
+                    val traction = try {
+                        TractionType.valueOf(o.optString("traction", TractionType.ELECTRIC.name))
+                    } catch (_: Exception) {
+                        TractionType.ELECTRIC
+                    }
+                    customCommercialRoutes.add(
+                        RailwayRoute(
+                            id = o.optString("id", "comm_${i}"),
+                            code = o.optString("code", "KM${i + 1}"),
+                            category = cat,
+                            name = o.optString("name", "Komerční linka"),
+                            fromStation = o.optString("fromStation", "Praha hl.n."),
+                            toStation = o.optString("toStation", "Brno hl.n."),
+                            distanceKm = o.optInt("distanceKm", 80).coerceAtLeast(10),
+                            dailyTrips = o.optInt("dailyTrips", 6).coerceIn(2, 20),
+                            traction = traction,
+                            avgPassengerDemand = o.optInt("avgPassengerDemand", 160).coerceAtLeast(40),
+                            requiredCapacity = o.optInt("requiredCapacity", 120).coerceAtLeast(40),
+                            requiresLowFloor = o.optBoolean("requiresLowFloor", false),
+                            requiresEtcs = o.optBoolean("requiresEtcs", false),
+                            trackRentalCost = o.optDouble("trackRentalCost", 0.0),
+                            subsidyPerVlKm = 0.0,
+                            ticketPrice = o.optDouble("ticketPrice", 100.0).coerceAtLeast(0.0),
+                            description = o.optString("description", "Komerční linka bez dotací"),
+                            difficulty = o.optString("difficulty", "Komerční"),
+                            availableFromRound = o.optInt("availableFromRound", 1)
+                        )
+                    )
+                }
+            }
+
             val contracts = mutableListOf<ActiveContract>()
             val cArr = json.optJSONArray("activeContracts")
             if (cArr != null) {
@@ -534,15 +621,25 @@ class GameRepository(context: Context) {
                     }
 
                     val routeId = o.optString("routeId", RouteCatalog.ROUTE_S11.id)
-                    val route = RouteCatalog.getById(routeId)
-                    val contractedSubsidy = o.optDouble("contractedSubsidyPerVlKm", 85.0)
-                    val agreedComp = if (o.has("agreedCompensationPerRound")) {
+                    val route = RouteCatalog.getById(routeId, customCommercialRoutes)
+                    val isCommercial = o.optBoolean("isCommercial", false) || routeId.startsWith("comm_")
+                    val commercialNodeIds = mutableListOf<String>()
+                    o.optJSONArray("commercialNodeIds")?.let { arr ->
+                        for (j in 0 until arr.length()) {
+                            val nid = arr.optString(j)
+                            if (nid.isNotEmpty()) commercialNodeIds.add(nid)
+                        }
+                    }
+                    val contractedSubsidy = if (isCommercial) 0.0 else o.optDouble("contractedSubsidyPerVlKm", 85.0)
+                    val agreedComp = if (isCommercial) {
+                        0L
+                    } else if (o.has("agreedCompensationPerRound")) {
                         o.optLong("agreedCompensationPerRound", 120_000L)
                     } else {
                         // Deterministická migrace pro stará uložení
                         (contractedSubsidy * route.roundVlKm).toLong().coerceAtLeast(60_000L)
                     }
-                    val agreedPrice = o.optDouble("agreedTicketPrice", 50.0)
+                    val agreedPrice = o.optDouble("agreedTicketPrice", route.ticketPrice)
                     val proposedNames = mutableListOf<String>()
                     o.optJSONArray("proposedVehicleNames")?.let { arr ->
                         for (j in 0 until arr.length()) proposedNames.add(arr.optString(j))
@@ -587,7 +684,9 @@ class GameRepository(context: Context) {
                             agreedTicketPrice = agreedPrice,
                             requirements = contractReq,
                             marketConditions = contractMc,
-                            proposedVehicleNames = proposedNames
+                            proposedVehicleNames = proposedNames,
+                            isCommercial = isCommercial,
+                            commercialNodeIds = commercialNodeIds
                         )
                     )
                 }
@@ -799,6 +898,18 @@ class GameRepository(context: Context) {
                     o.optJSONArray("proposedVehicleNames")?.let { arr ->
                         for (j in 0 until arr.length()) specNames.add(arr.optString(j))
                     }
+                    val consists = mutableListOf<List<String>>()
+                    o.optJSONArray("proposedConsists")?.let { cArr ->
+                        for (j in 0 until cArr.length()) {
+                            val inner = cArr.optJSONArray(j) ?: continue
+                            val setList = mutableListOf<String>()
+                            for (k in 0 until inner.length()) {
+                                val idStr = inner.optString(k)
+                                if (idStr.isNotEmpty()) setList.add(idStr)
+                            }
+                            if (setList.isNotEmpty()) consists.add(setList)
+                        }
+                    }
                     bids.add(
                         com.example.dopravce.model.route.TenderBid(
                             id = o.optString("id", java.util.UUID.randomUUID().toString()),
@@ -813,7 +924,8 @@ class GameRepository(context: Context) {
                             isPlayerBid = o.optBoolean("isPlayerBid", true),
                             proposedVehicleSpecIds = specIds,
                             proposedVehicleNames = specNames,
-                            requestedCompensationPerVlKm = o.optDouble("requestedCompensationPerVlKm", 0.0)
+                            requestedCompensationPerVlKm = o.optDouble("requestedCompensationPerVlKm", 0.0),
+                            proposedConsists = consists
                         )
                     )
                 }
@@ -958,13 +1070,28 @@ class GameRepository(context: Context) {
                 activeEventJson.optJSONArray("options")?.let { arr ->
                     for (i in 0 until arr.length()) {
                         val option = arr.getJSONObject(i)
+                        val minigameType = try {
+                            val mStr = option.optString("minigameType")
+                            if (mStr.isNotEmpty() && mStr != "null") MinigameType.valueOf(mStr) else null
+                        } catch (_: Exception) { null }
+                        val failureJson = option.optJSONObject("failureOutcome")
+                        val failureOutcome = if (failureJson != null) {
+                            EventOutcome(
+                                moneyChange = failureJson.optLong("moneyChange", 0L),
+                                reputationChange = failureJson.optInt("reputationChange", 0),
+                                satisfactionChange = failureJson.optInt("satisfactionChange", 0),
+                                resultStoryText = failureJson.optString("resultStoryText")
+                            )
+                        } else null
                         options.add(EventOption(
                             optionTitle = option.optString("optionTitle"),
                             description = option.optString("description"),
                             moneyChange = option.optLong("moneyChange", 0L),
                             reputationChange = option.optInt("reputationChange", 0),
                             satisfactionChange = option.optInt("satisfactionChange", 0),
-                            resultStoryText = option.optString("resultStoryText")
+                            resultStoryText = option.optString("resultStoryText"),
+                            minigameType = minigameType,
+                            failureOutcome = failureOutcome
                         ))
                     }
                 }
@@ -1055,9 +1182,11 @@ class GameRepository(context: Context) {
                 competitorContracts = compContracts,
                 aiCarrierStates = aiCarrierStates,
                 roundResultsHistory = roundResults,
+                customCommercialRoutes = customCommercialRoutes,
                 currentActiveEvent = activeEvent,
                 lastEventOutcome = json.optString("lastEventOutcome").takeIf { it.isNotEmpty() && it != "null" },
                 eventCooldowns = eventCooldowns,
+                roundsSinceLastEvent = json.optInt("roundsSinceLastEvent", 0).coerceAtLeast(0),
                 fuelPrices = fuelPrices,
                 lastSavedTimestamp = json.optLong("lastSavedTimestamp", System.currentTimeMillis())
             )

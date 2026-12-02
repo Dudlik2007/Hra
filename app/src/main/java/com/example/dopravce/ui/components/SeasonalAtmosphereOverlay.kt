@@ -12,6 +12,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.dopravce.model.Season
 import kotlin.math.cos
 import kotlin.math.sin
@@ -35,10 +38,11 @@ private class Particle(
     val phase: Float,
     var rotation: Float,
     val rotationSpeed: Float,
-    val alpha: Float,
-    val color: Color,
+    val drawColor: Color,
     val shape: ParticleShape
 )
+
+private const val FRAME_DRAW_INTERVAL_MS = 32L
 
 /**
  * Hardwarově akcelerované částicové pozadí pro roční období:
@@ -58,32 +62,43 @@ fun SeasonalAtmosphereOverlay(
     val particles = remember(season) {
         createParticlesForSeason(season, count = 28)
     }
+    val scratchPath = remember { Path() }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    var lastTimeMs by remember { mutableLongStateOf(0L) }
     var animTrigger by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(season, isEnabled) {
-        lastTimeMs = 0L
-        while (isActive) {
-            withInfiniteAnimationFrameMillis { frameTimeMs ->
-                if (lastTimeMs == 0L) {
-                    lastTimeMs = frameTimeMs
-                }
-                val dt = ((frameTimeMs - lastTimeMs) / 1000f).coerceIn(0.001f, 0.05f)
-                lastTimeMs = frameTimeMs
-
-                // Aktualizace částic
-                particles.forEach { p ->
-                    p.y += p.speedY * dt
-                    p.rotation = (p.rotation + p.rotationSpeed * dt) % 360f
-
-                    // Pokud částice opustí spodní okraj obrazovky, vrátí se nahoru
-                    if (p.y > 1.05f) {
-                        p.y = -0.05f
-                        p.x = Random.nextFloat()
+    LaunchedEffect(season, isEnabled, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastTimeMs = 0L
+            var lastDrawMs = 0L
+            while (isActive) {
+                withInfiniteAnimationFrameMillis { frameTimeMs ->
+                    if (lastTimeMs == 0L) {
+                        lastTimeMs = frameTimeMs
+                        lastDrawMs = frameTimeMs
+                        animTrigger = frameTimeMs
+                        return@withInfiniteAnimationFrameMillis
                     }
+                    if (frameTimeMs - lastDrawMs < FRAME_DRAW_INTERVAL_MS) {
+                        return@withInfiniteAnimationFrameMillis
+                    }
+                    val dt = ((frameTimeMs - lastTimeMs) / 1000f).coerceIn(0.001f, 0.08f)
+                    lastTimeMs = frameTimeMs
+                    lastDrawMs = frameTimeMs
+
+                    // Aktualizace částic
+                    particles.forEach { p ->
+                        p.y += p.speedY * dt
+                        p.rotation = (p.rotation + p.rotationSpeed * dt) % 360f
+
+                        // Pokud částice opustí spodní okraj obrazovky, vrátí se nahoru
+                        if (p.y > 1.05f) {
+                            p.y = -0.05f
+                            p.x = Random.nextFloat()
+                        }
+                    }
+                    animTrigger = frameTimeMs
                 }
-                animTrigger = frameTimeMs
             }
         }
     }
@@ -93,54 +108,56 @@ fun SeasonalAtmosphereOverlay(
             .fillMaxSize()
             .testTag("seasonal_atmosphere_overlay")
     ) {
-        // animTrigger zajišťuje překreslení v každém snímku
-        if (animTrigger >= 0) {
-            val width = size.width
-            val height = size.height
+        // Čtení animTrigger pouze v draw fázi zajišťuje překreslení bez rekompozic stromu
+        val frameTime = animTrigger
+        val width = size.width
+        val height = size.height
 
-            particles.forEach { p ->
-                // Sinusové kolébání do stran
-                val sway = sin(animTrigger * 0.002f * p.swayFrequency + p.phase) * p.swayAmplitude
-                val px = (p.x * width + sway).coerceIn(0f, width)
-                val py = p.y * height
+        particles.forEach { p ->
+            // Sinusové kolébání do stran
+            val sway = sin(frameTime * 0.002f * p.swayFrequency + p.phase) * p.swayAmplitude
+            val px = (p.x * width + sway).coerceIn(0f, width)
+            val py = p.y * height
 
-                rotate(degrees = p.rotation, pivot = Offset(px, py)) {
-                    when (p.shape) {
-                        ParticleShape.SNOW_CIRCLE -> {
-                            drawCircle(
-                                color = p.color.copy(alpha = p.alpha),
-                                radius = p.size,
-                                center = Offset(px, py)
-                            )
-                        }
-                        ParticleShape.SNOW_CRYSTAL -> {
-                            drawSnowCrystal(
-                                center = Offset(px, py),
-                                radius = p.size,
-                                color = p.color.copy(alpha = p.alpha)
-                            )
-                        }
-                        ParticleShape.AUTUMN_LEAF -> {
-                            drawAutumnLeaf(
-                                center = Offset(px, py),
-                                size = p.size,
-                                color = p.color.copy(alpha = p.alpha)
-                            )
-                        }
-                        ParticleShape.BLOSSOM_PETAL -> {
-                            drawBlossomPetal(
-                                center = Offset(px, py),
-                                size = p.size,
-                                color = p.color.copy(alpha = p.alpha)
-                            )
-                        }
-                        ParticleShape.SUN_SPARKLE -> {
-                            drawSunSparkle(
-                                center = Offset(px, py),
-                                size = p.size,
-                                color = p.color.copy(alpha = p.alpha)
-                            )
-                        }
+            rotate(degrees = p.rotation, pivot = Offset(px, py)) {
+                when (p.shape) {
+                    ParticleShape.SNOW_CIRCLE -> {
+                        drawCircle(
+                            color = p.drawColor,
+                            radius = p.size,
+                            center = Offset(px, py)
+                        )
+                    }
+                    ParticleShape.SNOW_CRYSTAL -> {
+                        drawSnowCrystal(
+                            center = Offset(px, py),
+                            radius = p.size,
+                            color = p.drawColor
+                        )
+                    }
+                    ParticleShape.AUTUMN_LEAF -> {
+                        drawAutumnLeaf(
+                            center = Offset(px, py),
+                            size = p.size,
+                            color = p.drawColor,
+                            path = scratchPath
+                        )
+                    }
+                    ParticleShape.BLOSSOM_PETAL -> {
+                        drawBlossomPetal(
+                            center = Offset(px, py),
+                            size = p.size,
+                            color = p.drawColor,
+                            path = scratchPath
+                        )
+                    }
+                    ParticleShape.SUN_SPARKLE -> {
+                        drawSunSparkle(
+                            center = Offset(px, py),
+                            size = p.size,
+                            color = p.drawColor,
+                            path = scratchPath
+                        )
                     }
                 }
             }
@@ -166,10 +183,11 @@ private fun DrawScope.drawSnowCrystal(center: Offset, radius: Float, color: Colo
     drawCircle(color = color, radius = strokeWidth * 0.9f, center = center)
 }
 
-private fun DrawScope.drawAutumnLeaf(center: Offset, size: Float, color: Color) {
+private fun DrawScope.drawAutumnLeaf(center: Offset, size: Float, color: Color, path: Path) {
     val w = size * 0.7f
     val h = size * 1.3f
-    val path = Path().apply {
+    path.reset()
+    path.apply {
         moveTo(center.x, center.y - h / 2f)
         // Pravá strana listu
         cubicTo(
@@ -195,9 +213,10 @@ private fun DrawScope.drawAutumnLeaf(center: Offset, size: Float, color: Color) 
     )
 }
 
-private fun DrawScope.drawBlossomPetal(center: Offset, size: Float, color: Color) {
+private fun DrawScope.drawBlossomPetal(center: Offset, size: Float, color: Color, path: Path) {
     val r = size
-    val path = Path().apply {
+    path.reset()
+    path.apply {
         moveTo(center.x, center.y - r)
         cubicTo(
             center.x + r * 0.9f, center.y - r * 0.5f,
@@ -214,10 +233,11 @@ private fun DrawScope.drawBlossomPetal(center: Offset, size: Float, color: Color
     drawPath(path = path, color = color)
 }
 
-private fun DrawScope.drawSunSparkle(center: Offset, size: Float, color: Color) {
+private fun DrawScope.drawSunSparkle(center: Offset, size: Float, color: Color, path: Path) {
     val r = size
     val inner = r * 0.28f
-    val path = Path().apply {
+    path.reset()
+    path.apply {
         moveTo(center.x, center.y - r)
         lineTo(center.x + inner, center.y - inner)
         lineTo(center.x + r, center.y)
@@ -260,8 +280,7 @@ private fun createParticlesForSeason(season: Season, count: Int): List<Particle>
                         phase = random.nextFloat() * 6.28f,
                         rotation = random.nextFloat() * 360f,
                         rotationSpeed = (random.nextFloat() - 0.5f) * 60f,
-                        alpha = random.nextFloat() * 0.35f + 0.45f,
-                        color = colors[random.nextInt(colors.size)],
+                        drawColor = colors[random.nextInt(colors.size)].copy(alpha = random.nextFloat() * 0.35f + 0.45f),
                         shape = ParticleShape.AUTUMN_LEAF
                     )
                 )
@@ -286,8 +305,7 @@ private fun createParticlesForSeason(season: Season, count: Int): List<Particle>
                         phase = random.nextFloat() * 6.28f,
                         rotation = random.nextFloat() * 360f,
                         rotationSpeed = (random.nextFloat() - 0.5f) * 30f,
-                        alpha = random.nextFloat() * 0.4f + 0.45f,
-                        color = colors[random.nextInt(colors.size)],
+                        drawColor = colors[random.nextInt(colors.size)].copy(alpha = random.nextFloat() * 0.4f + 0.45f),
                         shape = if (isCrystal) ParticleShape.SNOW_CRYSTAL else ParticleShape.SNOW_CIRCLE
                     )
                 )
@@ -311,8 +329,7 @@ private fun createParticlesForSeason(season: Season, count: Int): List<Particle>
                         phase = random.nextFloat() * 6.28f,
                         rotation = random.nextFloat() * 360f,
                         rotationSpeed = (random.nextFloat() - 0.5f) * 45f,
-                        alpha = random.nextFloat() * 0.35f + 0.45f,
-                        color = colors[random.nextInt(colors.size)],
+                        drawColor = colors[random.nextInt(colors.size)].copy(alpha = random.nextFloat() * 0.35f + 0.45f),
                         shape = ParticleShape.BLOSSOM_PETAL
                     )
                 )
@@ -336,8 +353,7 @@ private fun createParticlesForSeason(season: Season, count: Int): List<Particle>
                         phase = random.nextFloat() * 6.28f,
                         rotation = random.nextFloat() * 360f,
                         rotationSpeed = (random.nextFloat() - 0.5f) * 20f,
-                        alpha = random.nextFloat() * 0.3f + 0.35f,
-                        color = colors[random.nextInt(colors.size)],
+                        drawColor = colors[random.nextInt(colors.size)].copy(alpha = random.nextFloat() * 0.3f + 0.35f),
                         shape = ParticleShape.SUN_SPARKLE
                     )
                 )

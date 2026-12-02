@@ -147,6 +147,9 @@ class AchievementsAndPlayGamesTest {
 
         PlayGamesManager.initialize(context)
         assertTrue(PlayGamesManager.isConfigured.value)
+        assertFalse(PlayGamesManager.isSdkAvailable.value)
+        assertFalse(PlayGamesManager.isSignedIn.value)
+        PlayGamesManager.checkAuthentication(activity, setOf(AchievementCatalog.ACH_BUY_810.id))
         assertFalse(PlayGamesManager.isSignedIn.value)
 
         var fallbackMessage: String? = null

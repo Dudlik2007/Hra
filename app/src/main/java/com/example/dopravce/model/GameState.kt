@@ -45,6 +45,7 @@ data class GameState(
     val currentActiveEvent: GameEvent? = null,
     val lastEventOutcome: String? = null,
     val eventCooldowns: Map<String, Int> = emptyMap(),
+    val roundsSinceLastEvent: Int = 0,
     val isResolvingEvent: Boolean = false,
     val lastRoundSummary: RoundSummary? = null,
     val fuelPrices: FuelPrices = FuelPrices(),
@@ -65,8 +66,12 @@ data class GameState(
     val competitorContracts: List<com.example.dopravce.model.route.CompetitorContract> = emptyList(),
     val aiCarrierStates: Map<String, com.example.dopravce.model.route.AiCarrierState> = emptyMap(),
     val roundResultsHistory: List<com.example.dopravce.model.route.RouteRoundResult> = emptyList(),
+    val customCommercialRoutes: List<RailwayRoute> = emptyList(),
     val lastSavedTimestamp: Long = System.currentTimeMillis()
 ) {
+    fun resolveRoute(routeId: String): RailwayRoute {
+        return customCommercialRoutes.find { it.id == routeId } ?: RouteCatalog.getById(routeId)
+    }
     val totalFleetValue: Long
         get() = ownedTrains.sumOf { unit ->
             val spec = TrainCatalog.getById(unit.specId)
@@ -149,7 +154,7 @@ data class GameState(
         var totalElecNeeded = 0.0
 
         activeContracts.forEach { contract ->
-            val route = RouteCatalog.getById(contract.routeId)
+            val route = resolveRoute(contract.routeId)
             val assignedUnits = ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
             if (assignedUnits.isEmpty()) return@forEach
 

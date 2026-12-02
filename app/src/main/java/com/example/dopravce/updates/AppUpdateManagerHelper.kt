@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -35,6 +38,10 @@ class AppUpdateManagerHelper(
     private var appUpdateManager: AppUpdateManager? = null
     private var cachedAppUpdateInfo: AppUpdateInfo? = null
     private var isListenerRegistered = false
+    @Volatile
+    private var isCheckInFlight = false
+    @Volatile
+    private var lastCheckElapsedMs = 0L
 
     private val _uiState = MutableStateFlow(createInitialState())
     val uiState: StateFlow<AppUpdateUiState> = _uiState.asStateFlow()
@@ -68,6 +75,7 @@ class AppUpdateManagerHelper(
                 }
             }
             InstallStatus.INSTALLED -> {
+                unregisterInstallListener()
                 _uiState.update {
                     it.copy(
                         isDownloading = false,
@@ -78,6 +86,7 @@ class AppUpdateManagerHelper(
                 }
             }
             InstallStatus.FAILED -> {
+                unregisterInstallListener()
                 _uiState.update {
                     it.copy(
                         isDownloading = false,
@@ -86,6 +95,7 @@ class AppUpdateManagerHelper(
                 }
             }
             InstallStatus.CANCELED -> {
+                unregisterInstallListener()
                 _uiState.update {
                     it.copy(
                         isDownloading = false,
@@ -111,7 +121,43 @@ class AppUpdateManagerHelper(
         )
     }
 
-    private fun ensureUpdateManager(): AppUpdateManager? {
+    private fun isPlayStoreAvailable(): Boolean {
+        return try {
+            val pm = context.packageManager
+            val storeInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(PLAY_STORE_PACKAGE, PackageManager.ApplicationInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(PLAY_STORE_PACKAGE, 0)
+            }
+            storeInfo.enabled
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun isInstalledFromPlayStore(): Boolean {
+        return try {
+            val pm = context.packageManager
+            val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pm.getInstallSourceInfo(context.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstallerPackageName(context.packageName)
+            }
+            installer == PLAY_STORE_PACKAGE
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun getUpdateManagerOrNull(requirePlayInstaller: Boolean): AppUpdateManager? {
+        if (!isPlayStoreAvailable()) {
+            return null
+        }
+        if (requirePlayInstaller && !isInstalledFromPlayStore()) {
+            return null
+        }
         if (appUpdateManager == null) {
             appUpdateManager = try {
                 AppUpdateManagerFactory.create(context.applicationContext)
@@ -120,8 +166,11 @@ class AppUpdateManagerHelper(
                 null
             }
         }
-        val manager = appUpdateManager
-        if (manager != null && !isListenerRegistered) {
+        return appUpdateManager
+    }
+
+    private fun registerInstallListenerIfNeeded(manager: AppUpdateManager) {
+        if (!isListenerRegistered) {
             try {
                 manager.registerListener(installStateListener)
                 isListenerRegistered = true
@@ -129,7 +178,16 @@ class AppUpdateManagerHelper(
                 Log.w(TAG, "Unable to register install state listener: ${t.message}")
             }
         }
-        return manager
+    }
+
+    private fun unregisterInstallListener() {
+        if (isListenerRegistered) {
+            try {
+                appUpdateManager?.unregisterListener(installStateListener)
+            } catch (_: Throwable) {
+            }
+            isListenerRegistered = false
+        }
     }
 
     /**
@@ -138,7 +196,7 @@ class AppUpdateManagerHelper(
      * nastaví [AppUpdateUiState.shouldShowPromptDialog] na true.
      */
     fun checkForUpdates(forcePrompt: Boolean = false) {
-        val manager = ensureUpdateManager()
+        val manager = getUpdateManagerOrNull(requirePlayInstaller = !forcePrompt)
         if (manager == null) {
             _uiState.update {
                 it.copy(
@@ -152,6 +210,13 @@ class AppUpdateManagerHelper(
             return
         }
 
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!forcePrompt && (isCheckInFlight || (lastCheckElapsedMs > 0L && nowElapsed - lastCheckElapsedMs < CHECK_COOLDOWN_MS))) {
+            return
+        }
+
+        isCheckInFlight = true
+        lastCheckElapsedMs = nowElapsed
         _uiState.update {
             it.copy(
                 checkStatus = UpdateCheckStatus.CHECKING,
@@ -162,6 +227,7 @@ class AppUpdateManagerHelper(
         try {
             manager.appUpdateInfo
                 .addOnSuccessListener { info ->
+                    isCheckInFlight = false
                     cachedAppUpdateInfo = info
                     val now = System.currentTimeMillis()
                     val availability = info.updateAvailability()
@@ -227,6 +293,7 @@ class AppUpdateManagerHelper(
                     }
                 }
                 .addOnFailureListener { exception ->
+                    isCheckInFlight = false
                     val isPlayUnavailable = exception is InstallException && (
                         exception.errorCode == InstallErrorCode.ERROR_APP_NOT_OWNED ||
                             exception.errorCode == InstallErrorCode.ERROR_API_NOT_AVAILABLE ||
@@ -252,6 +319,7 @@ class AppUpdateManagerHelper(
                     }
                 }
         } catch (t: Throwable) {
+            isCheckInFlight = false
             Log.w(TAG, "Update check failed unexpectedly: ${t.message}")
             _uiState.update {
                 it.copy(
@@ -269,31 +337,45 @@ class AppUpdateManagerHelper(
         activity: Activity,
         updateResultLauncher: ActivityResultLauncher<IntentSenderRequest>
     ) {
-        val manager = ensureUpdateManager() ?: return
+        if (_uiState.value.isUpdateDownloaded) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (isCheckInFlight || (lastCheckElapsedMs > 0L && nowElapsed - lastCheckElapsedMs < RESUME_CHECK_COOLDOWN_MS)) {
+            return
+        }
+        val manager = getUpdateManagerOrNull(requirePlayInstaller = true) ?: return
+        isCheckInFlight = true
+        lastCheckElapsedMs = nowElapsed
         try {
-            manager.appUpdateInfo.addOnSuccessListener { info ->
-                cachedAppUpdateInfo = info
-                if (info.installStatus() == InstallStatus.DOWNLOADED) {
-                    _uiState.update {
-                        it.copy(
-                            isUpdateDownloaded = true,
-                            isDownloading = false,
-                            isUpdateAvailable = true
-                        )
-                    }
-                } else if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
-                    try {
-                        manager.startUpdateFlowForResult(
-                            info,
-                            updateResultLauncher,
-                            AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build()
-                        )
-                    } catch (t: Throwable) {
-                        Log.w(TAG, "Unable to resume in-progress update: ${t.message}")
+            manager.appUpdateInfo
+                .addOnSuccessListener { info ->
+                    isCheckInFlight = false
+                    cachedAppUpdateInfo = info
+                    if (info.installStatus() == InstallStatus.DOWNLOADED) {
+                        _uiState.update {
+                            it.copy(
+                                isUpdateDownloaded = true,
+                                isDownloading = false,
+                                isUpdateAvailable = true
+                            )
+                        }
+                    } else if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
+                        try {
+                            registerInstallListenerIfNeeded(manager)
+                            manager.startUpdateFlowForResult(
+                                info,
+                                updateResultLauncher,
+                                AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build()
+                            )
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "Unable to resume in-progress update: ${t.message}")
+                        }
                     }
                 }
-            }
+                .addOnFailureListener {
+                    isCheckInFlight = false
+                }
         } catch (t: Throwable) {
+            isCheckInFlight = false
             Log.w(TAG, "onResume update check failed: ${t.message}")
         }
     }
@@ -306,7 +388,7 @@ class AppUpdateManagerHelper(
         activity: Activity,
         updateResultLauncher: ActivityResultLauncher<IntentSenderRequest>
     ) {
-        val manager = ensureUpdateManager()
+        val manager = getUpdateManagerOrNull(requirePlayInstaller = false)
         val info = cachedAppUpdateInfo
         val updateType = when {
             info?.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE) == true -> AppUpdateType.FLEXIBLE
@@ -316,6 +398,9 @@ class AppUpdateManagerHelper(
 
         if (manager != null && info != null && updateType != null) {
             try {
+                if (updateType == AppUpdateType.FLEXIBLE) {
+                    registerInstallListenerIfNeeded(manager)
+                }
                 val started = manager.startUpdateFlowForResult(
                     info,
                     updateResultLauncher,
@@ -381,16 +466,13 @@ class AppUpdateManagerHelper(
     }
 
     fun dispose() {
-        if (isListenerRegistered) {
-            try {
-                appUpdateManager?.unregisterListener(installStateListener)
-            } catch (_: Throwable) {
-            }
-            isListenerRegistered = false
-        }
+        unregisterInstallListener()
     }
 
     companion object {
         private const val TAG = "AppUpdateManagerHelper"
+        private const val PLAY_STORE_PACKAGE = "com.android.vending"
+        private const val CHECK_COOLDOWN_MS = 60_000L
+        private const val RESUME_CHECK_COOLDOWN_MS = 60_000L
     }
 }

@@ -1,5 +1,8 @@
 package com.example
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -39,7 +42,6 @@ import com.example.dopravce.updates.AppUpdateUiState
 import com.example.dopravce.viewmodel.AppScreen
 import com.example.dopravce.viewmodel.GameViewModel
 import com.example.ui.theme.*
-import kotlinx.coroutines.launch
 
 private data class AppNavItem(
     val screen: AppScreen,
@@ -47,6 +49,12 @@ private data class AppNavItem(
     val label: String,
     val color: Color
 )
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 class MainActivity : ComponentActivity() {
     private val viewModel: GameViewModel by viewModels()
@@ -63,8 +71,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appUpdateHelper = AppUpdateManagerHelper(applicationContext)
-        appUpdateHelper.checkForUpdates(forcePrompt = false)
-
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
@@ -74,11 +80,6 @@ class MainActivity : ComponentActivity() {
                 android.graphics.Color.TRANSPARENT,
                 android.graphics.Color.TRANSPARENT
             )
-        )
-        com.example.dopravce.games.PlayGamesManager.initialize(applicationContext)
-        com.example.dopravce.games.PlayGamesManager.checkAuthentication(
-            this,
-            viewModel.gameState.value.unlockedAchievementIds
         )
         setContent {
             val updateState by appUpdateHelper.uiState.collectAsStateWithLifecycle()
@@ -94,6 +95,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        appUpdateHelper.checkForUpdates(forcePrompt = false)
+        com.example.dopravce.games.PlayGamesManager.initialize(applicationContext)
+        com.example.dopravce.games.PlayGamesManager.checkAuthentication(
+            this,
+            viewModel.gameState.value.unlockedAchievementIds
+        )
     }
 
     override fun onResume() {
@@ -128,7 +135,6 @@ fun MainAppContent(
     val selectedTenderForBid by viewModel.selectedTenderForBid.collectAsStateWithLifecycle()
     val pendingArenaTender by viewModel.pendingArenaTender.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
 
     var navigatedFromMainMenu by remember { mutableStateOf(false) }
     var initialNameInput by remember { mutableStateOf(state.companyName) }
@@ -148,11 +154,13 @@ fun MainAppContent(
 
     // Automatická synchronizace nově odemčených trofejí do Google Play Her
     val localContext = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(localContext) { localContext.findActivity() }
+    val isPlayGamesSignedIn by com.example.dopravce.games.PlayGamesManager.isSignedIn.collectAsStateWithLifecycle()
     var syncedAchievementSnapshot by remember { mutableStateOf(state.unlockedAchievementIds) }
-    LaunchedEffect(state.unlockedAchievementIds) {
+    LaunchedEffect(state.unlockedAchievementIds, isPlayGamesSignedIn) {
+        if (!isPlayGamesSignedIn) return@LaunchedEffect
         val newlyUnlockedIds = state.unlockedAchievementIds - syncedAchievementSnapshot
         if (newlyUnlockedIds.isNotEmpty()) {
-            val activity = localContext as? android.app.Activity
             com.example.dopravce.games.PlayGamesManager.syncUnlockedAchievements(activity, newlyUnlockedIds)
         }
         syncedAchievementSnapshot = state.unlockedAchievementIds
@@ -295,15 +303,12 @@ fun MainAppContent(
 
     // Snackbar notifications
     LaunchedEffect(userMessage) {
-        userMessage?.let {
-            scope.launch {
-                snackbarHostState.showSnackbar(
-                    message = it,
-                    duration = SnackbarDuration.Short
-                )
-                viewModel.clearUserMessage()
-            }
-        }
+        val msg = userMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = msg,
+            duration = SnackbarDuration.Short
+        )
+        viewModel.clearUserMessage()
     }
 
     val isFullScreenModalRoute = currentScreen == AppScreen.GAME_OVER ||
@@ -552,7 +557,13 @@ fun MainAppContent(
                                 pendingArenaTender = pendingArenaTender,
                                 onClearPendingArenaTender = { viewModel.clearPendingArenaTender() },
                                 onCancelContract = { viewModel.cancelContract(it) },
-                                onResolveTender = { tender, winningBid -> viewModel.resolveTenderEvaluation(tender, winningBid) }
+                                onResolveTender = { tender, winningBid -> viewModel.resolveTenderEvaluation(tender, winningBid) },
+                                onLaunchCommercialRoute = { path, customName, dailyPairs, ticketPrice ->
+                                    viewModel.launchCommercialRoute(path, customName, dailyPairs, ticketPrice)
+                                },
+                                onUpdateCommercialRoute = { routeId, dailyPairs, ticketPrice ->
+                                    viewModel.updateCommercialRoute(routeId, dailyPairs, ticketPrice)
+                                }
                             )
                         }
 
@@ -565,8 +576,8 @@ fun MainAppContent(
                                     route = tenderRoute,
                                     state = state,
                                     onBack = { viewModel.closeTenderBidPage() },
-                                    onSubmit = { tenderId, comp, price, specIds, names, compPerVlKm ->
-                                        viewModel.submitTenderBid(tenderId, comp, price, specIds, names, compPerVlKm)
+                                    onSubmit = { tenderId, comp, price, specIds, names, compPerVlKm, consists ->
+                                        viewModel.submitTenderBid(tenderId, comp, price, specIds, names, compPerVlKm, consists)
                                     }
                                 )
                             } else {
@@ -644,8 +655,9 @@ fun MainAppContent(
                     state.currentActiveEvent?.let { activeEvent ->
                         EventDialog(
                             event = activeEvent,
-                            onOptionSelected = { optionIndex ->
-                                viewModel.resolveEvent(optionIndex)
+                            customRoutes = state.customCommercialRoutes,
+                            onOptionSelected = { optionIndex, minigameSucceeded ->
+                                viewModel.resolveEvent(optionIndex, minigameSucceeded)
                                 viewModel.executeRound()
                             }
                         )

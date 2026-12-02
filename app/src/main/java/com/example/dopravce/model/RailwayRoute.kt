@@ -52,6 +52,7 @@ data class RailwayRoute(
      * Kolo, od kterého je linka dostupná pro vypsání do soutěží (progresivní odemykání linek).
      */
     val unlockRound: Int get() {
+        if (id.startsWith("comm_")) return 1
         if (availableFromRound > 1) return availableFromRound
         return when (category) {
             RouteCategory.SUBURBAN -> when {
@@ -92,9 +93,32 @@ data class ActiveContract(
     val requirements: com.example.dopravce.model.route.TenderRequirements? = null,
     val marketConditions: com.example.dopravce.model.route.TenderMarketConditions? = null,
     val lastRoundResult: com.example.dopravce.model.route.RouteRoundResult? = null,
-    val proposedVehicleNames: List<String> = emptyList()
+    val proposedVehicleNames: List<String> = emptyList(),
+    val isCommercial: Boolean = false,
+    val commercialNodeIds: List<String> = emptyList()
 ) {
     val assignedTrainUnitId: String? get() = assignedTrainUnitIds.firstOrNull()
+
+    fun effectiveRequirements(
+        route: RailwayRoute = RouteCatalog.getById(routeId)
+    ): com.example.dopravce.model.route.TenderRequirements {
+        return requirements ?: com.example.dopravce.model.route.TenderRequirements(
+            dailyTrainPairs = (route.dailyTrips / 2).coerceAtLeast(1),
+            requiredCapacityPerTrain = route.requiredCapacity,
+            requiredTraction = route.traction,
+            requiresEtcs = route.requiresEtcs,
+            requiresLowFloor = route.requiresLowFloor
+        )
+    }
+
+    fun getRequiredTrainSetsCount(
+        route: RailwayRoute = RouteCatalog.getById(routeId)
+    ): Int {
+        return com.example.dopravce.engine.economy.TenderCostEstimateCalculator
+            .calculateTrainPlan(route, effectiveRequirements(route))
+            .neededSetsCount
+            .coerceAtLeast(1)
+    }
 }
 
 object RouteCatalog {
@@ -1680,4 +1704,7 @@ object RouteCatalog {
 
     fun getById(id: String): RailwayRoute =
         allRoutes.find { it.id == id } ?: ROUTE_S11
+
+    fun getById(id: String, customRoutes: List<RailwayRoute>): RailwayRoute =
+        customRoutes.find { it.id == id } ?: allRoutes.find { it.id == id } ?: ROUTE_S11
 }

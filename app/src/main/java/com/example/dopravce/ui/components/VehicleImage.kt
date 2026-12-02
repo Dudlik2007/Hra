@@ -1,5 +1,6 @@
 package com.example.dopravce.ui.components
 
+import android.content.res.AssetManager
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.*
@@ -36,6 +37,22 @@ import com.example.dopravce.model.TrainSpecification
 import com.example.dopravce.model.VehicleKind
 import com.example.ui.theme.DispatchTeal
 
+private object TrainAssetIndex {
+    @Volatile
+    private var cachedTrainFiles: List<String>? = null
+
+    fun getTrainFiles(assetManager: AssetManager): List<String> {
+        cachedTrainFiles?.let { return it }
+        return synchronized(this) {
+            cachedTrainFiles ?: (try {
+                assetManager.list("trains")?.toList() ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }).also { cachedTrainFiles = it }
+        }
+    }
+}
+
 /**
  * Zobrazuje obrázek drážního vozidla s plynulou animací a inteligentním vyhledáváním souborů.
  *
@@ -58,12 +75,8 @@ fun VehicleImage(
         val assetManager = context.assets
         var loadedBitmap: android.graphics.Bitmap? = null
 
-        // 1. Zjistit existující soubory v assets/trains
-        val existingFiles = try {
-            assetManager.list("trains")?.toList() ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
-        }
+        // 1. Zjistit existující soubory v assets/trains (cachováno pro minimalizaci I/O)
+        val existingFiles = TrainAssetIndex.getTrainFiles(assetManager)
 
         // 2. Sestavit klíčová slova k vyhledání
         val cleanId = spec.id.removePrefix("spec_").lowercase()
@@ -99,24 +112,7 @@ fun VehicleImage(
             }
         }
 
-        // 4. Fallback na přesné názvy a res/drawable
-        if (loadedBitmap == null) {
-            val extensions = listOf("bmp", "png", "webp", "jpg", "jpeg", "gif")
-            for (kw in searchKeywords) {
-                for (ext in extensions) {
-                    try {
-                        assetManager.open("trains/$kw.$ext").use { inputStream ->
-                            loadedBitmap = BitmapFactory.decodeStream(inputStream)
-                        }
-                        if (loadedBitmap != null) break
-                    } catch (_: Exception) {
-                        // zkoušet dál
-                    }
-                }
-                if (loadedBitmap != null) break
-            }
-        }
-
+        // 4. Fallback na res/drawable bez zbytečných FileNotFoundException smyček v assets
         if (loadedBitmap == null) {
             val drawableId = context.resources.getIdentifier(
                 cleanId,

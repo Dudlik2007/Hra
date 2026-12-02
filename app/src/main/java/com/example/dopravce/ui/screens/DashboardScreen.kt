@@ -1165,7 +1165,7 @@ private fun RoutesMonitorCard(
     numberFormat: NumberFormat,
     onNavigate: (AppScreen) -> Unit
 ) {
-    val totalVlKm = state.activeContracts.sumOf { RouteCatalog.getById(it.routeId).roundVlKm }
+    val totalVlKm = state.activeContracts.sumOf { state.resolveRoute(it.routeId).roundVlKm }
 
     DispatchConsoleCard(
         modifier = Modifier.fillMaxWidth(),
@@ -1237,10 +1237,10 @@ private fun RoutesMonitorCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 state.activeContracts.forEach { contract ->
-                    val route = RouteCatalog.getById(contract.routeId)
+                    val route = state.resolveRoute(contract.routeId)
                     val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
                     val totalSeats = assignedTrains.sumOf { it.getCompositionSeats(state.ownedTrains) }
-                    val isExpiring = contract.contractRoundsLeft <= 1
+                    val isExpiring = !contract.isCommercial && contract.contractRoundsLeft <= 1
 
                     Surface(
                         shape = Shapes.small,
@@ -1285,10 +1285,15 @@ private fun RoutesMonitorCard(
 
                             DispatchBadge(
                                 text = when {
+                                    contract.isCommercial -> "KOMERČNÍ"
                                     isExpiring -> "POSLEDNÍ KOLO"
                                     else -> "Zbývá ${contract.contractRoundsLeft} kol"
                                 },
-                                variant = if (isExpiring) DispatchBadgeVariant.WARNING else DispatchBadgeVariant.NEUTRAL
+                                variant = when {
+                                    contract.isCommercial -> DispatchBadgeVariant.INFO
+                                    isExpiring -> DispatchBadgeVariant.WARNING
+                                    else -> DispatchBadgeVariant.NEUTRAL
+                                }
                             )
                         }
                     }

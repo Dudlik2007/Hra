@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dopravce.model.*
@@ -134,7 +135,10 @@ fun FleetCrewCoverageCard(
             Text(
                 text = "Záloha v depu: ${coverage.reserveDriversCount} strojv. • ${coverage.reserveConductorsCount} četa",
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             )
             if (coverage.missingElectricQualificationCount > 0 || coverage.missingEtcsQualificationCount > 0) {
                 Text(
@@ -148,7 +152,9 @@ fun FleetCrewCoverageCard(
                     }.trim(),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = SignalAmber
+                    color = SignalAmber,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -268,13 +274,27 @@ fun FleetCrewCoverageCard(
                                 Text(
                                     text = "${rc.routeCode} • ${rc.routeName}",
                                     fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
                                 )
-                                Text(
-                                    text = "${rc.assignedTrainCount} sp. (${rc.totalCars} v.)",
-                                    fontSize = 10.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${rc.assignedTrainCount} sp. (${rc.totalCars} v.)",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                             if (rc.warningMessage != null) {
                                 Text(
@@ -445,23 +465,30 @@ fun DriverCard(
                 Text(
                     text = "Mzda: ${numberFormat.format(driver.salaryPerRound)} Kč/kolo",
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
-
+                Spacer(modifier = Modifier.width(8.dp))
                 if (assignedTrain != null) {
                     val routeLabel = assignedRoute?.let { " • ${it.code}" } ?: ""
                     Text(
                         text = "Auto-nasazen: ${assignedTrain.customName}$routeLabel",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (hasTractionMismatch || hasEtcsMismatch) SignalAmber else SignalGreen
+                        color = if (hasTractionMismatch || hasEtcsMismatch) SignalAmber else SignalGreen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 } else {
                     Text(
                         text = "Záloha v depu",
                         fontSize = 12.sp,
                         fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

@@ -1,15 +1,17 @@
 package com.example.dopravce.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CrisisAlert
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -26,6 +28,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.dopravce.model.EventOption
 import com.example.dopravce.model.EventSeverity
 import com.example.dopravce.model.GameEvent
+import com.example.dopravce.model.RailwayRoute
+import com.example.dopravce.model.RouteCatalog
+import com.example.dopravce.ui.components.minigames.MinigameHostDialog
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.SignalRed
@@ -33,10 +38,17 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.random.Random
 
+private enum class EventDialogPhase {
+    SELECT_OPTION,
+    PLAY_MINIGAME,
+    SHOW_RESULT
+}
+
 @Composable
 fun EventDialog(
     event: GameEvent,
-    onOptionSelected: (Int) -> Unit
+    customRoutes: List<RailwayRoute> = emptyList(),
+    onOptionSelected: (optionIndex: Int, minigameSucceeded: Boolean) -> Unit
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
 
@@ -49,8 +61,28 @@ fun EventDialog(
         }.shuffled(random)
     }
 
-    // Stav pro zobrazení vyhodnocení jako okno po kliknutí
-    var resolvedChoice by remember { mutableStateOf<Pair<Int, EventOption>?>(null) }
+    var phase by remember(event.id) { mutableStateOf(EventDialogPhase.SELECT_OPTION) }
+    var selectedChoice by remember(event.id) { mutableStateOf<Pair<Int, EventOption>?>(null) }
+    var minigameSucceeded by remember(event.id) { mutableStateOf(true) }
+
+    if (phase == EventDialogPhase.PLAY_MINIGAME && selectedChoice != null) {
+        val (_, chosenOption) = selectedChoice!!
+        val route = remember(event.affectedRouteId, customRoutes) {
+            event.affectedRouteId?.let { routeId ->
+                runCatching { RouteCatalog.getById(routeId, customRoutes) }.getOrNull()
+            }
+        }
+        MinigameHostDialog(
+            event = event,
+            option = chosenOption,
+            route = route,
+            onCompleted = { succeeded ->
+                minigameSucceeded = succeeded
+                phase = EventDialogPhase.SHOW_RESULT
+            }
+        )
+        return
+    }
 
     Dialog(
         onDismissRequest = { /* Vyžadováno explicitní potvrzení */ },
@@ -68,12 +100,12 @@ fun EventDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp)
             ) {
-                if (resolvedChoice == null) {
+                if (phase == EventDialogPhase.SELECT_OPTION || selectedChoice == null) {
                     // === FÁZE 1: ZADÁNÍ UDÁLOSTI A VOLBA ŘEŠENÍ (BEZ PENALIZACÍ) ===
 
-                    // Hlavička události se závažností
                     Row(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -149,7 +181,6 @@ fun EventDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Text situace na trati
                     Text(
                         text = event.situation,
                         style = MaterialTheme.typography.bodyMedium.copy(
@@ -172,7 +203,6 @@ fun EventDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Seznam možností (penalizace i zisky jsou skryté, pořadí je proházené)
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -180,37 +210,54 @@ fun EventDialog(
                             EventOptionButton(
                                 option = option,
                                 onClick = {
-                                    // Po kliknutí se otevře okno s výsledkem a dopady
-                                    resolvedChoice = originalIndex to option
+                                    selectedChoice = originalIndex to option
+                                    if (option.minigameType != null) {
+                                        phase = EventDialogPhase.PLAY_MINIGAME
+                                    } else {
+                                        minigameSucceeded = true
+                                        phase = EventDialogPhase.SHOW_RESULT
+                                    }
                                 }
                             )
                         }
                     }
                 } else {
-                    // === FÁZE 2: OKNO S VÝSLEDKEM A VYHODNOCENÍM DOPADŮ ===
-                    val (originalIndex, option) = resolvedChoice!!
+                    // === FÁZE 3: OKNO S VÝSLEDKEM A VYHODNOCENÍM DOPADŮ ===
+                    val (originalIndex, option) = selectedChoice!!
+                    val outcome = option.resolveOutcome(minigameSucceeded)
+                    val isMinigameFailure = option.minigameType != null && !minigameSucceeded
+                    val headerColor = if (isMinigameFailure) SignalRed else SignalGreen
+                    val headerIcon = if (isMinigameFailure) Icons.Default.Warning else Icons.Default.CheckCircle
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CheckCircle,
+                            imageVector = headerIcon,
                             contentDescription = null,
-                            tint = SignalGreen,
+                            tint = headerColor,
                             modifier = Modifier.size(28.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "VÝSLEDEK ROZHODNUTÍ",
+                                text = when {
+                                    isMinigameFailure -> "INTERVENCE SELHALA"
+                                    option.minigameType != null -> "ÚSPĚŠNÝ ZÁSAH V MINIHŘE"
+                                    else -> "VÝSLEDEK ROZHODNUTÍ"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = SignalGreen,
+                                    color = headerColor,
                                     letterSpacing = 1.2.sp
                                 )
                             )
                             Text(
-                                text = "Zásah dispečinku zaznamenán",
+                                text = if (isMinigameFailure) {
+                                    "Zásah se nepodařilo zvládnout včas"
+                                } else {
+                                    "Zásah dispečinku zaznamenán"
+                                },
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold
                                 )
@@ -253,7 +300,7 @@ fun EventDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = option.resultStoryText,
+                            text = outcome.resultStoryText,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 lineHeight = 21.sp,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -281,14 +328,14 @@ fun EventDialog(
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            color = if (option.moneyChange >= 0) SignalGreen.copy(alpha = 0.12f) else SignalRed.copy(alpha = 0.12f)
+                            color = if (outcome.moneyChange >= 0) SignalGreen.copy(alpha = 0.12f) else SignalRed.copy(alpha = 0.12f)
                         ) {
                             Column(
                                 modifier = Modifier.padding(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                val sign = if (option.moneyChange > 0) "+" else ""
-                                val tint = if (option.moneyChange >= 0) SignalGreen else SignalRed
+                                val sign = if (outcome.moneyChange > 0) "+" else ""
+                                val tint = if (outcome.moneyChange >= 0) SignalGreen else SignalRed
                                 Icon(
                                     imageVector = Icons.Default.MonetizationOn,
                                     contentDescription = null,
@@ -297,7 +344,7 @@ fun EventDialog(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "$sign${numberFormat.format(option.moneyChange)} Kč",
+                                    text = "$sign${numberFormat.format(outcome.moneyChange)} Kč",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = tint
@@ -310,14 +357,14 @@ fun EventDialog(
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            color = if (option.reputationChange >= 0) SignalGreen.copy(alpha = 0.12f) else SignalRed.copy(alpha = 0.12f)
+                            color = if (outcome.reputationChange >= 0) SignalGreen.copy(alpha = 0.12f) else SignalRed.copy(alpha = 0.12f)
                         ) {
                             Column(
                                 modifier = Modifier.padding(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                val sign = if (option.reputationChange > 0) "+" else ""
-                                val tint = if (option.reputationChange >= 0) SignalGreen else SignalRed
+                                val sign = if (outcome.reputationChange > 0) "+" else ""
+                                val tint = if (outcome.reputationChange >= 0) SignalGreen else SignalRed
                                 Icon(
                                     imageVector = Icons.Default.Star,
                                     contentDescription = null,
@@ -326,7 +373,7 @@ fun EventDialog(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "$sign${option.reputationChange}",
+                                    text = "$sign${outcome.reputationChange}",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = tint
@@ -339,14 +386,14 @@ fun EventDialog(
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            color = if (option.satisfactionChange >= 0) SignalGreen.copy(alpha = 0.12f) else SignalRed.copy(alpha = 0.12f)
+                            color = if (outcome.satisfactionChange >= 0) SignalGreen.copy(alpha = 0.12f) else SignalRed.copy(alpha = 0.12f)
                         ) {
                             Column(
                                 modifier = Modifier.padding(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                val sign = if (option.satisfactionChange > 0) "+" else ""
-                                val tint = if (option.satisfactionChange >= 0) SignalGreen else SignalRed
+                                val sign = if (outcome.satisfactionChange > 0) "+" else ""
+                                val tint = if (outcome.satisfactionChange >= 0) SignalGreen else SignalRed
                                 Icon(
                                     imageVector = Icons.Default.People,
                                     contentDescription = null,
@@ -355,7 +402,7 @@ fun EventDialog(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "$sign${option.satisfactionChange} %",
+                                    text = "$sign${outcome.satisfactionChange} %",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = tint
@@ -370,7 +417,7 @@ fun EventDialog(
                     // Potvrzovací tlačítko pro pokračování ve hře
                     Button(
                         onClick = {
-                            onOptionSelected(originalIndex)
+                            onOptionSelected(originalIndex, minigameSucceeded)
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -402,12 +449,15 @@ private fun EventOptionButton(
     option: EventOption,
     onClick: () -> Unit
 ) {
+    val hasMinigame = option.minigameType != null
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .testTag("event_option_${option.optionTitle.take(10)}"),
         shape = RoundedCornerShape(12.dp),
+        border = if (hasMinigame) BorderStroke(1.dp, SignalAmber.copy(alpha = 0.7f)) else ButtonDefaults.outlinedButtonBorder(enabled = true),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
         ),
@@ -417,6 +467,34 @@ private fun EventOptionButton(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.Start
         ) {
+            if (option.minigameType != null) {
+                Surface(
+                    color = SignalAmber.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = SignalAmber,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = option.minigameType.badgeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = SignalAmber,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
             Text(
                 text = option.optionTitle,
                 style = MaterialTheme.typography.bodyMedium.copy(

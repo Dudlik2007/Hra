@@ -30,6 +30,7 @@ import com.example.dopravce.model.*
 import com.example.dopravce.model.route.*
 import com.example.dopravce.model.infrastructure.*
 import com.example.dopravce.engine.economy.*
+import com.example.dopravce.ui.components.CommercialNetworkPlanner
 import com.example.dopravce.ui.components.TenderCompetitionArenaDialog
 import com.example.ui.theme.*
 import java.text.NumberFormat
@@ -45,13 +46,21 @@ fun RoutesScreen(
     pendingArenaTender: RouteTender? = null,
     onClearPendingArenaTender: () -> Unit = {},
     onCancelContract: (routeId: String) -> Unit = {},
-    onResolveTender: (RouteTender, TenderBid) -> Unit = { _, _ -> }
+    onResolveTender: (RouteTender, TenderBid) -> Unit = { _, _ -> },
+    onLaunchCommercialRoute: (
+        path: CommercialRoutePath,
+        customName: String?,
+        dailyPairs: Int,
+        ticketPrice: Double
+    ) -> Unit = { _, _, _, _ -> },
+    onUpdateCommercialRoute: (routeId: String, dailyPairs: Int, ticketPrice: Double) -> Unit = { _, _, _ -> }
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale("cs", "CZ"))
     var selectedTab by remember { mutableStateOf(0) }
     var selectedCategoryFilter by remember { mutableStateOf<RouteCategory?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var routeToManage by remember { mutableStateOf<RailwayRoute?>(null) }
+    var commercialToEdit by remember { mutableStateOf<Pair<ActiveContract, RailwayRoute>?>(null) }
     var tenderForArena by remember { mutableStateOf<RouteTender?>(null) }
 
     LaunchedEffect(pendingArenaTender) {
@@ -166,14 +175,20 @@ fun RoutesScreen(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Moje linky (${state.activeContracts.size})") },
+                        text = { Text("Moje linky (${state.activeContracts.size})", maxLines = 1, fontSize = 12.sp) },
                         modifier = Modifier.testTag("tab_my_routes")
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Soutěže ($uncontractedCount)") },
+                        text = { Text("Soutěže ($uncontractedCount)", maxLines = 1, fontSize = 12.sp) },
                         modifier = Modifier.testTag("tab_available_routes")
+                    )
+                    Tab(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        text = { Text("Komerční", maxLines = 1, fontSize = 12.sp) },
+                        modifier = Modifier.testTag("tab_commercial_routes")
                     )
                 }
             }
@@ -198,7 +213,7 @@ fun RoutesScreen(
                                 Text("Nemáte žádnou aktivní linku", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    "Přejděte na záložku 'Soutěže' a podejte nabídku do nového výběrového řízení na tratě S, R nebo Ex.",
+                                    "Přejděte na záložku 'Soutěže' pro krajské zakázky nebo otevřete záložku 'Komerční' a naklikejte si vlastní trať na mapě.",
                                     style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                             }
@@ -206,10 +221,11 @@ fun RoutesScreen(
                     }
                 } else {
                     items(state.activeContracts, key = { "active_${it.routeId}" }) { contract ->
-                            val route = RouteCatalog.getById(contract.routeId)
+                            val route = state.resolveRoute(contract.routeId)
                             val assignedTrains = state.ownedTrains.filter { contract.assignedTrainUnitIds.contains(it.id) }
                             val totalSeats = assignedTrains.sumOf { it.getCompositionSeats(state.ownedTrains) }
                             val totalCars = assignedTrains.sumOf { it.getTotalVehicleCount() }
+                            val reqSets = contract.getRequiredTrainSetsCount(route)
                             val crewStatus = state.getCrewStatusForContract(contract)
 
                             Card(
@@ -243,6 +259,23 @@ fun RoutesScreen(
                                                     fontSize = 11.sp,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                                 )
+                                            }
+
+                                            if (contract.isCommercial) {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Surface(
+                                                    color = Color(0xFF0284C7).copy(alpha = 0.16f),
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    border = BorderStroke(1.dp, Color(0xFF0284C7).copy(alpha = 0.45f))
+                                                ) {
+                                                    Text(
+                                                        text = "KOMERČNÍ",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF38BDF8),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
                                             }
 
                                             if (route.requiresEtcs) {
@@ -279,7 +312,7 @@ fun RoutesScreen(
                                                     assignedTrains.isEmpty() -> "Nevypraveno!"
                                                     crewStatus.driversAssigned < crewStatus.driversNeeded -> "⛔ Chybí strojvedoucí! Vlak nevyjede"
                                                     !crewStatus.isCrewComplete -> "⚠️ Chybí průvodčí"
-                                                    else -> "OK (${assignedTrains.size} sp., $totalCars v.)"
+                                                    else -> "OK (${assignedTrains.size}/$reqSets sp., $totalCars v.)"
                                                 },
                                                 color = when {
                                                     assignedTrains.isEmpty() || crewStatus.driversAssigned < crewStatus.driversNeeded -> SignalRed
@@ -349,8 +382,8 @@ fun RoutesScreen(
 
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    val reqCap = contract.requirements?.requiredCapacityPerTrain ?: route.requiredCapacity
-                                    val minTrainSeats = if (assignedTrains.isNotEmpty()) assignedTrains.minOf { it.getCompositionSeats(state.ownedTrains) } else 0
+                                    val reqCapPerTrain = contract.requirements?.requiredCapacityPerTrain ?: route.requiredCapacity
+                                    val totalRequiredSeats = reqCapPerTrain * reqSets
 
                                     // Contract specs badge bar
                                     Row(
@@ -363,15 +396,19 @@ fun RoutesScreen(
                                             modifier = Modifier.weight(1.3f)
                                         ) {
                                             Column(modifier = Modifier.padding(6.dp)) {
-                                                Text("Kapacita vlaku", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    text = if (assignedTrains.isNotEmpty()) "$minTrainSeats / $reqCap míst" else "0 / $reqCap míst",
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 11.sp,
-                                                    color = if (minTrainSeats >= reqCap && assignedTrains.isNotEmpty()) SignalGreen else SignalRed
+                                                    text = if (reqSets > 1) "Kapacita ($reqSets sp.)" else "Kapacita vlaku",
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 Text(
-                                                    text = "Flotila: ${assignedTrains.size} sp. ($totalSeats m.)",
+                                                    text = "$totalSeats / $totalRequiredSeats míst",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    color = if (totalSeats >= totalRequiredSeats && assignedTrains.isNotEmpty()) SignalGreen else SignalRed
+                                                )
+                                                Text(
+                                                    text = "Nasazeno ${assignedTrains.size} / $reqSets sp. ($totalCars v.)",
                                                     fontSize = 9.5.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -384,9 +421,17 @@ fun RoutesScreen(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Column(modifier = Modifier.padding(6.dp)) {
-                                                Text("Kompenzace", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    text = "${numberFormat.format(contract.agreedCompensationPerRound)} Kč",
+                                                    text = if (contract.isCommercial) "Jízdné" else "Kompenzace",
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = if (contract.isCommercial) {
+                                                        "${numberFormat.format(contract.agreedTicketPrice.roundToInt())} Kč (${route.dailyTrips / 2} p.)"
+                                                    } else {
+                                                        "${numberFormat.format(contract.agreedCompensationPerRound)} Kč"
+                                                    },
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 11.sp,
                                                     color = MaterialTheme.colorScheme.primary
@@ -400,9 +445,13 @@ fun RoutesScreen(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Column(modifier = Modifier.padding(6.dp)) {
-                                                Text("Smlouva", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(
-                                                    text = "ještě ${contract.contractRoundsLeft} / ${contract.contractRoundsTotal} kol",
+                                                    text = if (contract.isCommercial) "Režim" else "Smlouva",
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = if (contract.isCommercial) "Bez dotace" else "ještě ${contract.contractRoundsLeft} / ${contract.contractRoundsTotal} kol",
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 11.sp
                                                 )
@@ -469,25 +518,51 @@ fun RoutesScreen(
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    // Manage Vehicles Button
-                                    Button(
-                                        onClick = { routeToManage = route },
+                                    // Manage Vehicles & Commercial Settings Buttons
+                                    Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = ModuleRoutesColor)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = if (assignedTrains.isEmpty()) "Přiřadit soupravy na linku" else "Spravovat soupravy (${assignedTrains.size} nasazeno)",
-                                            fontSize = 12.sp
-                                        )
+                                        if (contract.isCommercial) {
+                                            OutlinedButton(
+                                                onClick = { commercialToEdit = contract to route },
+                                                modifier = Modifier
+                                                    .weight(0.95f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("edit_commercial_contract_${route.id}"),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Cena / spoje", fontSize = 11.5.sp)
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { routeToManage = route },
+                                            modifier = Modifier
+                                                .weight(1.2f)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("manage_route_trains_${route.id}"),
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = ModuleRoutesColor)
+                                        ) {
+                                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = if (assignedTrains.isEmpty()) {
+                                                    "Přiřadit soupravy (0/$reqSets)"
+                                                } else {
+                                                    "Soupravy (${assignedTrains.size}/$reqSets)"
+                                                },
+                                                fontSize = 12.sp
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-            } else {
+            } else if (selectedTab == 1) {
                 // Tenders & Available Routes
                 val openTenders = state.availableTenders.filter { it.status == TenderStatus.OPEN }
                 val uncontractedRoutes = RouteCatalog.allRoutes.filter { r ->
@@ -580,6 +655,9 @@ fun RoutesScreen(
                 } else {
                     items(displayTenders, key = { "tender_${it.id}" }) { tender ->
                             val route = RouteCatalog.getById(tender.routeId)
+                            val tenderPlan = remember(tender, route) {
+                                TenderCostEstimateCalculator.calculateTrainPlan(route, tender.requirements)
+                            }
                             val isRoundLocked = state.currentRound < route.availableFromRound
                             val hasEtcsTrain = state.ownedTrains.any { it.hasEtcs }
                             val playerBid = state.submittedBids.find { it.tenderId == tender.id && it.isPlayerBid }
@@ -677,7 +755,15 @@ fun RoutesScreen(
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("Požadovaná kapacita", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("${tender.requirements.requiredCapacityPerTrain} míst", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = if (tenderPlan.neededSetsCount > 1) {
+                                                    "${tender.requirements.requiredCapacityPerTrain} / vlak (${tenderPlan.neededSetsCount}× = ${tender.requirements.requiredCapacityPerTrain * tenderPlan.neededSetsCount} míst)"
+                                                } else {
+                                                    "${tender.requirements.requiredCapacityPerTrain} míst (1 souprava)"
+                                                },
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("Délka smlouvy", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -814,13 +900,37 @@ fun RoutesScreen(
                             }
                         }
                     }
+            } else {
+                item(key = "commercial_network_planner_item") {
+                    CommercialNetworkPlanner(
+                        state = state,
+                        onLaunchCommercialRoute = { path, customName, dailyPairs, ticketPrice ->
+                            onLaunchCommercialRoute(path, customName, dailyPairs, ticketPrice)
+                            selectedTab = 0
+                        },
+                        onManageRouteTrains = { route -> routeToManage = route },
+                        onEditCommercialRoute = { contract, route -> commercialToEdit = contract to route }
+                    )
+                }
             }
         }
 
-        // Multiple Compositions Management Dialog (až 10 souprav na linku)
+        // Compositions Management Dialog (omezeno na požadovaný počet souprav smlouvy)
         routeToManage?.let { route ->
             val contract = state.activeContracts.find { it.routeId == route.id }
             val assignedIds = contract?.assignedTrainUnitIds ?: emptyList()
+            val requiredSets = contract?.getRequiredTrainSetsCount(route)
+                ?: TenderCostEstimateCalculator.calculateTrainPlan(
+                    route,
+                    TenderRequirements(
+                        dailyTrainPairs = (route.dailyTrips / 2).coerceAtLeast(1),
+                        requiredCapacityPerTrain = route.requiredCapacity,
+                        requiredTraction = route.traction,
+                        requiresEtcs = route.requiresEtcs,
+                        requiresLowFloor = route.requiresLowFloor
+                    )
+                ).neededSetsCount.coerceAtLeast(1)
+            val isAtTrainSetLimit = assignedIds.size >= requiredSets
 
             // Only leading units / locomotives can be assigned to contracts
             val attachedCarIds = state.ownedTrains.flatMap { it.attachedCarIds }.toSet()
@@ -835,7 +945,7 @@ fun RoutesScreen(
                     Column {
                         Text("Přiřazení souprav na linku", fontWeight = FontWeight.Bold)
                         Text(
-                            text = "${route.code} • ${route.name} (Nasazeno ${assignedIds.size} souprav)",
+                            text = "${route.code} • ${route.name} (Nasazeno ${assignedIds.size} / $requiredSets souprav)",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -844,10 +954,41 @@ fun RoutesScreen(
                 text = {
                     Column {
                         Text(
-                            text = "Vyberte soupravy, které budou obsluhovat tuto trať. Pro vysokou poptávku můžete nasadit více souprav:",
+                            text = if (requiredSets <= 1) {
+                                "Tato linka požaduje přesně 1 soupravu. Vyberte vozidlo z depa:"
+                            } else {
+                                "Tato linka požaduje nejvýše $requiredSets souprav. Vyberte vozidla z depa:"
+                            },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (isAtTrainSetLimit) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                color = SignalAmber.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = SignalAmber, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = if (requiredSets <= 1) {
+                                            "Linka vyžaduje pouze 1 soupravu a limit je naplněn. Chcete-li nasadit jinou, nejprve stávající odeberte."
+                                        } else {
+                                            "Dosažen maximální počet souprav ($requiredSets/$requiredSets). Pro změnu nejprve některou odeberte."
+                                        },
+                                        fontSize = 11.sp,
+                                        color = SignalAmber,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.height(10.dp))
 
                         if (eligibleLeadUnits.isEmpty()) {
@@ -868,11 +1009,12 @@ fun RoutesScreen(
                                     val isAssignedElsewhere = unit.assignedRouteId != null && unit.assignedRouteId != route.id
                                     val compSeats = unit.getCompositionSeats(state.ownedTrains)
                                     val totalCars = unit.getTotalVehicleCount()
+                                    val canToggle = isAssignedHere || !isAtTrainSetLimit
 
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
                                         color = if (isAssignedHere) SignalGreen.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                        border = androidx.compose.foundation.BorderStroke(
+                                        border = BorderStroke(
                                             1.dp,
                                             if (isAssignedHere) SignalGreen else MaterialTheme.colorScheme.outlineVariant
                                         ),
@@ -913,16 +1055,29 @@ fun RoutesScreen(
 
                                             Button(
                                                 onClick = { onToggleTrainAssignment(route.id, unit.id) },
+                                                enabled = canToggle,
                                                 shape = RoundedCornerShape(8.dp),
                                                 colors = ButtonDefaults.buttonColors(
-                                                    containerColor = if (isAssignedHere) SignalRed else SignalAmber
+                                                    containerColor = if (isAssignedHere) SignalRed else SignalAmber,
+                                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
                                                 ),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("toggle_train_assignment_${unit.id}")
                                             ) {
                                                 Text(
-                                                    text = if (isAssignedHere) "Odebrat" else "+ Přidat",
+                                                    text = when {
+                                                        isAssignedHere -> "Odebrat"
+                                                        isAtTrainSetLimit -> "Limit"
+                                                        else -> "+ Přidat"
+                                                    },
                                                     fontSize = 11.sp,
-                                                    color = if (isAssignedHere) Color.White else Color.Black,
+                                                    color = when {
+                                                        isAssignedHere -> Color.White
+                                                        isAtTrainSetLimit -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                        else -> Color.Black
+                                                    },
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
@@ -939,6 +1094,7 @@ fun RoutesScreen(
                     }
                 },
                 dismissButton = {
+                    val isCommercialContract = contract?.isCommercial == true
                     OutlinedButton(
                         onClick = {
                             onCancelContract(route.id)
@@ -946,7 +1102,86 @@ fun RoutesScreen(
                         },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalRed)
                     ) {
-                        Text("Vypovědět smlouvu", color = SignalRed, fontSize = 12.sp)
+                        Text(
+                            text = if (isCommercialContract) "Ukončit provoz (bez sankce)" else "Vypovědět smlouvu",
+                            color = SignalRed,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            )
+        }
+
+        // Dialog pro úpravu komerční linky (jízdenky 0..180 % a denní páry 1..10)
+        commercialToEdit?.let { (contract, route) ->
+            val refFare = remember(route.id) {
+                CzechCommercialNetwork.calculateReferenceTicketPrice(route.distanceKm, route.category)
+            }
+            var pairs by remember(contract.routeId) { mutableIntStateOf((route.dailyTrips / 2).coerceIn(1, 10)) }
+            var pct by remember(contract.routeId) {
+                mutableIntStateOf(CommercialEconomyEngine.computePercentFromPrice(refFare, contract.agreedTicketPrice))
+            }
+            val currentPrice = CommercialEconomyEngine.computePriceFromPercent(refFare, pct)
+
+            AlertDialog(
+                onDismissRequest = { commercialToEdit = null },
+                title = {
+                    Column {
+                        Text("Upravit komerční linku", fontWeight = FontWeight.Bold)
+                        Text("${route.code} • ${route.name}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Frekvence spojů", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("$pairs párů/den (${pairs * 2} spojů)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Slider(
+                            value = pairs.toFloat(),
+                            onValueChange = { pairs = it.roundToInt().coerceIn(1, 10) },
+                            valueRange = 1f..10f,
+                            steps = 8,
+                            modifier = Modifier.testTag("edit_commercial_pairs_slider")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Cena jízdenky (0–180 %)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${numberFormat.format(currentPrice.roundToInt())} Kč ($pct %)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (pct == 0) SignalAmber else SignalGreen)
+                        }
+                        Slider(
+                            value = pct.toFloat(),
+                            onValueChange = { pct = it.roundToInt().coerceIn(0, 180) },
+                            valueRange = 0f..180f,
+                            modifier = Modifier.testTag("edit_commercial_price_slider")
+                        )
+                        Text(
+                            text = "Tržní základ: ${numberFormat.format(refFare.roundToInt())} Kč • Rozsah od 0 Kč (0 %) po ${numberFormat.format((refFare * 1.8).roundToInt())} Kč (180 %)",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onUpdateCommercialRoute(route.id, pairs, currentPrice)
+                            commercialToEdit = null
+                        },
+                        modifier = Modifier.testTag("save_commercial_edit_button")
+                    ) {
+                        Text("Uložit změny")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { commercialToEdit = null }) {
+                        Text("Zrušit")
                     }
                 }
             )

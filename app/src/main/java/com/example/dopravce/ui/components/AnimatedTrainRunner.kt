@@ -43,15 +43,10 @@ fun AnimatedTrainRunner(
         label = "train_position"
     )
 
-    val wheelRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isAccelerated) 250 else 700, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wheel_spin"
-    )
+    val hillPath = androidx.compose.runtime.remember { Path() }
+    val lightConePath = androidx.compose.runtime.remember { Path() }
+    val pantoPath = androidx.compose.runtime.remember { Path() }
+    val pantographStroke = androidx.compose.runtime.remember { androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8f) }
 
     Box(
         modifier = modifier
@@ -78,7 +73,8 @@ fun AnimatedTrainRunner(
 
             // 1. Vzdálené kopce na horizontu
             val hillColor = Color(0xFF152238)
-            val hillPath = Path().apply {
+            hillPath.reset()
+            hillPath.apply {
                 moveTo(0f, groundY)
                 cubicTo(width * 0.25f, groundY - 18f, width * 0.5f, groundY - 8f, width * 0.75f, groundY - 22f)
                 lineTo(width, groundY - 12f)
@@ -153,7 +149,8 @@ fun AnimatedTrainRunner(
             val startX = -trainTotalWidth + (progress * (width + trainTotalWidth + 80f))
 
             // Kužel světla reflektoru
-            val lightConePath = Path().apply {
+            lightConePath.reset()
+            lightConePath.apply {
                 moveTo(startX + trainTotalWidth, railY - 14f)
                 lineTo(startX + trainTotalWidth + 90f, railY - 24f)
                 lineTo(startX + trainTotalWidth + 90f, railY)
@@ -250,14 +247,15 @@ fun AnimatedTrainRunner(
 
             // Pantograf na střeše
             val pantoX = locoX + 28f
-            val pantoPath = Path().apply {
+            pantoPath.reset()
+            pantoPath.apply {
                 moveTo(pantoX - 8f, locoY)
                 lineTo(pantoX, catenaryY)
                 lineTo(pantoX + 8f, locoY)
                 moveTo(pantoX - 12f, catenaryY)
                 lineTo(pantoX + 12f, catenaryY)
             }
-            drawPath(pantoPath, Color(0xFFE2E8F0), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8f))
+            drawPath(pantoPath, Color(0xFFE2E8F0), style = pantographStroke)
 
             // Kola lokomotivy
             drawCircle(Color(0xFF334155), radius = 5f, center = Offset(locoX + 14f, railY - 3f))

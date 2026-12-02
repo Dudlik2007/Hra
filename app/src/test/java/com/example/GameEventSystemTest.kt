@@ -10,14 +10,13 @@ import kotlin.random.Random
 class GameEventSystemTest {
 
     @Test
-    fun testCatalogContains14ValidEvents() {
+    fun testCatalogContains18ValidEvents() {
         val events = EventCatalog.allEvents
-        assertEquals("Katalog musí obsahovat přesně 14 herních událostí", 14, events.size)
+        assertEquals("Katalog musí obsahovat přesně 18 herních událostí", 18, events.size)
 
         val uniqueIds = events.map { it.id }.toSet()
-        assertEquals("Všechna ID událostí v katalogu musí být unikátní", 14, uniqueIds.size)
+        assertEquals("Všechna ID událostí v katalogu musí být unikátní", 18, uniqueIds.size)
 
-        // Každá událost musí mít alespoň 3 možnosti řešení
         for (event in events) {
             assertTrue("Událost '${event.id}' musí mít alespoň 3 možnosti řešení", event.options.size >= 3)
             assertTrue("Název události nesmí být prázdný", event.title.isNotBlank())
@@ -27,8 +26,197 @@ class GameEventSystemTest {
                 assertTrue("Možnost v '${event.id}' musí mít název", option.optionTitle.isNotBlank())
                 assertTrue("Možnost v '${event.id}' musí mít popis", option.description.isNotBlank())
                 assertTrue("Možnost v '${event.id}' musí mít výsledný text", option.resultStoryText.isNotBlank())
+                if (option.minigameType != null) {
+                    assertNotNull(
+                        "Možnost s minihrou v '${event.id}' musí mít definovaný failureOutcome",
+                        option.failureOutcome
+                    )
+                    assertTrue(
+                        "failureOutcome v '${event.id}' musí mít neprázdný text",
+                        option.failureOutcome!!.resultStoryText.isNotBlank()
+                    )
+                }
             }
         }
+    }
+
+    @Test
+    fun testAll5MinigameTypesAreWiredIntoEvents() {
+        val wiredTypes = EventCatalog.allEvents
+            .flatMap { it.options }
+            .mapNotNull { it.minigameType }
+            .toSet()
+
+        assertEquals(
+            "Všech 5 typů miniher musí být napojeno na možnosti v katalogu událostí",
+            MinigameType.entries.toSet(),
+            wiredTypes
+        )
+    }
+
+    @Test
+    fun testElectricTractionEventsAndFiltering() {
+        val electricEvents = EventCatalog.allEvents.filter { it.requiredTraction == TractionType.ELECTRIC }
+        assertEquals("Katalog musí obsahovat 4 události specifické pro elektrickou trakci", 4, electricEvents.size)
+
+        val dieselRoute = RailwayRoute(
+            id = "route_diesel_only",
+            code = "Os 1",
+            category = RouteCategory.SUBURBAN,
+            name = "Lokálka",
+            fromStation = "A",
+            toStation = "B",
+            distanceKm = 25,
+            dailyTrips = 6,
+            traction = TractionType.DIESEL,
+            avgPassengerDemand = 100,
+            requiredCapacity = 60,
+            requiresLowFloor = false,
+            subsidyPerVlKm = 120.0,
+            ticketPrice = 35.0,
+            description = "Diesel"
+        )
+        val dieselContract = ActiveContract(
+            routeId = dieselRoute.id,
+            contractRoundsLeft = 10,
+            contractRoundsTotal = 10,
+            contractedSubsidyPerVlKm = 120.0,
+            agreedCompensationPerRound = 50_000L,
+            agreedTicketPrice = 35.0,
+            requirements = TenderRequirements(dailyTrainPairs = 3, requiredCapacityPerTrain = 60, requiredTraction = TractionType.DIESEL),
+            marketConditions = TenderMarketConditions(40, 80, 90, 1)
+        )
+
+        // Zkusíme 30krát vybrat událost pouze s dieselovým kontraktem -> nikdy nesmí padnout elektrická
+        repeat(30) { seed ->
+            val selection = EventCatalog.selectEligibleEvent(
+                currentRound = 10 + seed,
+                activeContracts = listOf(dieselContract),
+                allRoutes = listOf(dieselRoute),
+                eventCooldowns = emptyMap(),
+                random = Random(seed)
+            )
+            assertNotNull(selection)
+            assertNotEquals(
+                "Dieselový dopravce nesmí dostat čistě elektrickou událost",
+                TractionType.ELECTRIC,
+                selection!!.first.requiredTraction
+            )
+        }
+    }
+
+    @Test
+    fun testAdaptiveTriggerProbabilityIncreasesWithDryStreakAndContracts() {
+        val pDry0 = EventCatalog.calculateAdaptiveTriggerProbability(roundsSinceLastEvent = 0, activeContractsCount = 1)
+        val pDry1 = EventCatalog.calculateAdaptiveTriggerProbability(roundsSinceLastEvent = 1, activeContractsCount = 1)
+        val pDry2 = EventCatalog.calculateAdaptiveTriggerProbability(roundsSinceLastEvent = 2, activeContractsCount = 1)
+        val pDry5 = EventCatalog.calculateAdaptiveTriggerProbability(roundsSinceLastEvent = 5, activeContractsCount = 4)
+
+        assertTrue(pDry0 in 10..95)
+        assertTrue("Pravděpodobnost musí růst po kole bez události", pDry1 > pDry0)
+        assertTrue("Pravděpodobnost musí dále růst", pDry2 > pDry1)
+        assertTrue("Maximální strop nesmí přesáhnout 95 %", pDry5 <= 95)
+    }
+
+    @Test
+    fun testEventOptionResolveOutcomeSuccessAndFailure() {
+        val option = EventOption(
+            optionTitle = "Zásah minihrou",
+            description = "Popis",
+            moneyChange = 25_000L,
+            reputationChange = 4,
+            satisfactionChange = 5,
+            resultStoryText = "Úspěšný text",
+            minigameType = MinigameType.SHUNTING_PUZZLE,
+            failureOutcome = EventOutcome(
+                moneyChange = -60_000L,
+                reputationChange = -6,
+                satisfactionChange = -7,
+                resultStoryText = "Neúspěšný text"
+            )
+        )
+
+        val success = option.resolveOutcome(minigameSucceeded = true)
+        assertEquals(25_000L, success.moneyChange)
+        assertEquals(4, success.reputationChange)
+        assertEquals(5, success.satisfactionChange)
+        assertEquals("Úspěšný text", success.resultStoryText)
+
+        val failure = option.resolveOutcome(minigameSucceeded = false)
+        assertEquals(-60_000L, failure.moneyChange)
+        assertEquals(-6, failure.reputationChange)
+        assertEquals(-7, failure.satisfactionChange)
+        assertEquals("Neúspěšný text", failure.resultStoryText)
+    }
+
+    @Test
+    fun testShuntingPuzzleScenariosAreSolvableWithinMoveLimit() {
+        // Scénář 1: ev_pantograph_tear (trackA=[bad,2,3], trackB=[4], trackC=[])
+        var p1 = MinigameScenarios.createShuntingPuzzle("ev_pantograph_tear")
+        p1 = p1.pullToHeadshunt(ShuntingTrack.TRACK_A)
+            .pullToHeadshunt(ShuntingTrack.TRACK_A)
+            .pushFromHeadshunt(ShuntingTrack.TRACK_B)
+            .pushFromHeadshunt(ShuntingTrack.TRACK_B)
+            .pullToHeadshunt(ShuntingTrack.TRACK_A)
+            .pushFromHeadshunt(ShuntingTrack.TRACK_C)
+        assertTrue("Pantograph shunting musí být vyřešen", p1.isSolved)
+        assertFalse(p1.isOutOfMoves)
+
+        // Scénář 3: ev_810_breakdown (trackA=[bad,2], trackB=[3,4], trackC=[])
+        var p3 = MinigameScenarios.createShuntingPuzzle("ev_810_breakdown")
+        p3 = p3.pullToHeadshunt(ShuntingTrack.TRACK_A)
+            .pushFromHeadshunt(ShuntingTrack.TRACK_B)
+            .pullToHeadshunt(ShuntingTrack.TRACK_A)
+            .pushFromHeadshunt(ShuntingTrack.TRACK_C)
+        assertTrue("810 shunting musí být vyřešen", p3.isSolved)
+        assertFalse(p3.isOutOfMoves)
+    }
+
+    @Test
+    fun testRoutingAndDiagnosticsAndCompositionEngines() {
+        // 1. Routing: ev_voltage_diversion cílí na Kolej 4 (index 3): V1=DIV, V3=DIV, V4=STR
+        val routing = MinigameScenarios.createRoutingScenario("ev_voltage_diversion")
+        assertFalse(routing.isPathValidAndSafe)
+        val solvedRouting = routing.copy(
+            switches = routing.switches.map {
+                when (it.id) {
+                    "V1" -> it.copy(position = SwitchPosition.DIVERGING)
+                    "V3" -> it.copy(position = SwitchPosition.DIVERGING)
+                    "V4" -> it.copy(position = SwitchPosition.STRAIGHT)
+                    else -> it
+                }
+            }
+        )
+        assertTrue("Odklon přes výhybky na K4 musí být platný", solvedRouting.isPathValidAndSafe)
+
+        // 2. Diagnostics: všechny vyžadované kroky musí být v actionChoices a existuje přesně 1 vadný uzel
+        listOf("ev_substation_outage", "ev_converter_fault", "ev_spare_parts_shortage").forEach { id ->
+            val diag = MinigameScenarios.createDiagnosticsScenario(id)
+            assertEquals(1, diag.subsystems.count { it.isFaulty })
+            assertTrue(diag.actionChoices.containsAll(diag.requiredSequence))
+        }
+
+        // 3. Composition: ověření kapacity, trakce i neplatných kombinací
+        val comp = MinigameScenarios.createCompositionScenario("ev_festival_rush", route = null)
+        // Default při route == null je DIESEL (min 220 míst)
+        assertFalse(comp.evaluateConsist(emptyList()).first)
+        // Pouze vůz bez lokomotivy -> chyba
+        assertFalse(comp.evaluateConsist(listOf(TrainCatalog.SPEC_BDMTEEO294.id)).first)
+        // Elektrická lokomotiva na dieselovém scénáři -> chyba
+        assertFalse(comp.evaluateConsist(listOf(TrainCatalog.SPEC_193.id, TrainCatalog.SPEC_BDMTEE.id)).first)
+        // 754 (0) + 2x Bdmtee 294 (136 + 136 = 272 >= 220) -> úspěch!
+        assertTrue(
+            comp.evaluateConsist(
+                listOf(TrainCatalog.SPEC_754.id, TrainCatalog.SPEC_BDMTEEO294.id, TrainCatalog.SPEC_BDMTEEO294.id)
+            ).first
+        )
+
+        // 4. Braking aspects
+        val braking = MinigameScenarios.createBrakingScenario("ev_snow_calamity")
+        assertEquals(SignalAspect.GREEN, braking.aspectAtDistance(10f))
+        assertEquals(SignalAspect.YELLOW, braking.aspectAtDistance(100f))
+        assertEquals(SignalAspect.LIMIT_40, braking.aspectAtDistance(220f))
+        assertEquals(SignalAspect.RED, braking.aspectAtDistance(340f))
     }
 
     @Test
@@ -73,7 +261,6 @@ class GameEventSystemTest {
         )
 
         val currentRound = 5
-        // Všechny události kromě EVENT_SNOW_CALAMITY dáme do cooldownu
         val cooldowns = EventCatalog.allEvents
             .filter { it.id != "ev_snow_calamity" }
             .associate { it.id to 10 }
@@ -126,7 +313,6 @@ class GameEventSystemTest {
 
     @Test
     fun testEventFinancialAndInsolvencyEvaluation() {
-        // Test bezpečné aplikace rozhodnutí a zachycení insolvence
         val state = GameState(
             currentRound = 3,
             money = 50_000L,
@@ -152,7 +338,6 @@ class GameEventSystemTest {
         assertEquals(73, newSatisfaction)
         assertTrue("Společnost nesmí zbankrotovat při kladném zůstatku", newMoneyAffordable >= 0)
 
-        // Varianta vedoucí k insolvenci
         val optionCatastrophic = EventOption(
             optionTitle = "Extrémní pokuta",
             description = "Masivní sankce",

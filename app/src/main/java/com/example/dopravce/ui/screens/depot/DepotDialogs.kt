@@ -176,7 +176,7 @@ fun AssignRouteDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(state.activeContracts, key = { it.routeId }) { contract ->
-                            val route = RouteCatalog.getById(contract.routeId)
+                            val route = state.resolveRoute(contract.routeId)
                             val isAssignedHere = contract.assignedTrainUnitIds.contains(leadUnit.id) || currentAssignedRouteId == contract.routeId
 
                             Surface(

@@ -72,7 +72,7 @@ fun AchievementsScreen(
     ) { _ ->
         // Refresh authentication status after returning from Play Games UI
         if (activity != null) {
-            PlayGamesManager.checkAuthentication(activity, state.unlockedAchievementIds)
+            PlayGamesManager.checkAuthentication(activity, state.unlockedAchievementIds, force = true)
         }
     }
 
@@ -290,8 +290,11 @@ fun AchievementsScreen(
                             if (activity != null) {
                                 val synced = PlayGamesManager.syncUnlockedAchievements(activity, state.unlockedAchievementIds)
                                 showFeedback(
-                                    if (synced > 0) "Synchronizováno $synced trofejí do Google Play Her."
-                                    else "Trofeje jsou uloženy lokálně – doplňte ID úspěchů v strings.xml po vytvoření v Play Console."
+                                    when {
+                                        synced > 0 -> "Synchronizováno $synced trofejí do Google Play Her."
+                                        state.unlockedAchievementIds.isEmpty() -> "Zatím nemáte žádné odemčené trofeje k synchronizaci."
+                                        else -> "Trofeje jsou uloženy lokálně. Pro synchronizaci se přihlaste ke Google Play Hrám."
+                                    }
                                 )
                             }
                         },

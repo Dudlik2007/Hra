@@ -128,22 +128,131 @@ object TenderCostEstimateCalculator {
         fuelPrices: FuelPrices = FuelPrices(),
         @Suppress("UNUSED_PARAMETER") referenceTicketPrice: Double = route.ticketPrice,
         proposedVehicleSpecIds: List<String> = emptyList(),
-        demandMultiplier: Double = 1.0
+        demandMultiplier: Double = 1.0,
+        proposedConsists: List<List<String>> = emptyList()
     ): TenderCostEstimate {
         val runsPerDay = requirements.runsPerDay
         val runsPerRound = requirements.runsPerRound
         val vlKmPerRound = (runsPerRound * route.distanceKm).coerceAtLeast(1)
+        val plan = calculateTrainPlan(route, requirements)
+        val neededSets = plan.neededSetsCount.coerceAtLeast(1)
 
-        val proposedSpecs = proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
-        val carsPerTrain = if (proposedSpecs.isNotEmpty()) {
-            proposedSpecs.size.coerceAtLeast(1)
-        } else {
-            ceil(requirements.requiredCapacityPerTrain / 75.0).toInt().coerceIn(1, 6)
+        val explicitConsists = proposedConsists
+            .filter { it.isNotEmpty() }
+            .map { setIds -> setIds.map { TrainCatalog.getById(it) } }
+        val effectiveConsists: List<List<TrainSpecification>> = when {
+            explicitConsists.isNotEmpty() -> explicitConsists
+            proposedVehicleSpecIds.isNotEmpty() -> {
+                val single = proposedVehicleSpecIds.map { TrainCatalog.getById(it) }
+                List(neededSets) { single }
+            }
+            else -> emptyList()
         }
-        val plannedTrainSeats = if (proposedSpecs.isNotEmpty()) {
-            proposedSpecs.sumOf { it.seats }
+
+        val szTrackCost: Long
+        val fuelCost: Long
+        val elecCost: Long
+        val personnelCost: Long
+        val maintenanceCost: Long
+        val totalFleetSeats: Int
+        val plannedTrainSeats: Int
+
+        if (effectiveConsists.isNotEmpty()) {
+            val setCount = effectiveConsists.size.coerceAtLeast(1)
+            val baseRunsPerSet = runsPerRound / setCount
+            val remainderRuns = runsPerRound % setCount
+
+            var sumTrack = 0L
+            var sumFuel = 0L
+            var sumElec = 0L
+            var sumMaint = 0L
+            var sumPersonnel = 0L
+            var sumFleetSeats = 0
+            var weightedSeatsTotal = 0L
+
+            effectiveConsists.forEachIndexed { idx, setSpecs ->
+                val setRuns = baseRunsPerSet + if (idx < remainderRuns) 1 else 0
+                val setSeats = setSpecs.sumOf { it.seats }
+                val setCars = setSpecs.size.coerceAtLeast(1)
+                val setVlKm = setRuns * route.distanceKm
+
+                sumFleetSeats += setSeats
+                weightedSeatsTotal += setSeats.toLong() * setRuns.toLong()
+
+                val setWeightTons = setSpecs.sumOf { InfrastructureCostCalculator.getEstimatedVehicleWeightTons(it) } +
+                    (setSeats * 0.08)
+                sumTrack += InfrastructureCostCalculator.calculateRoundTrackCost(
+                    route = route,
+                    trainGrossWeightTons = setWeightTons,
+                    runsPerRound = setRuns
+                )
+
+                val lead = setSpecs.firstOrNull { it.canLeadTrain }
+                val isDieselSet = lead?.traction == TractionType.DIESEL ||
+                    (lead == null && requirements.requiredTraction == TractionType.DIESEL)
+                val consumptionSum = setSpecs.sumOf { it.fuelPer100Km }
+                if (isDieselSet) {
+                    val totalDieselLiters = (setVlKm / 100.0) * consumptionSum
+                    sumFuel += (totalDieselLiters * fuelPrices.dieselPerLiter).toLong()
+                } else {
+                    val totalMWh = ((setVlKm / 100.0) * consumptionSum) / 1000.0
+                    sumElec += (totalMWh * fuelPrices.electricityPerMWh).toLong()
+                }
+
+                val setMaintRatePerKm = setSpecs.sumOf { it.maintenancePerKm }
+                sumMaint += (setVlKm * setMaintRatePerKm).toLong()
+
+                val setDrivers = 1
+                val setVlakvedouci = if (setCars > 1) 1 else 0
+                val setPruvodci = if (setCars >= 6) 1 else 0
+                sumPersonnel += (setDrivers * 38_000L) +
+                    (setVlakvedouci * 35_000L) +
+                    (setPruvodci * 28_000L)
+            }
+
+            szTrackCost = sumTrack
+            fuelCost = sumFuel
+            elecCost = sumElec
+            maintenanceCost = sumMaint
+            personnelCost = sumPersonnel
+            totalFleetSeats = sumFleetSeats
+            plannedTrainSeats = if (runsPerRound > 0) {
+                (weightedSeatsTotal.toDouble() / runsPerRound.toDouble()).roundToInt()
+            } else {
+                (sumFleetSeats.toDouble() / setCount.toDouble()).roundToInt()
+            }
         } else {
-            requirements.requiredCapacityPerTrain
+            val carsPerTrain = ceil(requirements.requiredCapacityPerTrain / 75.0).toInt().coerceIn(1, 6)
+            plannedTrainSeats = requirements.requiredCapacityPerTrain
+            totalFleetSeats = requirements.requiredCapacityPerTrain * neededSets
+
+            val trainWeightTons = (carsPerTrain * 38.0) + (requirements.requiredCapacityPerTrain * 0.08)
+            szTrackCost = InfrastructureCostCalculator.calculateRoundTrackCost(
+                route = route,
+                trainGrossWeightTons = trainWeightTons,
+                runsPerRound = runsPerRound
+            )
+
+            val isDieselOp = requirements.requiredTraction == TractionType.DIESEL
+            if (isDieselOp) {
+                val dieselPer100Km = carsPerTrain * 42.0
+                val totalDieselLiters = (vlKmPerRound / 100.0) * dieselPer100Km
+                fuelCost = (totalDieselLiters * fuelPrices.dieselPerLiter).toLong()
+                elecCost = 0L
+            } else {
+                val kwhPer100Km = carsPerTrain * 180.0
+                val totalMWh = ((vlKmPerRound / 100.0) * kwhPer100Km) / 1000.0
+                fuelCost = 0L
+                elecCost = (totalMWh * fuelPrices.electricityPerMWh).toLong()
+            }
+
+            val driversNeeded = neededSets
+            val vlakvedouciNeeded = if (carsPerTrain > 1) neededSets else 0
+            val pruvodciNeeded = if (carsPerTrain >= 6) neededSets else 0
+            personnelCost = (driversNeeded * 38_000L) +
+                (vlakvedouciNeeded * 35_000L) +
+                (pruvodciNeeded * 28_000L)
+            maintenanceCost = (vlKmPerRound * (carsPerTrain * 12.0)).toLong()
         }
 
         val oskm = calculateOskmRevenue(
@@ -156,65 +265,6 @@ object TenderCostEstimateCalculator {
             demandMultiplier = demandMultiplier,
             oskmYieldFactor = 1.0
         )
-
-        // Hrubá hmotnost pro SŽ (t) dle reálných vozidel nebo normovaného odhadu
-        val trainWeightTons = if (proposedSpecs.isNotEmpty()) {
-            proposedSpecs.sumOf { InfrastructureCostCalculator.getEstimatedVehicleWeightTons(it) } +
-                (plannedTrainSeats * 0.08)
-        } else {
-            (carsPerTrain * 38.0) + (requirements.requiredCapacityPerTrain * 0.08)
-        }
-
-        // Poplatek za dopravní cestu SŽ
-        val szTrackCost = InfrastructureCostCalculator.calculateRoundTrackCost(
-            route = route,
-            trainGrossWeightTons = trainWeightTons,
-            runsPerRound = runsPerRound
-        )
-
-        // Spotřeba paliva a elektřiny
-        val isDieselOp = if (proposedSpecs.isNotEmpty()) {
-            val lead = proposedSpecs.firstOrNull { it.canLeadTrain }
-            lead?.traction == TractionType.DIESEL
-        } else {
-            requirements.requiredTraction == TractionType.DIESEL
-        }
-        val (fuelCost, elecCost) = if (isDieselOp) {
-            val dieselPer100Km = if (proposedSpecs.isNotEmpty()) {
-                proposedSpecs.sumOf { it.fuelPer100Km }
-            } else {
-                carsPerTrain * 42.0
-            }
-            val totalDieselLiters = (vlKmPerRound / 100.0) * dieselPer100Km
-            val cost = (totalDieselLiters * fuelPrices.dieselPerLiter).toLong()
-            Pair(cost, 0L)
-        } else {
-            val kwhPer100Km = if (proposedSpecs.isNotEmpty()) {
-                proposedSpecs.sumOf { it.fuelPer100Km }
-            } else {
-                carsPerTrain * 180.0
-            }
-            val totalMWh = ((vlKmPerRound / 100.0) * kwhPer100Km) / 1000.0
-            val cost = (totalMWh * fuelPrices.electricityPerMWh).toLong()
-            Pair(0L, cost)
-        }
-
-        // Personál podle CrewRules (1 strojvedoucí / souprava, vlakvedoucí > 1 vůz, průvodčí >= 6 vozů)
-        val plan = calculateTrainPlan(route, requirements)
-        val driversNeeded = plan.neededSetsCount
-        val vlakvedouciNeeded = if (carsPerTrain > 1) plan.neededSetsCount else 0
-        val pruvodciNeeded = if (carsPerTrain >= 6) plan.neededSetsCount else 0
-        val personnelCost = (driversNeeded * 38_000L) +
-            (vlakvedouciNeeded * 35_000L) +
-            (pruvodciNeeded * 28_000L)
-
-        // Údržba vlaku dle nájezdu
-        val maintRatePerKm = if (proposedSpecs.isNotEmpty()) {
-            proposedSpecs.sumOf { it.maintenancePerKm }
-        } else {
-            carsPerTrain * 12.0
-        }
-        val maintenanceCost = (vlKmPerRound * maintRatePerKm).toLong()
 
         val totalOperatingCosts = fuelCost + elecCost + szTrackCost + personnelCost + maintenanceCost
         val estimatedOperatingResult = oskm.roundFareRevenue + bidCompensationPerRound - totalOperatingCosts
@@ -251,7 +301,8 @@ object TenderCostEstimateCalculator {
             yieldPerOskm = oskm.yieldPerOskm,
             annualFareRevenue = oskm.annualFareRevenue,
             recommendedCompensationPerRound = blendedRecComp,
-            recommendedCompensationPerVlKm = recPerVlKm
+            recommendedCompensationPerVlKm = recPerVlKm,
+            totalFleetSeats = totalFleetSeats
         )
     }
 }

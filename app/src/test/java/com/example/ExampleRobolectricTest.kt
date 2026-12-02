@@ -6,7 +6,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.dopravce.data.GameRepository
+import com.example.dopravce.engine.economy.TenderCostEstimateCalculator
+import com.example.dopravce.engine.economy.TenderEvaluationEngine
 import com.example.dopravce.model.*
+import com.example.dopravce.model.route.TenderRequirements
 import com.example.dopravce.viewmodel.AppScreen
 import com.example.dopravce.viewmodel.GameViewModel
 import org.junit.Assert.assertEquals
@@ -1286,6 +1289,205 @@ class ExampleRobolectricTest {
     assertTrue("Second unit should be available to attach", availableIds.contains("unit2"))
     assertFalse("Lead itself cannot be attached to itself", availableIds.contains("lead"))
     assertFalse("Locked car already attached elsewhere cannot be attached", availableIds.contains("locked_car"))
+  }
+
+  @Test
+  fun `verifySingleSetRouteRejectsAddingMoreThanOneTrainsetAndAllowsMultiSetUpToRequiredCount`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val train1 = OwnedTrainUnit(id = "u1", specId = TrainCatalog.SPEC_810.id, customName = "810 #1")
+    val train2 = OwnedTrainUnit(id = "u2", specId = TrainCatalog.SPEC_810.id, customName = "810 #2")
+    val train3 = OwnedTrainUnit(id = "u3", specId = TrainCatalog.SPEC_810.id, customName = "810 #3")
+
+    // ROUTE_S11 requires 1 trainset; ROUTE_R14 requires multiple trainsets
+    val singleSetRoute = RouteCatalog.ROUTE_S11
+    val singleReq = TenderRequirements(
+      dailyTrainPairs = (singleSetRoute.dailyTrips / 2).coerceAtLeast(1),
+      requiredCapacityPerTrain = singleSetRoute.requiredCapacity,
+      requiredTraction = singleSetRoute.traction
+    )
+    val multiRoute = RouteCatalog.ROUTE_R11
+    val multiReq = TenderRequirements(
+      dailyTrainPairs = (multiRoute.dailyTrips / 2).coerceAtLeast(1),
+      requiredCapacityPerTrain = multiRoute.requiredCapacity,
+      requiredTraction = multiRoute.traction
+    )
+    val multiPlanSets = TenderCostEstimateCalculator.calculateTrainPlan(multiRoute, multiReq).neededSetsCount
+    assertEquals("ROUTE_R11 must require 2 sets", 2, multiPlanSets)
+
+    repository.saveGameState(
+      GameState(
+        currentRound = 1,
+        companyName = "Limit Test s.r.o.",
+        money = 5_000_000L,
+        hasSafetyCertificate = true,
+        hasTransportLicense = true,
+        hasChosenInitialName = true,
+        ownedTrains = listOf(train1, train2, train3),
+        activeContracts = listOf(
+          ActiveContract(routeId = singleSetRoute.id, requirements = singleReq),
+          ActiveContract(routeId = multiRoute.id, requirements = multiReq)
+        )
+      )
+    )
+
+    val vm = GameViewModel(context as android.app.Application)
+    vm.continueGame()
+
+    // 1. Single-set route: first train allowed, second train rejected
+    vm.toggleTrainAssignment(singleSetRoute.id, "u1")
+    var singleContract = vm.gameState.value.activeContracts.first { it.routeId == singleSetRoute.id }
+    assertEquals(listOf("u1"), singleContract.assignedTrainUnitIds)
+
+    vm.toggleTrainAssignment(singleSetRoute.id, "u2")
+    singleContract = vm.gameState.value.activeContracts.first { it.routeId == singleSetRoute.id }
+    assertEquals("Cannot add 2nd trainset when route only requires 1", listOf("u1"), singleContract.assignedTrainUnitIds)
+    assertTrue(vm.userMessage.value?.contains("pouze 1 soupravu") == true)
+
+    // Removing 1st trainset allows assigning u2 cleanly
+    vm.toggleTrainAssignment(singleSetRoute.id, "u1")
+    vm.toggleTrainAssignment(singleSetRoute.id, "u2")
+    singleContract = vm.gameState.value.activeContracts.first { it.routeId == singleSetRoute.id }
+    assertEquals(listOf("u2"), singleContract.assignedTrainUnitIds)
+
+    // 2. Multi-set route: allows up to neededSetsCount and blocks beyond limit
+    vm.toggleTrainAssignment(singleSetRoute.id, "u2") // free u2
+    vm.toggleTrainAssignment(multiRoute.id, "u1")
+    vm.toggleTrainAssignment(multiRoute.id, "u3")
+    var multiContract = vm.gameState.value.activeContracts.first { it.routeId == multiRoute.id }
+    assertEquals(2, multiContract.assignedTrainUnitIds.size)
+
+    vm.toggleTrainAssignment(multiRoute.id, "u2")
+    multiContract = vm.gameState.value.activeContracts.first { it.routeId == multiRoute.id }
+    assertEquals("Cannot exceed required trainset limit of 2", 2, multiContract.assignedTrainUnitIds.size)
+  }
+
+  @Test
+  fun `verifySubmitTenderBidPersistsIndividualConsistsInRepository`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = GameRepository(context)
+    val route = RouteCatalog.ROUTE_EX3
+    val tender = TenderEvaluationEngine.generateTenderForRoute(route, round = 1)
+
+    repository.saveGameState(
+      GameState(
+        currentRound = 1,
+        companyName = "Konsist Test a.s.",
+        money = 2_000_000L,
+        hasSafetyCertificate = true,
+        hasTransportLicense = true,
+        hasChosenInitialName = true,
+        availableTenders = listOf(tender)
+      )
+    )
+
+    val vm = GameViewModel(context as android.app.Application)
+    vm.continueGame()
+
+    val customConsists = listOf(
+      listOf(TrainCatalog.SPEC_640P.id),
+      listOf(TrainCatalog.SPEC_383.id, TrainCatalog.SPEC_BMZ.id, TrainCatalog.SPEC_BMZ.id)
+    )
+    vm.submitTenderBid(
+      tenderId = tender.id,
+      requestedCompensation = 2_500_000L,
+      ticketPrice = route.ticketPrice,
+      proposedVehicleSpecIds = customConsists.first(),
+      proposedVehicleNames = listOf("S1: 1× 640", "S2: 1× 383 + 2× Bmz"),
+      requestedCompensationPerVlKm = 180.0,
+      proposedConsists = customConsists
+    )
+
+    val reloaded = repository.loadGameState()
+    assertNotNull(reloaded)
+    val savedBid = reloaded!!.submittedBids.firstOrNull { it.isPlayerBid && it.tenderId == tender.id }
+    assertNotNull(savedBid)
+    assertEquals(customConsists, savedBid!!.proposedConsists)
+    assertEquals(customConsists, savedBid.resolveConsists())
+  }
+
+  @Test
+  fun `verifyExecuteRoundEvaluatesSummedCapacityAcrossMultipleTrainsets`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val route = RouteCatalog.ROUTE_R11 // Diesel, distance 310 km, dailyTrips 4 (2 pairs -> 2 sets)
+    val req = TenderRequirements(
+      dailyTrainPairs = 2,
+      requiredCapacityPerTrain = 100, // 2 sets -> 200 total seats required
+      requiredTraction = TractionType.DIESEL
+    )
+    val neededSets = TenderCostEstimateCalculator.calculateTrainPlan(route, req).neededSetsCount
+    assertEquals(2, neededSets)
+
+    // Train 1: 810 solo (55 seats < 100 per train), Train 2: 754 + 2x Bdmtee (164 seats) -> sum = 219 >= 200!
+    val smallSet = OwnedTrainUnit(id = "u_small", specId = TrainCatalog.SPEC_810.id, customName = "810 Solo")
+    val bigLoco = OwnedTrainUnit(
+      id = "u_big",
+      specId = TrainCatalog.SPEC_754.id,
+      customName = "754 + 2× Bdmtee",
+      attachedCarIds = listOf("c_1", "c_2")
+    )
+    val car1 = OwnedTrainUnit(id = "c_1", specId = TrainCatalog.SPEC_BDMTEE.id, customName = "Bdmtee 1")
+    val car2 = OwnedTrainUnit(id = "c_2", specId = TrainCatalog.SPEC_BDMTEE.id, customName = "Bdmtee 2")
+
+    val drivers = listOf(
+      TrainDriver(id = "d1", name = "Řidič 1", licenseNumber = "CZ-1", salaryPerRound = 35_000L, assignedTrainUnitId = "u_small"),
+      TrainDriver(id = "d2", name = "Řidič 2", licenseNumber = "CZ-2", salaryPerRound = 35_000L, assignedTrainUnitId = "u_big")
+    )
+    val conductors = listOf(
+      TrainConductor(id = "v1", name = "Vlakvedoucí", role = ConductorRole.VLAKVEDOUCI, salaryPerRound = 30_000L)
+    )
+
+    val vm = GameViewModel(context as android.app.Application)
+    val field = vm.javaClass.getDeclaredField("_gameState")
+    field.isAccessible = true
+    @Suppress("UNCHECKED_CAST")
+    val flow = field.get(vm) as kotlinx.coroutines.flow.MutableStateFlow<GameState>
+
+    flow.value = vm.gameState.value.copy(
+      currentRound = 1,
+      money = 5_000_000L,
+      dieselLiters = 50_000.0,
+      hasSafetyCertificate = true,
+      hasTransportLicense = true,
+      ownedTrains = listOf(smallSet, bigLoco, car1, car2),
+      drivers = drivers,
+      conductors = conductors,
+      activeContracts = listOf(
+        ActiveContract(
+          routeId = route.id,
+          assignedTrainUnitIds = listOf("u_small", "u_big"),
+          contractRoundsLeft = 10,
+          contractedSubsidyPerVlKm = route.subsidyPerVlKm,
+          requirements = req
+        )
+      )
+    )
+
+    vm.executeRound()
+    val summaryWithMetSum = vm.gameState.value.lastRoundSummary
+    assertNotNull(summaryWithMetSum)
+    assertEquals(0, summaryWithMetSum!!.groundedRoutesCount)
+    // FAST category standards bonus is 15_000L (since 55 + 164 = 219 >= 100 * 2 = 200)
+    assertTrue("Summed fleet seats >= required*2 must award quality standard bonus", summaryWithMetSum.qualityBonuses >= 15_000L)
+  }
+
+  @Test
+  fun `verifyAllAchievementsHaveValidUniquePlayGamesIds`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val projectId = context.getString(R.string.game_services_project_id).trim()
+    assertEquals("893684509185", projectId)
+
+    val allAchievements = AchievementCatalog.allAchievements
+    assertEquals(28, allAchievements.size)
+
+    val resolvedIds = allAchievements.map { ach ->
+      val pgId = AchievementCatalog.getPlayGamesAchievementId(context, ach.id)
+      assertTrue("Missing Play Games ID for ${ach.id}", pgId.startsWith("CgkI") && pgId.length >= 16)
+      pgId
+    }
+    assertEquals("All 28 Play Games achievement IDs must be unique", 28, resolvedIds.toSet().size)
+    assertEquals("CgkIgdT9nYEaEAIQEQ", AchievementCatalog.getPlayGamesAchievementId(context, AchievementCatalog.ACH_BUY_810.id))
+    assertEquals("CgkIgdT9nYEaEAIQCA", AchievementCatalog.getPlayGamesAchievementId(context, AchievementCatalog.ACH_ENDLESS_50.id))
   }
 }
 
