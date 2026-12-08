@@ -166,8 +166,8 @@ fun MainAppContent(
         syncedAchievementSnapshot = state.unlockedAchievementIds
     }
 
-    // Initial company name selection dialog (only shown inside the game, not on Main Menu)
-    if (currentScreen != AppScreen.MAIN_MENU && !state.hasChosenInitialName && state.currentRound == 0) {
+    // Initial company name selection dialog (only shown on Drážní úřad when founding a company)
+    if (currentScreen == AppScreen.STORY_OFFICE && !state.hasChosenInitialName && state.currentRound == 0) {
         AlertDialog(
             onDismissRequest = { /* Force confirmation */ },
             title = {
@@ -288,6 +288,17 @@ fun MainAppContent(
                 viewModel.closeTenderBidPage()
                 return@BackHandler
             }
+            if (currentScreen == AppScreen.ACHIEVEMENTS || currentScreen == AppScreen.LEADERBOARD) {
+                if (navigatedFromMainMenu || !viewModel.hasSavedGame()) {
+                    navigatedFromMainMenu = false
+                    viewModel.navigateTo(AppScreen.MAIN_MENU)
+                } else if (state.currentRound == 0) {
+                    viewModel.navigateTo(AppScreen.STORY_OFFICE)
+                } else {
+                    viewModel.navigateTo(AppScreen.DASHBOARD)
+                }
+                return@BackHandler
+            }
             if (state.currentRound == 0) {
                 // V Kole 0 nelze opustit licenční rozhovor na Drážním úřadě do jiné herní obrazovky
                 return@BackHandler
@@ -313,7 +324,9 @@ fun MainAppContent(
 
     val isFullScreenModalRoute = currentScreen == AppScreen.GAME_OVER ||
         currentScreen == AppScreen.MAIN_MENU ||
-        currentScreen == AppScreen.TENDER_BID
+        currentScreen == AppScreen.TENDER_BID ||
+        ((currentScreen == AppScreen.ACHIEVEMENTS || currentScreen == AppScreen.LEADERBOARD) &&
+            (navigatedFromMainMenu || !viewModel.hasSavedGame()))
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 720.dp
@@ -607,9 +620,11 @@ fun MainAppContent(
                                 leaderboardEntries = viewModel.getLeaderboard(),
                                 hallOfFameRecords = hallOfFame,
                                 onBack = {
-                                    if (navigatedFromMainMenu || state.currentRound == 0) {
+                                    if (navigatedFromMainMenu || !viewModel.hasSavedGame()) {
                                         navigatedFromMainMenu = false
                                         viewModel.navigateTo(AppScreen.MAIN_MENU)
+                                    } else if (state.currentRound == 0) {
+                                        viewModel.navigateTo(AppScreen.STORY_OFFICE)
                                     } else {
                                         viewModel.navigateTo(AppScreen.DASHBOARD)
                                     }
@@ -622,9 +637,11 @@ fun MainAppContent(
                             AchievementsScreen(
                                 state = state,
                                 onBack = {
-                                    if (navigatedFromMainMenu || state.currentRound == 0) {
+                                    if (navigatedFromMainMenu || !viewModel.hasSavedGame()) {
                                         navigatedFromMainMenu = false
                                         viewModel.navigateTo(AppScreen.MAIN_MENU)
+                                    } else if (state.currentRound == 0) {
+                                        viewModel.navigateTo(AppScreen.STORY_OFFICE)
                                     } else {
                                         viewModel.navigateTo(AppScreen.DASHBOARD)
                                     }

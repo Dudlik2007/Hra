@@ -1855,8 +1855,9 @@ class EconomySimulationTest {
         vm.navigateTo(AppScreen.LEADERBOARD)
         assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
 
+        // Achievements screen is accessible even in Round 0 / before starting a game
         vm.navigateTo(AppScreen.ACHIEVEMENTS)
-        assertEquals("Must remain on STORY_OFFICE", AppScreen.STORY_OFFICE, vm.currentScreen.value)
+        assertEquals("Achievements must be accessible in Round 0", AppScreen.ACHIEVEMENTS, vm.currentScreen.value)
 
         // Navigation to STORY_OFFICE itself is valid
         vm.navigateTo(AppScreen.STORY_OFFICE)

@@ -216,7 +216,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun navigateTo(screen: AppScreen) {
         val state = _gameState.value
-        if (state.currentRound == 0 && screen != AppScreen.STORY_OFFICE && screen != AppScreen.MAIN_MENU) {
+        if (state.currentRound == 0 &&
+            screen != AppScreen.STORY_OFFICE &&
+            screen != AppScreen.MAIN_MENU &&
+            screen != AppScreen.ACHIEVEMENTS
+        ) {
             _userMessage.value = "V Kole 0 musíte nejprve dokončit licenční rozhovor na Drážním úřadě!"
             return
         }
